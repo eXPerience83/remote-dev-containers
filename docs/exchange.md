@@ -1,6 +1,6 @@
 # Optional persistent Exchange (#71)
 
-Exchange is OFF by default. Existing deployments and private data need no changes. The first supported contract uses a dedicated local filesystem, not an ordinary directory. TrueNAS: a direct ZFS child of the existing data-root dataset. Generic Linux Compose: a dedicated full ext4/XFS filesystem (subtree binds/subvolumes are not supported). Core Exchange operations were validated on TrueNAS 27.0.0-RC.1 and Windows SMB in [#71](https://github.com/eXPerience83/remote-dev-containers/issues/71), including persistence across an Edge redeploy. This is scoped acceptance, not certification of every recovery scenario; SCALE 25.10 remains a compatibility reference only.
+Exchange is OFF by default. Existing deployments and private data need no changes. The first supported contract uses a dedicated local filesystem, not an ordinary directory. TrueNAS: a direct ZFS child of the existing data-root dataset. Generic Linux Compose: a dedicated full ext4/XFS filesystem (subtree binds/subvolumes are not supported). Core Exchange operations were validated on TrueNAS 27.0.0-RC.1 and Windows SMB in [#71](https://github.com/eXPerience83/remote-dev-containers/issues/71), including persistence across an experimental Edge redeploy. This is scoped Edge acceptance, not acceptance of a Stable release or certification of every recovery scenario; SCALE 25.10 remains a compatibility reference only.
 
 ## Enable on TrueNAS
 
