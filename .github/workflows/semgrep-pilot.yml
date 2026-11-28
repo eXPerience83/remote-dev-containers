@@ -25,7 +25,10 @@ jobs:
           report="$(mktemp -d "$RUNNER_TEMP/semgrep-pilot.XXXXXXXX")"
           trap 'rm -rf -- "$report"' EXIT
           status=0
-          bash scripts/semgrep-pilot.sh "$report/private" || status=$?
+          bash scripts/semgrep-pilot.sh "$report/private" | tee "$report/summary.txt" || status=$?
+          if [[ "$status" == 3 ]] && ! grep -Fxq "PARTIAL: parser limitations remain; coverage NOT accepted." "$report/summary.txt"; then
+            status=2
+          fi
           case "$status" in
             0)
               printf '## Semgrep pilot: COMPLETE\nFindings require manual triage. This is not a security approval.\n' >> "$GITHUB_STEP_SUMMARY"
