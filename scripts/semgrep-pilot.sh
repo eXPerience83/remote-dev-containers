@@ -44,8 +44,9 @@ docker run "${common[@]}" "$digest" scan --oss-only --metrics=off --disable-vers
 elapsed=$((SECONDS - start))
 printf 'scan_exit=%s\nscan_seconds=%s\n' "$status" "$elapsed" | tee "$report/status.txt"
 # The raw report stays in the caller's private directory. Only counts go to CI.
-python3 - "$report/findings.json" "$status" <<'PY'
+python3 - "$report/findings.json" "$status" "$scratch/source" <<'PY'
 import json
+import re
 import sys
 from collections import Counter
 from pathlib import Path
@@ -108,7 +109,38 @@ print("Scanned file types:", dict(Counter(
     Path(p).suffix if Path(p).suffix in {".py", ".sh", ".bash", ".yml", ".yaml", ".js", ".json", ".toml", ".md"} else "other"
     for p in paths.get("scanned", []) if isinstance(p, str))))
 print("Severity counts:", dict(Counter(r.get("extra", {}).get("severity", "unknown") for r in results)))
-if int(sys.argv[2]) or errors or not paths.get("scanned"):
-    print("Incomplete or failed scan; do not interpret as a clean result.")
+# Parser diagnostics only, restricted to existing regular files in the public
+# git archive. Never print finding locations, parser messages or snippets.
+root = Path(sys.argv[3]).resolve()
+for error in errors:
+    if not isinstance(error, dict) or category(error.get("type", error.get("error_type"))) != "partial parsing":
+        continue
+    raw = error.get("path")
+    if not isinstance(raw, str):
+        print("Partial parser target: unavailable")
+        continue
+    if raw.startswith("/src/"):
+        raw = raw[len("/src/"):]
+    if raw.startswith("./"):
+        raw = raw[2:]
+    target = root / raw
+    if (re.fullmatch(r"[A-Za-z0-9_./+@-]{1,240}", raw)
+            and not Path(raw).is_absolute()
+            and ".." not in Path(raw).parts
+            and target.is_file()
+            and target.resolve().is_relative_to(root)):
+        print("Partial parser target:", raw)
+    else:
+        print("Partial parser target: unavailable")
+
+if int(sys.argv[2]) or not paths.get("scanned"):
+    print("FAILED: no successful usable scan.")
     raise SystemExit(2)
+if errors:
+    if all(isinstance(e, dict) and category(e.get("type", e.get("error_type"))) == "partial parsing" for e in errors):
+        print("PARTIAL: parser limitations remain; coverage NOT accepted.")
+        raise SystemExit(3)
+    print("FAILED: unexpected scan errors; coverage NOT accepted.")
+    raise SystemExit(2)
+print("COMPLETE: no reported scan errors; findings still require triage.")
 PY
