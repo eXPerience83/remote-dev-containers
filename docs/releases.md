@@ -172,6 +172,7 @@ the `main` branch:
 | `release_tag` | Exact stable version, e.g. `v0.4.0`, matching `BASE_VERSION` |
 | `release_sha` | Full reviewed current main commit SHA (40 lowercase hexadecimal characters) |
 | `accepted_edge_digest` | Exact OCI runtime **index** digest accepted on TrueNAS, `sha256:…` |
+| `finalize_run_id` | Leave empty for publication; exact prior Stable run ID for Release-only recovery |
 | `dry_run` | Keep enabled for read-only validation; disable only for a separately authorized stable cut after the transition gate is cleared |
 
 The owner must record genuine deployment acceptance separately; a supplied
@@ -251,6 +252,21 @@ Before writing, the guard reads all six aliases, rejects version-tag overwrites
 and downgrades, and treats a rerun as read-only only if both candidate indexes
 and every alias match exactly. GHCR promotion is non-atomic. A failed run can
 leave a subset of the six aliases updated.
+
+### Recover GitHub Release after complete promotion
+
+If all six aliases were promoted but GitHub Release finalization failed, keep
+main and other writers paused. Dispatch the same workflow again on the exact
+same current main SHA, tag and accepted Edge digest, setting `finalize_run_id`
+to the original completed Stable run ID. First use dry run. The original owner
+run must be attempt 1, with successful validation, tag and publish jobs; its
+bounded, digest-verified `stable-promotion-receipt-1` must match the original
+run, source, tag and accepted Edge. Recovery verifies the tag and all six alias
+digests, then creates or verifies the identical GitHub Release only. No image
+build, tag creation or registry write is permitted on this path. Non-dry-run
+recovery remains disabled during the transition. If main advanced, the receipt
+is missing/expired, the original publish job failed or any alias differs, stop
+for separately authorized manual reconciliation. Do not rerun the original job.
 
 ### Reconcile a partial promotion
 

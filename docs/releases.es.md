@@ -172,6 +172,7 @@ Run workflow**, en la rama `main`:
 | `release_tag` | Versión estable exacta, p. ej. `v0.4.0`, igual a `BASE_VERSION` |
 | `release_sha` | SHA completo del commit actual revisado de main (40 caracteres hexadecimales en minúscula) |
 | `accepted_edge_digest` | Digest exacto del **índice** OCI runtime aceptado en TrueNAS, `sha256:…` |
+| `finalize_run_id` | Dejar vacío para publicar; ID exacto de la ejecución Stable anterior para recuperar solo GitHub Release |
 | `dry_run` | Mantener activado para validar en solo lectura; desactivar únicamente para un corte estable autorizado por separado tras resolver la transición |
 
 El propietario debe registrar la aceptación real del despliegue por separado;
@@ -259,6 +260,22 @@ Antes de escribir, la guarda lee los seis alias, impide sobrescribir tags de
 versión o retroceder y solo permite una reejecución de lectura si coinciden
 exactamente ambos índices candidatos y todos los alias. La promoción en GHCR
 no es atómica. Un fallo puede dejar actualizado un subconjunto de los seis.
+
+### Recuperar GitHub Release tras completar la promoción
+
+Si se promocionaron los seis alias pero falló la finalización de GitHub Release,
+mantener main y otros escritores pausados. Lanzar de nuevo el mismo workflow con
+el mismo SHA actual de main, tag y digest Edge aceptado, indicando en
+`finalize_run_id` el ID de la ejecución Stable original terminada. Primero usar
+dry run. La ejecución original del propietario debe ser intento 1, con jobs de
+validación, tag y publicación correctos; su `stable-promotion-receipt-1` acotado
+y verificado por digest debe coincidir con ejecución, origen, tag y Edge aceptado.
+La recuperación verifica el tag y los seis digests de alias y solo crea o verifica
+la GitHub Release idéntica. Esta ruta no permite reconstruir imágenes, crear tags
+ni escribir en el registro. La recuperación sin dry run sigue deshabilitada
+durante la transición. Si main avanzó, falta o caducó el comprobante, falló el
+job de publicación original o no coincide un alias, detenerse para una
+reconciliación manual autorizada por separado. No relanzar el job original.
 
 ### Reconciliar una promoción parcial
 

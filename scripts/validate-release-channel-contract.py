@@ -503,7 +503,7 @@ def validate_other_channels(root: Path) -> None:
     require(edge_guard, ('if [[ "$GITHUB_REF" != "refs/heads/main" ]]',), "edge main guard")
     stable_trigger = active(bounded(stable, "on:\n", "\npermissions:", "stable trigger"))
     require(stable_trigger, ("workflow_dispatch:", "release_tag:", "release_sha:",
-                             "accepted_edge_digest:", "dry_run:", "default: true"), "stable trigger")
+                             "accepted_edge_digest:", "finalize_run_id:", "dry_run:", "default: true"), "stable trigger")
     event_lines = [line for line in stable_trigger.splitlines()[1:] if line.strip()]
     if (not event_lines or event_lines[0] != "  workflow_dispatch:"
             or any(not line.startswith("    ") for line in event_lines[1:])):
@@ -515,11 +515,12 @@ def validate_other_channels(root: Path) -> None:
                         'publication_authorized: ${{ steps.publication_boundary.outputs.authorized }}'), "stable preflight")
     reject(preflight, ("packages: write", "contents: write", "actions: write", "authorized=true"), "stable preflight")
     gate = "if: inputs.dry_run == false && needs.validate.outputs.publication_authorized == 'true'"
+    ordinary_gate = gate + " && inputs.finalize_run_id == ''"
     tag_job = active(bounded(stable, "  prepare-tag:\n", "  publish:\n", "stable tag job"))
-    require(tag_job, ("needs: validate", gate, "contents: write", "--mode prepare-tag"), "stable tag job")
+    require(tag_job, ("needs: validate", ordinary_gate, "contents: write", "--mode prepare-tag"), "stable tag job")
     reject(tag_job, ("packages: write", "actions: write"), "stable tag job")
     publisher = active(bounded(stable, "  publish:\n", "  finalize:\n", "stable publisher"))
-    require(publisher, ("needs: [validate, prepare-tag]", "if: inputs.dry_run == false && needs.validate.outputs.publication_authorized == 'true'",
+    require(publisher, ("needs: [validate, prepare-tag]", ordinary_gate,
                         "python3 scripts/stable-release-policy.py",
                         'packages: write', '--tag "$RELEASE_TAG"',
                         'scripts/promote-publication-indexes.sh stable'), "stable publisher")
@@ -538,11 +539,18 @@ def validate_other_channels(root: Path) -> None:
     if (len(writes) != 1 or not checks[0] < build < guard < promote < checks[1]
             or checks[1] + 1 != writes[0]):
         raise ContractError("stable tag checks must precede build and follow the promotion guard immediately before writes")
-    finalize = active(bounded(stable, "  finalize:\n", None, "stable finalization"))
-    require(finalize, ("needs: [validate, publish]", gate, "contents: write", "--mode finalize",
+    require(publisher, ("stable-promotion-receipt-${{ github.run_attempt }}",
+                        "if-no-files-found: error"), "Stable promotion receipt")
+    finalize = active(bounded(stable, "  finalize:\n", "  recover-release:\n", "stable finalization"))
+    require(finalize, ("needs: [validate, publish]", ordinary_gate, "contents: write", "--mode finalize",
                        "needs.publish.outputs.base_digest", "needs.publish.outputs.runtime_digest"),
             "stable finalization")
     reject(finalize, ("packages: write", "actions: write"), "stable finalization")
+    recovery = active(bounded(stable, "  recover-release:\n", None, "stable recovery"))
+    require(recovery, ("needs: validate", gate + " && inputs.finalize_run_id != ''",
+                       "contents: write", "actions: read", "--mode recover"), "stable recovery")
+    reject(recovery, ("packages: write", "actions: write", "build-push-action",
+                      "--mode prepare-tag", "promote-publication-indexes.sh"), "stable recovery")
 
 
 def validate_docs(root: Path) -> None:
