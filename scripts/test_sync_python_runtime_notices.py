@@ -4,9 +4,14 @@
 from __future__ import annotations
 
 import importlib.util
+import io
 import json
 import tempfile
 import unittest
+import urllib.request
+import urllib.response
+from email.message import Message
+from unittest.mock import patch
 from pathlib import Path
 from types import ModuleType
 
@@ -34,6 +39,106 @@ class PythonRuntimeNoticeTests(unittest.TestCase):
     def assert_rejected(self, callable_obj, *args) -> None:
         with self.assertRaises(SystemExit):
             callable_obj(*args)
+
+    def offline_download(self, start, responses, *, token="synthetic-token", limit=16):
+        """Exercise real urllib redirect handling with a synthetic HTTPS transport."""
+        requests = []
+
+        class FakeHTTPS(urllib.request.HTTPSHandler):
+            def https_open(self, request):
+                requests.append((request.full_url, request.get_header("Authorization")))
+                code, location, body = responses[request.full_url]
+                headers = Message()
+                if location is not None:
+                    headers["Location"] = location
+                response = urllib.response.addinfourl(
+                    io.BytesIO(body), headers, request.full_url, code
+                )
+                response.msg = "synthetic response"
+                return response
+
+        factory = urllib.request.build_opener
+
+        def build(*handlers):
+            return factory(urllib.request.ProxyHandler({}), FakeHTTPS(), *handlers)
+
+        with patch.object(self.sync.urllib.request, "build_opener", side_effect=build):
+            try:
+                data = self.sync.request_bytes(start, token=token, limit=limit)
+            except SystemExit as exc:
+                return exc, requests
+        return data, requests
+
+    def test_api_auth_stays_on_api_and_is_not_forwarded_to_asset_hosts(self):
+        api = "https://api.github.com/releases"
+        next_api = "https://api.github.com:443/releases?page=2"
+        asset = "https://release-assets.githubusercontent.com/file?signature=synthetic"
+        result, requests = self.offline_download(api, {
+            api: (302, next_api, b""),
+            next_api: (302, asset, b""),
+            asset: (200, None, b"ok"),
+        })
+        self.assertEqual(result, b"ok")
+        self.assertEqual(requests, [
+            (api, "Bearer synthetic-token"),
+            (next_api, "Bearer synthetic-token"),
+            (asset, None),
+        ])
+
+    def test_public_downloads_do_not_receive_api_credentials(self):
+        for host in ("github.com", "raw.githubusercontent.com",
+                     "objects.githubusercontent.com", "release-assets.githubusercontent.com"):
+            with self.subTest(host=host):
+                url = f"https://{host}/file"
+                result, requests = self.offline_download(url, {url: (200, None, b"ok")})
+                self.assertEqual(result, b"ok")
+                self.assertEqual(requests, [(url, None)])
+
+    def test_public_to_api_redirect_does_not_acquire_credentials(self):
+        public = "https://github.com/file"
+        api = "https://api.github.com/file"
+        result, requests = self.offline_download(public, {
+            public: (302, api, b""),
+            api: (200, None, b"ok"),
+        })
+        self.assertEqual(result, b"ok")
+        self.assertEqual(requests, [(public, None), (api, None)])
+
+    def test_unreviewed_redirect_rejected_before_transport(self):
+        api = "https://api.github.com/file"
+        for target in (
+            "https://example.invalid/file?signature=synthetic",
+            "http://api.github.com/file",
+            "https://api.github.com:8443/file",
+            "https://someone.githubusercontent.com/file",
+            "https://user@api.github.com/file",
+            "file:///tmp/fixture",
+        ):
+            with self.subTest(target=target):
+                result, requests = self.offline_download(api, {api: (302, target, b"")})
+                self.assertIsInstance(result, SystemExit)
+                self.assertEqual(requests, [(api, "Bearer synthetic-token")])
+                self.assertNotIn("signature=synthetic", str(result))
+                self.assertNotIn("synthetic-token", str(result))
+
+    def test_unreviewed_initial_url_rejected_without_transport(self):
+        for url in ("http://api.github.com/file", "https://example.invalid/file",
+                    "https://api.github.com:bad/file", "https://@api.github.com/file"):
+            with self.subTest(url=url):
+                result, requests = self.offline_download(url, {})
+                self.assertIsInstance(result, SystemExit)
+                self.assertEqual(requests, [])
+
+    def test_download_limit_and_redirect_limit_preserved(self):
+        url = "https://github.com/file?signature=synthetic"
+        result, requests = self.offline_download(url, {url: (200, None, b"x" * 17)})
+        self.assertIsInstance(result, SystemExit)
+        self.assertNotIn("signature=synthetic", str(result))
+        self.assertEqual(len(requests), 1)
+        result, requests = self.offline_download(url, {url: (302, url, b"")})
+        self.assertIsInstance(result, SystemExit)
+        self.assertNotIn("signature=synthetic", str(result))
+        self.assertLess(len(requests), 12)
 
     def test_parse_install_artifacts_requires_both_architectures(self) -> None:
         lock = """
