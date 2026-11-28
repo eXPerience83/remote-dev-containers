@@ -456,6 +456,12 @@ def main(argv=None):
         if args.mode == "recover":
             finalize_release(tag, selected, base, runtime, accepted_edge)
         else:
+            existing = find_release(tag)
+            if existing is not None:
+                verify_release_record(existing, release_fields(tag, selected, base, runtime, accepted_edge))
+                if api("releases/latest").get("id") != existing["id"]:
+                    raise ReleasePolicyError("Exact GitHub Release is not latest; manual reconciliation required")
+            require_current_main(selected)
             print("Read-only Stable recovery evidence passed; draft Release clearance remains pending")
     elif args.mode == "validate":
         restricted = tag_creation_restricted()

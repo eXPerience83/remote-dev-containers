@@ -539,8 +539,20 @@ def validate_other_channels(root: Path) -> None:
     if (len(writes) != 1 or not checks[0] < build < guard < promote < checks[1]
             or checks[1] + 1 != writes[0]):
         raise ContractError("stable tag checks must precede build and follow the promotion guard immediately before writes")
-    require(publisher, ("stable-promotion-receipt-${{ github.run_attempt }}",
-                        "if-no-files-found: error"), "Stable promotion receipt")
+    receipt_markers = (
+        "      - name: Record exact promoted Stable identity",
+        "      - name: Upload exact promoted Stable identity",
+    )
+    if any(lines.count(marker) != 1 for marker in receipt_markers):
+        raise ContractError("Stable promotion receipt steps are missing or ambiguous")
+    record, upload = (lines.index(marker) for marker in receipt_markers)
+    if not writes[0] < record < upload:
+        raise ContractError("Stable promotion receipt must follow promotion and readback")
+    require("\n".join(lines[record:upload]), ("if: steps.promotion_guard.outputs.mode == 'fresh'",
+                                             "stable-promotion-receipt.json"), "Stable receipt record")
+    require("\n".join(lines[upload:]), ("if: steps.promotion_guard.outputs.mode == 'fresh'",
+                                       "stable-promotion-receipt-${{ github.run_attempt }}",
+                                       "if-no-files-found: error"), "Stable receipt upload")
     finalize = active(bounded(stable, "  finalize:\n", "  recover-release:\n", "stable finalization"))
     require(finalize, ("needs: [validate, publish]", ordinary_gate, "contents: write", "--mode finalize",
                        "needs.publish.outputs.base_digest", "needs.publish.outputs.runtime_digest"),

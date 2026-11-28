@@ -634,6 +634,20 @@ class ReleaseFlowTests(unittest.TestCase):
         self.assertEqual([endpoint for endpoint, _ in self.posts], ["releases"])
         self.assertEqual(len(set(self.alias_reads)), 6)
 
+    def test_recovery_dry_run_checks_visible_release_without_writes(self):
+        self.tag_exists = True
+        with patch.object(policy, "verify_recovery", return_value=(self.stable_base, self.stable_runtime)):
+            self.invoke("validate", dry_run=True, recovery="456")
+            self.assertEqual(self.posts, [])
+            self.assertEqual(self.preflights, 0)
+            self.release = dict(policy.release_fields(
+                self.tag, SHA, self.stable_base, self.stable_runtime, self.runtime), id=42)
+            self.invoke("validate", dry_run=True, recovery="456")
+            self.release["body"] = "conflicting release"
+            with self.assertRaises(policy.ReleasePolicyError):
+                self.invoke("validate", dry_run=True, recovery="456")
+            self.assertEqual(self.posts, [])
+
     def test_complete_dry_run_reads_only(self):
         self.invoke("validate", dry_run=True)
         self.assertEqual(self.preflights, 1)
