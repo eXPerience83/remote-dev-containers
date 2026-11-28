@@ -1,0 +1,28 @@
+name: Semgrep CE pilot
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  semgrep-pilot:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'experiment/semgrep'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    continue-on-error: true
+    steps:
+      - name: Checkout exact pilot head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Offline advisory scan (aggregate results only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          report="$(mktemp -d "$RUNNER_TEMP/semgrep-pilot.XXXXXXXX")"
+          trap 'rm -rf -- "$report"' EXIT
+          bash scripts/semgrep-pilot.sh "$report/private"
