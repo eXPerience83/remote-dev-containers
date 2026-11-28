@@ -19,7 +19,8 @@ from typing import Any, NoReturn
 
 API_ROOT = "https://api.github.com/repos/astral-sh/python-build-standalone"
 ALLOWED_HOSTS = frozenset(
-    {"api.github.com", "github.com", "objects.githubusercontent.com", "raw.githubusercontent.com"}
+    {"api.github.com", "github.com", "objects.githubusercontent.com",
+     "raw.githubusercontent.com", "release-assets.githubusercontent.com"}
 )
 FULL_BUILD_PREFERENCE = ("pgo+lto", "pgo", "lto", "noopt")
 MAX_ARCHIVE_BYTES = 300 * 1024 * 1024
@@ -51,33 +52,65 @@ def fail(message: str) -> NoReturn:
 
 
 def validate_url(url: str) -> None:
-    """Restrict network requests to the expected HTTPS hosts."""
-    parsed = urllib.parse.urlsplit(url)
-    if parsed.scheme != "https" or not parsed.hostname:
-        fail(f"URL must use HTTPS: {url}")
-    if parsed.username or parsed.password:
-        fail(f"URL must not contain credentials: {url}")
-    host = parsed.hostname.lower()
-    if host not in ALLOWED_HOSTS and not host.endswith(".githubusercontent.com"):
-        fail(f"URL host is not approved: {url}")
+    """Restrict each network request to the exact reviewed HTTPS origins."""
+    if any(ord(character) <= 32 or ord(character) == 127 for character in url) or "\\" in url:
+        fail("download URL contains invalid characters")
+    try:
+        parsed = urllib.parse.urlsplit(url)
+        port = parsed.port
+    except ValueError:
+        fail("download URL is malformed")
+    if parsed.scheme != "https" or not parsed.hostname or port not in (None, 443):
+        fail("download URL must use HTTPS on the standard port")
+    if parsed.username is not None or parsed.password is not None:
+        fail("download URL must not contain credentials")
+    if parsed.hostname.lower() not in ALLOWED_HOSTS:
+        fail("download URL host is not approved")
+
+
+def is_github_api(url: str) -> bool:
+    """Call only for a URL already validated by validate_url."""
+    return urllib.parse.urlsplit(url).hostname == "api.github.com"
+
+
+class ReviewedRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Validate the next hop before urllib can send it."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        validate_url(newurl)
+        redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if redirected is None:
+            return None
+        # Never inherit authentication across origins. Unredirected headers
+        # are not copied by urllib's default redirect implementation.
+        redirected.remove_header("Authorization")
+        redirected.remove_header("X-github-api-version")
+        if is_github_api(req.full_url) and is_github_api(newurl):
+            for name in ("Authorization", "X-github-api-version"):
+                value = req.get_header(name)
+                if value is not None:
+                    redirected.add_unredirected_header(name, value)
+        return redirected
 
 
 def request_bytes(url: str, token: str | None = None, limit: int | None = None) -> bytes:
-    """Download one bounded response and validate redirects."""
+    """Download a bounded response with an origin-scoped credential."""
     validate_url(url)
     headers = {"Accept": "application/vnd.github+json", "User-Agent": USER_AGENT}
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-        headers["X-GitHub-Api-Version"] = "2022-11-28"
     request = urllib.request.Request(url, headers=headers)
+    if token and is_github_api(url):
+        request.add_unredirected_header("Authorization", f"Bearer {token}")
+        request.add_unredirected_header("X-GitHub-Api-Version", "2022-11-28")
+    opener = urllib.request.build_opener(ReviewedRedirectHandler())
     try:
-        with urllib.request.urlopen(request, timeout=120) as response:
+        with opener.open(request, timeout=120) as response:
             validate_url(response.geturl())
             data = response.read(None if limit is None else limit + 1)
     except (OSError, urllib.error.HTTPError) as exc:
-        fail(f"cannot download {url}: {exc}")
+        # Exception text can contain a signed redirect URL; report only its type.
+        fail(f"download failed: {type(exc).__name__}")
     if limit is not None and len(data) > limit:
-        fail(f"download exceeds {limit} bytes: {url}")
+        fail(f"download exceeds {limit} bytes")
     return data
 
 
