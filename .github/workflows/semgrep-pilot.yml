@@ -12,7 +12,6 @@ jobs:
     if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'experiment/semgrep'
     runs-on: ubuntu-latest
     timeout-minutes: 25
-    continue-on-error: true
     steps:
       - name: Checkout exact pilot head
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -25,4 +24,18 @@ jobs:
           set -euo pipefail
           report="$(mktemp -d "$RUNNER_TEMP/semgrep-pilot.XXXXXXXX")"
           trap 'rm -rf -- "$report"' EXIT
-          bash scripts/semgrep-pilot.sh "$report/private"
+          status=0
+          bash scripts/semgrep-pilot.sh "$report/private" || status=$?
+          case "$status" in
+            0)
+              printf '## Semgrep pilot: COMPLETE\nFindings require manual triage. This is not a security approval.\n' >> "$GITHUB_STEP_SUMMARY"
+              ;;
+            3)
+              echo "::warning title=Semgrep coverage incomplete::Partial parsing remains. Pilot coverage is NOT accepted; manual investigation required."
+              printf '## Semgrep pilot: PARTIAL — NOT ACCEPTED\nParser errors remain. See sanitized diagnostics in the job log. This advisory check is not evidence of complete coverage or a clean scan.\n' >> "$GITHUB_STEP_SUMMARY"
+              ;;
+            *)
+              printf '## Semgrep pilot: FAILED\nUnexpected execution or scan failure. Coverage is not accepted.\n' >> "$GITHUB_STEP_SUMMARY"
+              exit "$status"
+              ;;
+          esac
