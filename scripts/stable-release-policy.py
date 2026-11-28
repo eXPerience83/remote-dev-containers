@@ -74,7 +74,7 @@ def validate_runs(pages, selected):
             if run["head_sha"] != selected or run["head_branch"] != "main":
                 continue
             path, events, _ = REQUIRED_WORKFLOWS[workflow]
-            if run["path"] != path or run["event"] not in events:
+            if run["path"].split("@", 1)[0] != path or run["event"] not in events:
                 continue
             if workflow not in latest or run["id"] > latest[workflow]["id"]:
                 latest[workflow] = run
@@ -297,6 +297,7 @@ def require_tag(tag, selected):
     require_current_main(selected)
     if not read_tag(tag, selected):
         raise ReleasePolicyError("Exact release tag must exist before publishing")
+    require_current_main(selected)
 
 
 def read_image_tag_digest(image, tag):
@@ -399,7 +400,7 @@ def main(argv=None):
         require_fresh_release(tag, selected)
         require_current_main(selected)
         print("Tag creation restriction: " + ("active" if restricted else "not in reviewed ruleset"))
-        print("Read-only Stable release preflight passed")
+        print("Read-only Stable release preflight passed for visible Releases; draft clearance remains pending")
     elif args.mode == "prepare-tag":
         require_fresh_release(tag, selected)
         ensure_tag(tag, selected)

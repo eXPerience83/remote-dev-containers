@@ -188,9 +188,10 @@ digest changes. Do not substitute the current mutable `edge` tag.
 Dry run uses read-only GitHub access and registry inspection; it does not build
 or publish images, create refs or edit releases. It checks the known active
 release-tag ruleset, reports its creation restriction, verifies the Edge
-receipt ZIP by artifact ID, run metadata and SHA-256, and rejects an existing
-release, published version aliases, an older version or inconsistent Stable
-aliases before any Git tag write. A fresh owner dispatch is required; workflow
+receipt ZIP by artifact ID, run metadata and SHA-256, and rejects a visible
+existing release, published version aliases, an older version or inconsistent Stable
+aliases before any Git tag write. Draft releases may be invisible to the read-only
+token; draft clearance remains pending until the contents-write duplicate check. A fresh owner dispatch is required; workflow
 reruns and stale main SHAs are rejected.
 
 The intended write sequence (currently disabled) is: read-only validation;
@@ -199,7 +200,10 @@ independent Stable image build, scan and guarded promotion in a packages-write
 job; then a separate contents-write finalization job that independently reads
 all six aliases before creating the deterministic GitHub Release and verifies
 the release and latest designation afterward. No additional long-lived token
-or GitHub App is intended.
+or GitHub App is intended. Immediately after the registry promotion guard, the
+publisher rechecks the exact source and tag before the first alias write. This
+is not an atomic lock on main and GHCR: the owner must pause merges and other
+Stable writers during the authorized publication and finalization.
 
 ### Administrative transition gate
 

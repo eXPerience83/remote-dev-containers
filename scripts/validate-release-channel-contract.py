@@ -504,7 +504,10 @@ def validate_other_channels(root: Path) -> None:
     stable_trigger = active(bounded(stable, "on:\n", "\npermissions:", "stable trigger"))
     require(stable_trigger, ("workflow_dispatch:", "release_tag:", "release_sha:",
                              "accepted_edge_digest:", "dry_run:", "default: true"), "stable trigger")
-    reject(stable_trigger, ("push:", "release:", "pull_request:", "schedule:"), "stable trigger")
+    event_lines = [line for line in stable_trigger.splitlines()[1:] if line.strip()]
+    if (not event_lines or event_lines[0] != "  workflow_dispatch:"
+            or any(not line.startswith("    ") for line in event_lines[1:])):
+        raise ContractError("stable trigger must contain only workflow_dispatch")
     preflight = active(bounded(stable, "  validate:\n", "  prepare-tag:\n", "stable preflight"))
     require(preflight, ('contents: read', 'actions: read', 'python3 scripts/stable-release-policy.py',
                         'bash scripts/validate-publication-source.sh stable',
@@ -521,8 +524,20 @@ def validate_other_channels(root: Path) -> None:
                         'packages: write', '--tag "$RELEASE_TAG"',
                         'scripts/promote-publication-indexes.sh stable'), "stable publisher")
     reject(publisher, ("github.ref_name", "GITHUB_REF_NAME", "contents: write"), "stable publisher")
-    if publisher.count("--mode require-tag") != 2:
+    checks = [i for i, line in enumerate(publisher.splitlines()) if "--mode require-tag" in line]
+    lines = publisher.splitlines()
+    markers = (
+        "      - name: Build untagged stable base candidate",
+        "      - name: Guard stable promotion against overwrite or downgrade",
+        "      - name: Promote one scanned digest to canonical stable tags",
+    )
+    if any(lines.count(marker) != 1 for marker in markers) or len(checks) != 2:
         raise ContractError("stable publisher must recheck tag before building and promotion")
+    build, guard, promote = (lines.index(marker) for marker in markers)
+    writes = [i for i, line in enumerate(lines) if "bash scripts/promote-publication-indexes.sh stable" in line]
+    if (len(writes) != 1 or not checks[0] < build < guard < promote < checks[1]
+            or checks[1] + 1 != writes[0]):
+        raise ContractError("stable tag checks must precede build and follow the promotion guard immediately before writes")
     finalize = active(bounded(stable, "  finalize:\n", None, "stable finalization"))
     require(finalize, ("needs: [validate, publish]", gate, "contents: write", "--mode finalize",
                        "needs.publish.outputs.base_digest", "needs.publish.outputs.runtime_digest"),

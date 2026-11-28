@@ -111,6 +111,16 @@ class WorkflowTests(unittest.TestCase):
         ], SHA)
         self.assertEqual(set(actual), set(policy.REQUIRED_WORKFLOWS))
 
+    def test_ref_qualified_workflow_paths(self):
+        runs = self.fixtures()
+        for run in runs:
+            run["path"] += "@main"
+        self.assertEqual(set(policy.validate_runs([{"workflow_runs": runs}], SHA)),
+                         set(policy.REQUIRED_WORKFLOWS))
+        runs[0]["path"] = ".github/workflows/forged.yml@main"
+        with self.assertRaises(policy.ReleasePolicyError):
+            policy.validate_runs([{"workflow_runs": runs}], SHA)
+
     def test_missing_or_wrong_identity_is_rejected(self):
         for key, value in (
             ("head_sha", OTHER), ("head_branch", "topic"),
@@ -194,7 +204,13 @@ class EdgeAcceptanceTests(unittest.TestCase):
                     policy.validate_edge_receipt(receipt, SHA, self.edge_run, self.runtime)
 
     def test_missing_expired_ambiguous_or_oversized_artifact(self):
-        artifact = {"name": "edge-promotion-receipt-2", "expired": False, "size_in_bytes": 500}
+        archive = self.receipt_archive()
+        artifact = {
+            "name": "edge-promotion-receipt-2", "expired": False, "id": 321,
+            "size_in_bytes": len(archive), "digest": "sha256:" + hashlib.sha256(archive).hexdigest(),
+            "workflow_run": {"id": 123, "head_sha": SHA, "head_branch": "main",
+                             "repository_id": 1309214441, "head_repository_id": 1309214441},
+        }
         for artifacts in (
             [], [dict(artifact, name="edge-promotion-receipt-1")],
             [dict(artifact, expired=True)], [artifact, artifact],

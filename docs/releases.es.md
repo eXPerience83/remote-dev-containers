@@ -190,8 +190,10 @@ Dry run utiliza acceso de GitHub en solo lectura e inspección del registro;
 no construye ni publica imágenes, crea referencias o modifica releases.
 Comprueba el ruleset activo conocido, informa de su restricción de creación,
 verifica el ZIP de evidencia Edge por ID de artefacto, metadatos de ejecución
-y SHA-256, y rechaza releases existentes, alias de versión ya publicados,
+y SHA-256, y rechaza releases existentes visibles, alias de versión ya publicados,
 versiones anteriores o alias Stable incoherentes antes de escribir tags Git.
+Las releases en borrador pueden no ser visibles al token de solo lectura;
+su comprobación queda pendiente hasta el control de duplicados con escritura de contenidos.
 Se exige un lanzamiento nuevo del propietario; se rechazan reejecuciones del
 workflow y SHA de main obsoletos.
 
@@ -202,7 +204,11 @@ protegida de Stable en un job con escritura de paquetes; y un job separado
 de finalización con escritura de contenidos que relee de forma independiente
 los seis alias antes de crear la GitHub Release determinista y verifica
 después la release y su condición latest. No se prevén tokens adicionales
-de larga duración ni una GitHub App propia.
+de larga duración ni una GitHub App propia. Justo después de la guarda de
+promoción registral se revalidan el origen y tag exactos antes de escribir el
+primer alias. No es un bloqueo atómico de main y GHCR: el propietario debe
+pausar fusiones y otros escritores de Stable durante la publicación autorizada
+y su finalización.
 
 ### Control administrativo de transición
 
