@@ -43,7 +43,7 @@ docker run "${common[@]}" "$digest" scan --oss-only --metrics=off --disable-vers
   >"$report/findings.json" 2>"$report/scan.stderr" || status=$?
 elapsed=$((SECONDS - start))
 printf 'scan_exit=%s\nscan_seconds=%s\n' "$status" "$elapsed" | tee "$report/status.txt"
-# The raw report stays in the caller's private directory. Only counts go to CI.
+# The raw report stays in the caller's private directory. Only sanitized aggregates and parser-only targets go to CI.
 python3 - "$report/findings.json" "$status" "$scratch/source" <<'PY'
 import json
 import re
@@ -64,7 +64,7 @@ print("Files scanned:", len(paths.get("scanned", [])))
 print("Reported skipped paths:", len(paths["skipped"]) if "skipped" in paths else "not reported")
 print("Rules with findings:", len({r["check_id"] for r in results}))
 print("Scan errors:", len(errors))
-# Only fixed category names are emitted: never paths, messages, snippets or rule IDs.
+# Error categories are fixed labels, never raw messages or snippets.
 def category(value):
     if isinstance(value, list) and value:
         value = value[0]
@@ -96,7 +96,28 @@ def skipped_category(value):
         "size_limit": "size limit",
         "binary": "binary",
     }
-    return allowed.get(value, "other") if isinstance(value, str) else "other"
+    # Exact v1.187.0 SkipReason variants (normalize case and separators).
+    allowed.update({
+        "always_skipped": "always skipped",
+        "cli_include_flags_do_not_match": "include flag",
+        "cli_exclude_flags_match": "exclude flag",
+        "exceeded_size_limit": "size limit",
+        "analysis_failed_parser_or_internal_error": "parser or internal error",
+        "excluded_by_config": "config exclusion",
+        "minified": "minified",
+        "irrelevant_rule": "irrelevant rule",
+        "too_many_matches": "too many matches",
+        "gitignore_patterns_match": "gitignore pattern",
+        "dotfile": "dotfile",
+        "nonexistent_file": "nonexistent file",
+        "insufficient_permissions": "insufficient permissions",
+    })
+    if isinstance(value, list) and value:
+        value = value[0]
+    if not isinstance(value, str):
+        return "other"
+    key = re.sub(r"[^a-z0-9]", "", value.lower())
+    return {re.sub(r"[^a-z0-9]", "", k): v for k, v in allowed.items()}.get(key, "other")
 
 print("Scan error categories:", dict(Counter(
     category(e.get("type", e.get("error_type"))) if isinstance(e, dict) else "other"
@@ -108,7 +129,75 @@ print("Scanned file types:", dict(Counter(
     "Dockerfile" if Path(p).name.startswith("Dockerfile") else
     Path(p).suffix if Path(p).suffix in {".py", ".sh", ".bash", ".yml", ".yaml", ".js", ".json", ".toml", ".md"} else "other"
     for p in paths.get("scanned", []) if isinstance(p, str))))
-print("Severity counts:", dict(Counter(r.get("extra", {}).get("severity", "unknown") for r in results)))
+# Rule names are public upstream identifiers, not locations. Restrict output
+# to identifiers matching the selected pinned rule namespaces.
+def public_rule(value):
+    if (isinstance(value, str)
+            and re.fullmatch(r"[A-Za-z0-9_.-]{1,240}", value)
+            and any(part in {"bash", "dockerfile", "python", "github-actions", "docker-compose"}
+                    for part in value.split("."))):
+        return value
+    return "unclassified-rule"
+
+def severity(value):
+    return value if value in ("INFO", "WARNING", "ERROR", "INVENTORY", "EXPERIMENT", "LOW", "MEDIUM", "HIGH", "CRITICAL") else "unknown"
+
+def file_kind(value):
+    if not isinstance(value, str):
+        return "other"
+    path = Path(value)
+    if path.name.startswith("Dockerfile") or path.name.endswith(".Dockerfile"):
+        return "Dockerfile"
+    if path.suffix in (".sh", ".bash"):
+        return "Bash"
+    if path.suffix == ".py":
+        return "Python"
+    if path.suffix in (".yml", ".yaml"):
+        if ".github" in path.parts and "workflows" in path.parts:
+            return "GitHub Actions"
+        if "compose" in path.parts or "compose" in path.name.lower():
+            return "Compose YAML"
+        return "Other YAML"
+    return "other"
+
+by_rule = Counter()
+by_rule_severity = Counter()
+by_kind = Counter()
+for result in results:
+    rule = public_rule(result.get("check_id"))
+    level = severity(result.get("extra", {}).get("severity"))
+    by_rule[rule] += 1
+    by_rule_severity[(rule, level)] += 1
+    by_kind[file_kind(result.get("path"))] += 1
+print("Severity counts:", dict(Counter(severity(r.get("extra", {}).get("severity")) for r in results)))
+print("Findings by rule (no locations):")
+for rule, count in sorted(by_rule.items(), key=lambda item: (-item[1], item[0])):
+    levels = {level: n for (name, level), n in sorted(by_rule_severity.items()) if name == rule}
+    print("RULE", rule, "count=", count, "severity=", levels)
+print("Findings by target type:", dict(sorted(by_kind.items())))
+# Inventory vs observed scan paths: file type is not proof a specific
+# language parser or security rule ran. Never equate generic matches with coverage.
+root = Path(sys.argv[3]).resolve()
+def normalized_target(raw):
+    if not isinstance(raw, str):
+        return None
+    if raw.startswith("/src/"):
+        raw = raw[len("/src/"):]
+    path = Path(raw)
+    if path.is_absolute() or ".." in path.parts:
+        return None
+    return path.as_posix()
+
+inventory = {p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file() and not p.is_symlink()}
+observed = {normalized_target(p) for p in paths.get("scanned", [])}
+observed.discard(None)
+total_by_kind = Counter(file_kind(p) for p in inventory)
+scanned_by_kind = Counter(file_kind(p) for p in inventory & observed)
+print("Tracked regular file inventory:", len(inventory))
+print("Tracked regular files reported scanned:", len(inventory & observed))
+for kind, total in sorted(total_by_kind.items()):
+    print("COVERAGE", kind, "reported_scanned=", scanned_by_kind[kind], "inventory=", total)
+
 # Parser diagnostics only, restricted to existing regular files in the public
 # git archive. Never print finding locations, parser messages or snippets.
 root = Path(sys.argv[3]).resolve()
