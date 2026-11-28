@@ -12,7 +12,7 @@ report="$(realpath "$report")"
 repo="$(git rev-parse --show-toplevel)"
 source_sha="$(git -C "$repo" rev-parse HEAD)"
 rules_sha=a5ad1714f00c9f7fde980cab0ea1d6dc6d414fd2
-image=semgrep/semgrep:1.187.0
+digest=semgrep/semgrep@sha256:0c8dfa7aa1ca8c50233ec9110e8cd88d139dedd603d56507493f74c6f4b3e062 # CE 1.187.0
 scratch="$(mktemp -d)"
 trap 'rm -rf -- "$scratch"' EXIT
 mkdir "$scratch/source" "$scratch/rules"
@@ -23,18 +23,16 @@ git -C "$scratch/upstream" -c core.hooksPath=/dev/null fetch --quiet --depth=1 h
 git -C "$scratch/upstream" archive "$rules_sha" bash dockerfile python yaml/github-actions yaml/docker-compose | tar -x -C "$scratch/rules"
 # Select rule YAML, not test fixtures. No local suppressions or registry queries.
 find "$scratch/rules" -type f \( -name '*.test.yaml' -o -name '*.test.yml' \) -delete
-docker pull --platform linux/amd64 "$image" >"$report/pull.log" 2>&1
-digest="$(docker image inspect --format '{{index .RepoDigests 0}}' "$image")"
-[[ "$digest" =~ ^(semgrep/semgrep|docker.io/semgrep/semgrep)@sha256:[a-f0-9]{64}$ ]]
+docker pull --platform linux/amd64 "$digest" >"$report/pull.log" 2>&1
 printf 'source=%s\nrules=%s\nimage=%s\n' "$source_sha" "$rules_sha" "$digest" | tee "$report/identity.txt"
 # No Docker socket, host credentials, network, writable source or rule mount.
 common=(--rm --platform linux/amd64 --network none --cap-drop ALL
   --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,nosuid,nodev,size=1g,mode=1777
   --user "$(id -u):$(id -g)" -e HOME=/tmp -e SEMGREP_SETTINGS_FILE=/tmp/settings.yml
-  -e SEMGREP_SEND_METRICS=off --entrypoint semgrep
+  -e SEMGREP_SEND_METRICS=off -e SEMGREP_ENABLE_VERSION_CHECK=false --entrypoint semgrep
   --mount "type=bind,source=$scratch/source,target=/src,readonly"
   --mount "type=bind,source=$scratch/rules,target=/rules,readonly" --workdir /src)
-docker run "${common[@]}" "$digest" --version >"$report/version.txt" 2>"$report/version.stderr"
+docker run "${common[@]}" "$digest" scan --disable-version-check --version >"$report/version.txt" 2>"$report/version.stderr"
 cat "$report/version.txt"
 start=$SECONDS
 status=0
@@ -65,6 +63,50 @@ print("Files scanned:", len(paths.get("scanned", [])))
 print("Reported skipped paths:", len(paths["skipped"]) if "skipped" in paths else "not reported")
 print("Rules with findings:", len({r["check_id"] for r in results}))
 print("Scan errors:", len(errors))
+# Only fixed category names are emitted: never paths, messages, snippets or rule IDs.
+def category(value):
+    if isinstance(value, list) and value:
+        value = value[0]
+    if not isinstance(value, str):
+        return "other"
+    key = "".join(c for c in value.lower() if c.isascii() and c.isalnum())
+    allowed = {
+        "parseerror": "parse error", "partialparsing": "partial parsing",
+        "syntaxerror": "syntax error", "lexicalerror": "lexical error",
+        "ruleparseerror": "rule parse error", "patternparseerror": "pattern parse error",
+        "invalidruleschemaerror": "invalid rule schema", "invalidyaml": "invalid YAML",
+        "timeout": "timeout", "fixpointtimeout": "fixpoint timeout",
+        "outofmemory": "out of memory", "fatalerror": "fatal error",
+        "matchingerror": "matching error", "incompatiblerule": "incompatible rule",
+        "missingplugin": "missing plugin", "astbuildererror": "AST builder error",
+        "toomanymatches": "too many matches",
+        "semmatchingerror": "matching error",
+    }
+    return allowed.get(key, "other")
+
+def skipped_category(value):
+    allowed = {
+        "too_big": "too large", "too_minified": "minified",
+        "excluded": "excluded", "ignored": "ignored",
+        "wrong_language": "unsupported language",
+        "unsupported_language": "unsupported language",
+        "analysis_failed": "analysis failed",
+        "semgrepignore_patterns_match": "ignore pattern",
+        "size_limit": "size limit",
+        "binary": "binary",
+    }
+    return allowed.get(value, "other") if isinstance(value, str) else "other"
+
+print("Scan error categories:", dict(Counter(
+    category(e.get("type", e.get("error_type"))) if isinstance(e, dict) else "other"
+    for e in errors)))
+print("Skipped reason categories:", dict(Counter(
+    skipped_category(p.get("reason")) if isinstance(p, dict) else "other"
+    for p in paths.get("skipped", []))))
+print("Scanned file types:", dict(Counter(
+    "Dockerfile" if Path(p).name.startswith("Dockerfile") else
+    Path(p).suffix if Path(p).suffix in {".py", ".sh", ".bash", ".yml", ".yaml", ".js", ".json", ".toml", ".md"} else "other"
+    for p in paths.get("scanned", []) if isinstance(p, str))))
 print("Severity counts:", dict(Counter(r.get("extra", {}).get("severity", "unknown") for r in results)))
 if int(sys.argv[2]) or errors or not paths.get("scanned"):
     print("Incomplete or failed scan; do not interpret as a clean result.")
