@@ -55,7 +55,7 @@ class GuardTests(unittest.TestCase):
                         guard.preflight_only("v0.3.0")
 
     def test_missing_manifest_wrong_exit_or_stdout_is_not_absence(self):
-        for status, stdout in ((124, ""), (2, ""), (1, "partial")):
+        for status, stdout in ((124, ""), (2, ""), (1, "partial"), (1, "\n"), (1, " \t")):
             with patch.object(guard, "run", return_value=subprocess.CompletedProcess(
                     [], status, stdout, "manifest unknown")):
                 with self.assertRaisesRegex(ValueError, "cannot inspect"):

@@ -523,6 +523,11 @@ def validate_other_channels(root: Path) -> None:
         )
     )
     require(edge_guard, ('if [[ "$GITHUB_REF" != "refs/heads/main" ]]',), "edge main guard")
+    edge_reports = active(bounded(edge, "      - name: Upload exact publication evidence\n",
+                                  "      - name: Enforce no fixable critical vulnerabilities\n",
+                                  "edge reports"))
+    require(edge_reports, ("          name: edge-publication-reports-${{ github.run_attempt }}\n",),
+            "attempt-specific Edge reports")
     stable_trigger = active(bounded(stable, "on:\n", "\npermissions:", "stable trigger"))
     require(stable_trigger, ("workflow_dispatch:", "release_tag:", "release_sha:",
                              "accepted_edge_digest:", "finalize_run_id:", "dry_run:"), "stable trigger")

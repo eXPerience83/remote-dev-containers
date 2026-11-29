@@ -42,12 +42,20 @@ case "$SCENARIO" in
   mixed) printf 'ERROR: %s: not found\\n503 gateway error\\n' "$4" >&2; exit 1 ;;
   other-digest) echo 'ERROR: another digest: not found' >&2; exit 1 ;;
   partial) echo 'partial'; echo "ERROR: $4: not found" >&2; exit 1 ;;
+  newline) echo; echo "ERROR: $4: not found" >&2; exit 1 ;;
   malformed) echo '{invalid'; exit 0 ;;
   duplicate) cat "$DUPLICATE"; exit 0 ;;
   visible) ;;
   *) exit 64 ;;
 esac
 cat "$INDEX"
+''',
+                "timeout": '''#!/usr/bin/env bash
+set -euo pipefail
+[[ $# == 8 && "$1" == --kill-after=5s && "$2" == 30s && "$3" == docker ]] || exit 65
+shift 2
+printf '%s\\n' invoked >> "$TIMEOUT_CALLS"
+exec "$@"
 ''',
                 "sleep": '#!/usr/bin/env bash\nprintf "%s\\n" "$1" >> "$DELAYS"\n',
             }.items():
@@ -59,12 +67,17 @@ cat "$INDEX"
             duplicate = root / "duplicate.json"
             duplicate.write_text(json.dumps(dict(INDEX, manifests=INDEX["manifests"] * 2)), encoding="utf-8")
             calls, delays = root / "calls", root / "delays"
+            timeout_calls = root / "timeout-calls"
             env = dict(os.environ, PATH=f"{root}:{os.environ['PATH']}", EXPECTED_REF=REF,
                        SCENARIO=scenario, CALLS=str(calls), DELAYS=str(delays),
-                       INDEX=str(index), DUPLICATE=str(duplicate))
+                       INDEX=str(index), DUPLICATE=str(duplicate), TIMEOUT_CALLS=str(timeout_calls))
             result = subprocess.run(["bash", str(RESOLVER), ref, "linux", "amd64", *flags],
                                     env=env, text=True, capture_output=True, timeout=10)
-            return (result, calls.read_text().splitlines() if calls.exists() else [],
+            observed_calls = calls.read_text().splitlines() if calls.exists() else []
+            observed_timeouts = timeout_calls.read_text().splitlines() if timeout_calls.exists() else []
+            self.assertEqual(observed_timeouts, ["invoked"] * len(observed_calls)
+                             if flags == ("--wait-for-push",) else [])
+            return (result, observed_calls,
                     delays.read_text().splitlines() if delays.exists() else [])
 
     def test_visible_first_attempt(self):
@@ -81,7 +94,7 @@ cat "$INDEX"
         self.assertEqual((result.stdout, calls, delays), ("", [REF] * 4, ["2", "4", "8"]))
 
     def test_fail_closed_without_retry(self):
-        for scenario in ("timeout", "other-status", "unauthorized", "mixed", "other-digest", "partial", "malformed", "duplicate"):
+        for scenario in ("timeout", "other-status", "unauthorized", "mixed", "other-digest", "partial", "newline", "malformed", "duplicate"):
             with self.subTest(scenario=scenario):
                 result, calls, delays = self.run_case(scenario, "--wait-for-push")
                 self.assertNotEqual(result.returncode, 0)

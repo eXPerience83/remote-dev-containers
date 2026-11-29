@@ -38,7 +38,7 @@ def read_tag(image: str, tag: str) -> str | None:
         # and registries may mention "manifest unknown" in a larger failure.
         # Accept ONLY one unambiguous, whole-line missing-manifest response.
         # Everything else (including 503 + manifest unknown) fails closed.
-        message = (result.stderr + result.stdout).strip()
+        message = result.stderr.strip()
         missing = (
             "manifest unknown",
             "manifest not found",
@@ -47,7 +47,7 @@ def read_tag(image: str, tag: str) -> str | None:
             ref + ": manifest not found",
         )
         normalized = re.sub(r"^(?:ERROR:\s*)", "", message, flags=re.I).strip()
-        if result.returncode == 1 and not result.stdout.strip() and any(
+        if result.returncode == 1 and result.stdout == "" and any(
             normalized.lower() == item.lower() for item in missing
         ):
             return None
