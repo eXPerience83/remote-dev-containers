@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Admit a new mise only if its real locked Python bootstrap works in safe mode.
 
-A known new-release locked-lookup regression defers *only mise*. Other failures
+A recognized new-release incompatibility defers *only mise*. Other failures
 (network, integrity, provenance, malformed lock) fail closed. No repo writes.
 """
 
@@ -18,6 +18,11 @@ from pathlib import Path
 VERSION_RE = re.compile(r"^[0-9]{4}\.[0-9]+\.[0-9]+$")
 PYTHON_RE = re.compile(r"^3\.14\.[0-9]+$")
 TIMEOUT_SECONDS = 600
+
+# Exact observed candidate/diagnostic, not an admission of the new format.
+DEFERRED_BOOTSTRAP_FORMAT = {
+    "2026.11.15": "ERROR: bootstrap mise.lock format is not reviewed (expected version 3 or 4): 5",
+}
 
 
 def known_safe_mode_lookup_regression(output: str, python_version: str) -> bool:
@@ -124,6 +129,16 @@ def select_mise(current: str, candidate: str, mise_bin: Path, python_version: st
             timeout=30,
         )
         if validated.returncode:
+            if (validated.returncode == 1
+                    and candidate in DEFERRED_BOOTSTRAP_FORMAT
+                    and validated.stderr.strip() == DEFERRED_BOOTSTRAP_FORMAT[candidate]
+                    and not validated.stdout.strip()):
+                print(
+                    f"DEFER mise {candidate}: unsupported bootstrap lock format; "
+                    f"keep reviewed mise {current}.",
+                    file=sys.stderr,
+                )
+                return current
             raise RuntimeError(
                 "candidate mise emitted an unreviewed or incomplete lock: "
                 f"{validated.stderr[-1600:]}"
