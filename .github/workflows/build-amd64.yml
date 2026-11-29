@@ -168,6 +168,8 @@ jobs:
           python3 scripts/test_build_pr_concurrency.py
           python3 scripts/test_cross_service_phase_timing.py
           python3 scripts/test_mise_diff_fail_closed.py
+          python3 scripts/test_admit_mise_upstream.py
+          python3 scripts/test_mise_canary_scope.py
           python3 scripts/test_codex_regression_fixture_transfer.py
           python3 scripts/test_antigravity_fixture_batch.py
           python3 scripts/test_publish_edge_security_cadence.py
@@ -184,7 +186,30 @@ jobs:
       - name: Verify latest upstream mise admission or safe deferral
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/test-upstream-mise-bootstrap.sh
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          # PR checkout is the actual merge tree. For dispatches compare against
+          # main; for pushes/PRs use the event's exact prior/base revision.
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            git fetch --no-tags --depth=1 origin refs/heads/main
+            BASE_SHA="$(git rev-parse FETCH_HEAD)"
+          elif [[ ! "$BASE_SHA" =~ ^[0-9a-f]{40}$ || "$BASE_SHA" == 0000000000000000000000000000000000000000 ]]; then
+            echo "No comparable base; running live mise admission."
+            bash scripts/test-upstream-mise-bootstrap.sh
+            exit 0
+          elif ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+            git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          fi
+          if python3 scripts/mise-canary-scope.py "$BASE_SHA" HEAD; then
+            bash scripts/test-upstream-mise-bootstrap.sh
+          else
+            status=$?
+            if [[ "$status" != 1 ]]; then
+              exit "$status"
+            fi
+            echo "Unchanged mise admission/lock inputs; live upstream candidate check stays with upstream maintenance."
+          fi
 
       - name: Build and smoke test
         env:
