@@ -348,6 +348,7 @@ class FinalizationTests(unittest.TestCase):
         for guard in ("require_retired_publisher", "require_current_main"):
             with patch.object(policy, "require_retired_publisher"), \
                  patch.object(policy, "require_current_main"), \
+                 patch.object(policy, "require_tag_ruleset"), \
                  patch.object(policy, guard, side_effect=policy.ReleasePolicyError("blocked")), \
                  patch.object(policy, "write_api") as write:
                 with self.assertRaises(policy.ReleasePolicyError):
@@ -454,6 +455,7 @@ class FinalizationTests(unittest.TestCase):
 
     def test_no_release_on_alias_failure_or_conflicting_record(self):
         with patch.object(policy, "require_tag"), \
+             patch.object(policy, "find_release", return_value=None), \
              patch.object(policy, "verify_stable_aliases", side_effect=policy.ReleasePolicyError("alias")), \
              patch.object(policy, "write_api") as write:
             with self.assertRaises(policy.ReleasePolicyError):
