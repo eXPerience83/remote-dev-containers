@@ -58,6 +58,19 @@ class ContractTests(unittest.TestCase):
                                                                "        default: " + replacement))
 
 
+    def test_job_gate_rejects_added_alternatives(self):
+        expected = "if: inputs.dry_run == false && needs.validate.outputs.publication_authorized == 'true'"
+        for suffix in (" && inputs.finalize_run_id == ''", " && inputs.finalize_run_id != ''"):
+            gate = expected + suffix
+            block = "  job:\n    " + gate + "\n    runs-on: ubuntu-latest\n"
+            contract.require_job_gate(block, gate, "job")
+            for invalid in (block.replace(gate, gate + " || true"),
+                            block.replace(gate, gate + "\n    if: true"),
+                            block.replace("    " + gate, "      " + gate)):
+                with self.assertRaises(contract.ContractError):
+                    contract.require_job_gate(invalid, gate, "job")
+
+
 class DispatchTests(unittest.TestCase):
     def test_exact_owner_dispatch_and_dry_run(self):
         for dry_run in ("true", "false"):
@@ -322,7 +335,7 @@ class FinalizationTests(unittest.TestCase):
             self.tag, SHA, self.base, self.runtime, self.edge), id=123)
 
     def test_dry_run_cannot_enter_write_jobs(self):
-        for mode in ("prepare-tag", "require-tag", "finalize", "recover"):
+        for mode in ("verify-release", "require-tag", "finalize", "recover"):
             with patch.dict(policy.os.environ, {"DRY_RUN": "true"}, clear=True), \
                  patch.object(policy, "write_api") as write, \
                  patch.object(policy.subprocess, "check_output") as command:
@@ -331,14 +344,14 @@ class FinalizationTests(unittest.TestCase):
                 write.assert_not_called()
                 command.assert_not_called()
 
-    def test_retirement_or_stale_main_failure_prevents_tag_write(self):
+    def test_retirement_or_stale_main_failure_blocks_publication(self):
         for guard in ("require_retired_publisher", "require_current_main"):
             with patch.object(policy, "require_retired_publisher"), \
                  patch.object(policy, "require_current_main"), \
                  patch.object(policy, guard, side_effect=policy.ReleasePolicyError("blocked")), \
                  patch.object(policy, "write_api") as write:
                 with self.assertRaises(policy.ReleasePolicyError):
-                    policy.ensure_tag(self.tag, SHA)
+                    policy.require_tag(self.tag, SHA)
                 write.assert_not_called()
 
     def test_tag_readback_exact_not_prefix(self):
@@ -347,28 +360,18 @@ class FinalizationTests(unittest.TestCase):
             with patch.object(policy, "api", return_value=refs):
                 self.assertEqual(policy.read_tag(self.tag, SHA), expected)
 
-    def test_tag_ruleset_requires_immutability_and_reports_creation(self):
+    def test_tag_ruleset_requires_creation_and_immutability(self):
         record = {"id": policy.TAG_RULESET, "target": "tag", "enforcement": "active",
                   "source_type": "Repository", "source": ENV["GITHUB_REPOSITORY"],
                   "conditions": {"ref_name": {"include": ["refs/tags/v*"], "exclude": []}},
                   "rules": [{"type": name} for name in ("creation", "deletion", "update", "non_fast_forward")]}
-        self.assertTrue(policy.validate_tag_ruleset(record))
-        self.assertFalse(policy.validate_tag_ruleset(dict(record, rules=record["rules"][1:])))
+        policy.validate_tag_ruleset(record)
         for changed in (dict(record, enforcement="disabled"), dict(record, target="branch"),
+                        dict(record, rules=record["rules"][1:]),
                         dict(record, rules=record["rules"][:-1]),
                         dict(record, conditions={"ref_name": {"include": ["refs/tags/v*"], "exclude": ["refs/tags/v0.4.0"]}})):
             with self.assertRaises(policy.ReleasePolicyError):
                 policy.validate_tag_ruleset(changed)
-
-    def test_restricted_creation_never_attempts_write(self):
-        with patch.object(policy, "require_retired_publisher"), \
-             patch.object(policy, "require_current_main"), \
-             patch.object(policy, "tag_creation_restricted", return_value=True), \
-             patch.object(policy, "read_tag", return_value=False), \
-             patch.object(policy, "write_api") as write:
-            with self.assertRaises(policy.ReleasePolicyError):
-                policy.ensure_tag(self.tag, SHA)
-            write.assert_not_called()
 
     def test_tag_conflict_rejected(self):
         for refs in ([dict(self.ref, object={"type": "commit", "sha": OTHER})],
@@ -412,22 +415,19 @@ class FinalizationTests(unittest.TestCase):
             policy.require_fresh_release(self.tag, SHA)
             self.assertEqual(command.call_args.args[0][-3:], ["--tag", self.tag, "--preflight-only"])
 
-    def test_tag_creation_is_idempotent_and_requires_readback(self):
-        for existing, after in ((True, True), (False, True), (False, False)):
+    def test_protected_tag_must_exist_and_is_never_created_by_policy(self):
+        for existing in (True, False):
             with patch.object(policy, "require_retired_publisher"), \
                  patch.object(policy, "require_current_main"), \
-                 patch.object(policy, "tag_creation_restricted", return_value=False), \
-                 patch.object(policy, "read_tag", side_effect=[existing, after]), \
+                 patch.object(policy, "require_tag_ruleset"), \
+                 patch.object(policy, "read_tag", return_value=existing), \
                  patch.object(policy, "write_api") as write:
-                if not after:
-                    with self.assertRaises(policy.ReleasePolicyError):
-                        policy.ensure_tag(self.tag, SHA)
-                else:
-                    policy.ensure_tag(self.tag, SHA)
                 if existing:
-                    write.assert_not_called()
+                    policy.require_tag(self.tag, SHA)
                 else:
-                    write.assert_called_once_with("git/refs", {"ref": self.ref["ref"], "sha": SHA})
+                    with self.assertRaises(policy.ReleasePolicyError):
+                        policy.require_tag(self.tag, SHA)
+                write.assert_not_called()
 
     def test_all_six_stable_aliases_required(self):
         expected = [self.base] * 2 + [self.runtime] * 4
@@ -481,7 +481,7 @@ class RecoveryTests(unittest.TestCase):
                     "actor": {"id": 16572400}, "triggering_actor": {"id": 16572400},
                     "repository": {"id": 1309214441}, "head_repository": {"id": 1309214441}}
         self.jobs = [{"name": name, "status": "completed", "conclusion": "success"}
-                     for name in ("validate", "prepare-tag", "publish")]
+                     for name in ("validate", "verify-release", "publish")]
         self.receipt = {"source_sha": SHA, "run_id": "456", "run_attempt": "1",
                         "tag": self.tag, "accepted_edge_digest": self.edge,
                         "base_digest": self.base, "runtime_digest": self.runtime}
@@ -520,7 +520,7 @@ class RecoveryTests(unittest.TestCase):
                 self.verify(receipt=dict(self.receipt, **{key: value}))
 
     def test_recovery_input_cannot_enter_normal_write_jobs(self):
-        for mode in ("prepare-tag", "require-tag", "finalize"):
+        for mode in ("verify-release", "require-tag", "finalize"):
             with patch.dict(policy.os.environ, {"DRY_RUN": "false", "FINALIZE_RUN_ID": "456"}, clear=True), \
                  patch.object(policy.subprocess, "check_output") as command:
                 with self.assertRaises(policy.ReleasePolicyError):
@@ -615,9 +615,6 @@ class ReleaseFlowTests(unittest.TestCase):
             self.assertEqual(method, "POST")
             payload = json.loads(kwargs["input"])
             self.posts.append((endpoint, payload))
-            if endpoint == "git/refs":
-                self.tag_exists = True
-                return json.dumps({"ref": payload["ref"], "object": {"type": "commit", "sha": payload["sha"]}})
             if endpoint == "releases":
                 self.release = dict(payload, id=42)
                 return json.dumps(self.release)
@@ -707,29 +704,34 @@ class ReleaseFlowTests(unittest.TestCase):
             self.invoke("validate", dry_run=True)
         self.assertEqual(self.posts, [])
 
-    def test_prepare_tag_stops_on_retirement_or_creation_restriction(self):
+    def test_verify_release_stops_on_retirement_missing_tag_or_creation_protection(self):
         self.legacy_state = "active"
         with self.assertRaisesRegex(policy.ReleasePolicyError, "explicitly disabled"):
-            self.invoke("prepare-tag")
+            self.invoke("verify-release")
         self.legacy_state = "disabled_manually"
-        with self.assertRaisesRegex(policy.ReleasePolicyError, "creation is restricted"):
-            self.invoke("prepare-tag")
+        self.creation_restricted = False
+        with self.assertRaisesRegex(policy.ReleasePolicyError, "creation and immutability"):
+            self.invoke("verify-release")
+        self.creation_restricted = True
+        with self.assertRaisesRegex(policy.ReleasePolicyError, "Exact release tag must exist"):
+            self.invoke("verify-release")
         self.assertEqual(self.posts, [])
 
     def test_tag_and_release_flow_and_duplicate_protection(self):
-        self.creation_restricted = False
-        self.invoke("prepare-tag")
-        self.assertEqual(self.posts, [("git/refs", {"ref": "refs/tags/" + self.tag, "sha": SHA})])
+        self.tag_exists = True  # created separately by the owner, never by Actions
+        self.invoke("verify-release")
+        self.assertEqual(self.posts, [])
         self.invoke("require-tag")
         self.invoke("finalize")
-        self.assertEqual([endpoint for endpoint, _ in self.posts], ["git/refs", "releases"])
+        self.assertEqual([endpoint for endpoint, _ in self.posts], ["releases"])
         self.assert_exact_aliases()
+        self.assertEqual(len(self.alias_reads), 12)
         self.assertEqual(self.release["make_latest"], "true")
         self.invoke("finalize")
-        self.assertEqual(len(self.posts), 2)
+        self.assertEqual(len(self.posts), 1)
         with self.assertRaisesRegex(policy.ReleasePolicyError, "Release already exists"):
-            self.invoke("prepare-tag")
-        self.assertEqual(len(self.posts), 2)
+            self.invoke("verify-release")
+        self.assertEqual(len(self.posts), 1)
 
     def test_alias_mismatch_blocks_release_post(self):
         self.tag_exists = True

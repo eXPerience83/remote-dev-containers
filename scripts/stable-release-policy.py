@@ -235,13 +235,12 @@ def validate_tag_ruleset(ruleset):
             }):
         raise ReleasePolicyError("Expected active repository release-tag ruleset is missing or changed")
     rules = {rule["type"] for rule in ruleset["rules"]}
-    if not {"update", "deletion", "non_fast_forward"}.issubset(rules):
-        raise ReleasePolicyError("Release-tag immutability protections are incomplete")
-    return "creation" in rules
+    if not {"creation", "update", "deletion", "non_fast_forward"}.issubset(rules):
+        raise ReleasePolicyError("Release-tag creation and immutability protections are incomplete")
 
 
-def tag_creation_restricted():
-    return validate_tag_ruleset(api(f"rulesets/{TAG_RULESET}"))
+def require_tag_ruleset():
+    validate_tag_ruleset(api(f"rulesets/{TAG_RULESET}"))
 
 
 def read_tag(tag, selected):
@@ -283,22 +282,9 @@ def require_fresh_release(tag, selected):
     )
 
 
-def ensure_tag(tag, selected):
-    require_retired_publisher()
-    require_current_main(selected)
-    restricted = tag_creation_restricted()
-    if not read_tag(tag, selected):
-        if restricted:
-            raise ReleasePolicyError("Tag creation is restricted; administrative transition is incomplete")
-        require_current_main(selected)
-        write_api("git/refs", {"ref": f"refs/tags/{tag}", "sha": selected})
-    if not read_tag(tag, selected):
-        raise ReleasePolicyError("Release tag readback failed")
-
-
 def require_tag(tag, selected):
     require_retired_publisher()
-    tag_creation_restricted()
+    require_tag_ruleset()
     require_current_main(selected)
     if not read_tag(tag, selected):
         raise ReleasePolicyError("Exact release tag must exist before publishing")
@@ -359,13 +345,11 @@ def verify_release_record(release, expected):
 
 
 def finalize_release(tag, selected, base, runtime, accepted_edge):
-    require_tag(tag, selected)
-    verify_stable_aliases(tag, base, runtime)
     expected = release_fields(tag, selected, base, runtime, accepted_edge)
     existing = find_release(tag)
+    require_tag(tag, selected)
+    verify_stable_aliases(tag, base, runtime)
     if existing is None:
-        require_tag(tag, selected)
-        verify_stable_aliases(tag, base, runtime)
         require_current_main(selected)
         created = write_api("releases", {**expected, "target_commitish": selected, "make_latest": "true"})
         verify_release_record(created, expected)
@@ -403,7 +387,7 @@ def verify_recovery(run_id, tag, selected, accepted_edge):
         raise ReleasePolicyError("Recovery run is not the completed exact owner publication")
     pages = api(f"actions/runs/{run_id}/attempts/1/jobs?per_page=100", paginate=True)
     jobs = [job for page in pages for job in page["jobs"]]
-    for name in ("validate", "prepare-tag", "publish"):
+    for name in ("validate", "verify-release", "publish"):
         matches = [job for job in jobs if job["name"] == name]
         if len(matches) != 1 or matches[0]["status"] != "completed" or matches[0]["conclusion"] != "success":
             raise ReleasePolicyError(f"Recovery requires a successful original {name} job")
@@ -428,7 +412,7 @@ def verify_recovery(run_id, tag, selected, accepted_edge):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", choices=("validate", "prepare-tag", "require-tag", "finalize", "recover"), default="validate")
+    parser.add_argument("--mode", choices=("validate", "verify-release", "require-tag", "finalize", "recover"), default="validate")
     args = parser.parse_args(argv)
     if args.mode != "validate" and os.environ.get("DRY_RUN") != "false":
         raise ReleasePolicyError("Dry run cannot enter publication finalization")
@@ -470,14 +454,15 @@ def main(argv=None):
             require_current_main(selected)
             print("Read-only Stable recovery evidence passed; draft Release clearance remains pending")
     elif args.mode == "validate":
-        restricted = tag_creation_restricted()
+        require_tag_ruleset()
         require_fresh_release(tag, selected)
         require_current_main(selected)
-        print("Tag creation restriction: " + ("active" if restricted else "not in reviewed ruleset"))
+        print("Protected tag rules verified; owner must create the exact tag separately before publication")
         print("Read-only Stable release preflight passed for visible Releases; draft clearance remains pending")
-    elif args.mode == "prepare-tag":
+    elif args.mode == "verify-release":
+        require_tag(tag, selected)
         require_fresh_release(tag, selected)
-        ensure_tag(tag, selected)
+        require_current_main(selected)
     elif args.mode == "require-tag":
         if find_release(tag) is not None:
             raise ReleasePolicyError("Release already exists; no duplicate publication")

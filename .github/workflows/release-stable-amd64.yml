@@ -42,7 +42,7 @@ env:
 jobs:
   validate:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 45
     permissions:
       contents: read
       actions: read
@@ -82,12 +82,14 @@ jobs:
           }
           echo "authorized=false" >> "$GITHUB_OUTPUT"
 
-  prepare-tag:
+  verify-release:
     needs: validate
     if: inputs.dry_run == false && needs.validate.outputs.publication_authorized == 'true' && inputs.finalize_run_id == ''
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 45
     permissions:
+      # Draft releases are invisible to a read-only token. No ref or Release
+      # writes are performed by this verification job.
       contents: write
       actions: read
     steps:
@@ -97,13 +99,13 @@ jobs:
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
 
-      - name: Create and read back exact release tag
+      - name: Verify pre-existing protected tag and release state
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/stable-release-policy.py --mode prepare-tag
+        run: python3 scripts/stable-release-policy.py --mode verify-release
 
   publish:
-    needs: [validate, prepare-tag]
+    needs: [validate, verify-release]
     if: inputs.dry_run == false && needs.validate.outputs.publication_authorized == 'true' && inputs.finalize_run_id == ''
     runs-on: ubuntu-latest
     timeout-minutes: 120
@@ -434,7 +436,7 @@ jobs:
     needs: [validate, publish]
     if: inputs.dry_run == false && needs.validate.outputs.publication_authorized == 'true' && inputs.finalize_run_id == ''
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 45
     permissions:
       contents: write
       actions: read
@@ -456,7 +458,7 @@ jobs:
     needs: validate
     if: inputs.dry_run == false && needs.validate.outputs.publication_authorized == 'true' && inputs.finalize_run_id != ''
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 75
     permissions:
       contents: write
       actions: read

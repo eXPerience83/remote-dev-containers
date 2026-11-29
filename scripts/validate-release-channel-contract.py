@@ -496,6 +496,12 @@ def require_stable_dry_run(trigger: str) -> None:
         raise ContractError("Stable dry_run must be required boolean with default true")
 
 
+def require_job_gate(block: str, expected: str, label: str) -> None:
+    gates = [line for line in block.splitlines() if line.startswith("    if:")]
+    if gates != ["    " + expected]:
+        raise ContractError(f"{label}: expected exact job authorization condition")
+
+
 def validate_other_channels(root: Path) -> None:
     edge = read(root, ".github/workflows/publish-edge-amd64.yml")
     stable = read(root, ".github/workflows/release-stable-amd64.yml")
@@ -521,7 +527,7 @@ def validate_other_channels(root: Path) -> None:
             or any(not line.startswith("    ") for line in event_lines[1:])):
         raise ContractError("stable trigger must contain only workflow_dispatch")
     require_stable_dry_run(stable_trigger)
-    preflight = active(bounded(stable, "  validate:\n", "  prepare-tag:\n", "stable preflight"))
+    preflight = active(bounded(stable, "  validate:\n", "  verify-release:\n", "stable preflight"))
     require(preflight, ('contents: read', 'actions: read', 'python3 scripts/stable-release-policy.py',
                         'bash scripts/validate-publication-source.sh stable',
                         '[[ "$DRY_RUN" == true ]]', 'echo "authorized=false" >> "$GITHUB_OUTPUT"',
@@ -529,11 +535,13 @@ def validate_other_channels(root: Path) -> None:
     reject(preflight, ("packages: write", "contents: write", "actions: write", "authorized=true"), "stable preflight")
     gate = "if: inputs.dry_run == false && needs.validate.outputs.publication_authorized == 'true'"
     ordinary_gate = gate + " && inputs.finalize_run_id == ''"
-    tag_job = active(bounded(stable, "  prepare-tag:\n", "  publish:\n", "stable tag job"))
-    require(tag_job, ("needs: validate", ordinary_gate, "contents: write", "--mode prepare-tag"), "stable tag job")
+    tag_job = active(bounded(stable, "  verify-release:\n", "  publish:\n", "stable tag job"))
+    require(tag_job, ("needs: validate", "contents: write", "--mode verify-release"), "stable release verification")
+    require_job_gate(tag_job, ordinary_gate, "stable release verification")
     reject(tag_job, ("packages: write", "actions: write"), "stable tag job")
     publisher = active(bounded(stable, "  publish:\n", "  finalize:\n", "stable publisher"))
-    require(publisher, ("needs: [validate, prepare-tag]", ordinary_gate,
+    require_job_gate(publisher, ordinary_gate, "stable publisher")
+    require(publisher, ("needs: [validate, verify-release]",
                         "python3 scripts/stable-release-policy.py",
                         'packages: write', '--tag "$RELEASE_TAG"',
                         'scripts/promote-publication-indexes.sh stable'), "stable publisher")
@@ -567,15 +575,17 @@ def validate_other_channels(root: Path) -> None:
                                        "stable-promotion-receipt-${{ github.run_attempt }}",
                                        "if-no-files-found: error"), "Stable receipt upload")
     finalize = active(bounded(stable, "  finalize:\n", "  recover-release:\n", "stable finalization"))
-    require(finalize, ("needs: [validate, publish]", ordinary_gate, "contents: write", "--mode finalize",
+    require_job_gate(finalize, ordinary_gate, "stable finalization")
+    require(finalize, ("needs: [validate, publish]", "contents: write", "--mode finalize",
                        "needs.publish.outputs.base_digest", "needs.publish.outputs.runtime_digest"),
             "stable finalization")
     reject(finalize, ("packages: write", "actions: write"), "stable finalization")
     recovery = active(bounded(stable, "  recover-release:\n", None, "stable recovery"))
-    require(recovery, ("needs: validate", gate + " && inputs.finalize_run_id != ''",
+    require_job_gate(recovery, gate + " && inputs.finalize_run_id != ''", "stable recovery")
+    require(recovery, ("needs: validate",
                        "contents: write", "actions: read", "--mode recover"), "stable recovery")
     reject(recovery, ("packages: write", "actions: write", "build-push-action",
-                      "--mode prepare-tag", "promote-publication-indexes.sh"), "stable recovery")
+                      "--mode prepare-tag", "--mode verify-release", "promote-publication-indexes.sh"), "stable recovery")
 
 
 def validate_docs(root: Path) -> None:

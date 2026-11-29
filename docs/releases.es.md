@@ -149,7 +149,7 @@ La fase histórica `0.2.0-beta.1` fue una aceptación local, no una prerelease S
 4. Ejecuta las pruebas herméticas de las seis CLI con `scripts/test-validation-tools.sh` de la misma revisión, sin red ni capacidades DAC; exige `remote-dev-base-verify`, notices, 53 comandos, Python 3.14 por defecto y 3.15 opcional con resolución de proyecto correcta. No declares aprobado un paso que requiera `CAP_DAC_READ_SEARCH`.
 5. Comprueba autenticación web, navegación del launcher, aislamiento de roles, Codex Start/Resume, Antigravity experimental si está habilitado, persistencia y conversaciones reales tras stop/start/recreación; nunca publiques tokens ni nombres de sesiones.
 6. Documenta los resultados verificables en #121 y actualiza #31, distinguiendo pendientes reales de mejoras futuras. Corrige cualquier regresión mediante PR nuevo, actualizado a `main` y con CI propio; repite la aceptación de la nueva revisión/digest.
-7. **Corte estable:** una vez aceptadas las pruebas funcionales reales de TrueNAS y revisados los demás controles, fija `BASE_VERSION` y ambos Dockerfile en `0.2.0` mediante una PR revisada (fusionada en #307), prepara el changelog fechado, exige CI del SHA exacto y fusiona en main. Solo entonces crea el tag `v0.2.0` sobre ese commit; el publicador rechaza cualquier tag distinto de `v${BASE_VERSION}` según el `versions.env` de la revisión, y el workflow estable construirá y analizará su candidato y promocionará el mismo digest verificado a `v0.2.0`, `stable`, `stable-amd64` y `latest`.
+7. **Corte estable:** una vez aceptadas las pruebas funcionales reales de TrueNAS y revisados los demás controles, fija `BASE_VERSION` y ambos Dockerfile en `0.2.0` mediante una PR revisada (fusionada en #307), prepara el changelog fechado, exige CI del SHA exacto y fusiona en main. Para futuras releases, obtiene evidencia Edge nueva y aceptación del SHA final del corte antes de crear su tag protegido. El corte histórico usó `v0.2.0`; el publicador rechaza cualquier tag distinto de `v${BASE_VERSION}` según el `versions.env` de la revisión, y el workflow estable construirá y analizará su candidato y promocionará el mismo digest verificado a `v0.2.0`, `stable`, `stable-amd64` y `latest`.
 
 ## Stable y latest
 
@@ -160,7 +160,7 @@ compartir un SHA, pero construyen candidatos distintos con su versión y canal.
 ### Workflow de release lanzado por el propietario (#380)
 
 **Estado de transición: solo validación.** El nuevo workflow todavía no puede
-crear tags, subir candidatos ni publicar GitHub Releases. Las ejecuciones sin
+subir candidatos ni publicar GitHub Releases. No crea tags Git. Las ejecuciones sin
 dry run fallan explícitamente. No utilices el publicador histórico para sortearlo.
 
 Cuando el workflow esté en `main` de confianza y el corte de release haya
@@ -191,19 +191,23 @@ promocionar Stable correctamente.
 
 Dry run utiliza acceso de GitHub en solo lectura e inspección del registro;
 no construye ni publica imágenes, crea referencias o modifica releases.
-Comprueba el ruleset activo conocido, informa de su restricción de creación,
+Comprueba el ruleset activo conocido, incluida la protección de creación,
 verifica el ZIP de evidencia Edge por ID de artefacto, metadatos de ejecución
 y SHA-256, y rechaza releases existentes visibles, alias de versión ya publicados,
-versiones anteriores o alias Stable incoherentes antes de escribir tags Git.
+versiones anteriores o alias Stable incoherentes antes de publicar Stable.
 Las releases en borrador pueden no ser visibles al token de solo lectura;
 su comprobación queda pendiente hasta el control de duplicados con escritura de contenidos.
 Se exige un lanzamiento nuevo del propietario; se rechazan reejecuciones del
 workflow y SHA de main obsoletos.
 
-La secuencia de escritura prevista (actualmente deshabilitada) es: validación
-en solo lectura; creación y relectura del tag Git ligero exacto en un job
-separado con escritura de contenidos; construcción, análisis y promoción
-protegida de Stable en un job con escritura de paquetes; y un job separado
+Tras la transición administrativa y la aceptación final de Edge, el propietario
+crea por separado el tag Git ligero exacto y protegido sobre el main actual y
+lanza manualmente el publicador. El workflow no crea tags Git. Su secuencia
+prevista (actualmente deshabilitada) es: validación en solo lectura; relectura
+del tag existente y comprobación de releases duplicadas en un job separado con
+permiso de escritura de contenidos únicamente para ver borradores (sin escrituras);
+construcción, análisis y promoción protegida de Stable en un job con escritura
+de paquetes; y un job separado
 de finalización con escritura de contenidos que relee de forma independiente
 los seis alias antes de crear la GitHub Release determinista y verifica
 después la release y su condición latest. No se prevén tokens adicionales
@@ -217,7 +221,7 @@ no puede cambiar la evidencia aceptada de una promoción Stable completada.
 
 ### Control administrativo de transición
 
-Antes de habilitar escrituras o relajar la protección de creación de tags,
+Antes de habilitar escrituras o crear el tag de release protegido,
 el propietario debe registrar en #380 un inventario revisado de identidades
 y rutas históricas de workflows, disparadores, reejecuciones, jobs activos y
 escritores de ambos paquetes GHCR. El workflow histórico
@@ -230,13 +234,14 @@ deshabilitada tras la migración; eliminarlo o renombrarlo en main por sí solo
 no basta. La comprobación del ruleset en ejecución no acredita las excepciones
 administrativas ni los permisos de paquetes GHCR.
 
-Mantener las restricciones actuales hasta revisar esa evidencia y autorizar
-explícitamente la transición administrativa. El modelo previsto con token
-nativo solo relajaría la creación si se cierra el límite histórico; se
-conserva la protección frente a modificación, borrado y non-fast-forward.
-El diseño previsto no necesita actores de bypass nuevos ni tokens más
-amplios. Si no se puede cerrar ese límite, mantener la restricción de creación
-y reevaluar una autorización acotada. Que el conector no pueda consultar un
+Mantener todas las restricciones de tags (creación, modificación, borrado y
+non-fast-forward). El propietario usa la autorización administrativa existente
+para crear el tag exacto por separado; no hacen falta nuevos actores de bypass
+ni tokens más amplios. Si no se acredita la retirada histórica, no crear el tag.
+Confirmar el estado efectivo del ID del workflow antiguo y sus ejecuciones antes
+de eliminarlo, incluido el estado posterior mediante evidencia de prueba inocua
+si hace falta. No relajar la exigencia disabled_manually por suposiciones.
+Que el conector no pueda consultar un
 endpoint administrativo no constituye una comprobación favorable. No probar
 el control creando tags reales de release ni moviendo alias.
 
@@ -272,7 +277,7 @@ mantener main y otros escritores pausados. Lanzar de nuevo el mismo workflow con
 el mismo SHA actual de main, tag y digest Edge aceptado, indicando en
 `finalize_run_id` el ID de la ejecución Stable original terminada. Primero usar
 dry run. La ejecución original del propietario debe ser intento 1, con jobs de
-validación, tag y publicación correctos; su `stable-promotion-receipt-1` acotado
+validación, verificación de release y publicación correctos; su `stable-promotion-receipt-1` acotado
 y verificado por digest debe coincidir con ejecución, origen, tag y Edge aceptado.
 La recuperación verifica el tag y los seis digests de alias y solo crea o verifica
 la GitHub Release idéntica. La finalización normal y la recuperación conservan

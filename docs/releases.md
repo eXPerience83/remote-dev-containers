@@ -149,7 +149,7 @@ The historical source `0.2.0-beta.1` was an acceptance phase, not a GitHub SemVe
 4. Execute same-revision `scripts/test-validation-tools.sh` for the six CLIs in a networkless, capability-free disposable container; require `remote-dev-base-verify`, notices, 53 commands, default Python 3.14 and explicit project Python 3.15 resolution. A `CAP_DAC_READ_SEARCH` workaround is **not** a beta acceptance pass.
 5. Check browser authentication, launcher navigation, role isolation, Codex Start/Resume, experimental Antigravity when enabled, persistent state and actual session continuity across stop/start/recreation; publish no tokens or session identifiers.
 6. Record objective evidence in #121 and reconcile #31, separating actual first-stable blockers from later features. Fix regressions via a new PR updated against current `main` and repeat exact-revision/digest acceptance.
-7. **Stable cut:** after accepting the real TrueNAS functional evidence and reviewing other gates, set `BASE_VERSION` and the two Dockerfile defaults to `0.2.0` in one reviewed release PR (merged in #307), prepare the dated changelog, require its exact-head CI and merge into main. Only then tag that exact commit `v0.2.0`; the publisher rejects a tag that differs from `v${BASE_VERSION}` in its checked-out `versions.env`, and the stable workflow must build and scan its candidate and promote one verified digest to `v0.2.0`, `stable`, `stable-amd64` and `latest`.
+7. **Stable cut:** after accepting the real TrueNAS functional evidence and reviewing other gates, set `BASE_VERSION` and the two Dockerfile defaults to `0.2.0` in one reviewed release PR (merged in #307), prepare the dated changelog, require its exact-head CI and merge into main. For future releases, obtain fresh Edge evidence and acceptance on the final source-cut SHA before creating its protected tag. The historical cut used `v0.2.0`; the publisher rejects a tag that differs from `v${BASE_VERSION}` in its checked-out `versions.env`, and the stable workflow must build and scan its candidate and promote one verified digest to `v0.2.0`, `stable`, `stable-amd64` and `latest`.
 
 ## Stable and latest
 
@@ -159,7 +159,7 @@ SHA, but they build separate candidates with their own version and channel.
 
 ### Owner-dispatched release workflow (#380)
 
-**Transition status: validation-only.** The new workflow cannot yet create tags,
+**Transition status: validation-only.** The new workflow cannot yet
 push candidates or publish GitHub Releases. Non-dry-run dispatches fail explicitly.
 Do not use the historical tag publisher as a workaround.
 
@@ -190,17 +190,20 @@ Stable promotion.
 
 Dry run uses read-only GitHub access and registry inspection; it does not build
 or publish images, create refs or edit releases. It checks the known active
-release-tag ruleset, reports its creation restriction, verifies the Edge
+release-tag ruleset including creation protection, verifies the Edge
 receipt ZIP by artifact ID, run metadata and SHA-256, and rejects a visible
 existing release, published version aliases, an older version or inconsistent Stable
-aliases before any Git tag write. Draft releases may be invisible to the read-only
+aliases before any Stable publication. Draft releases may be invisible to the read-only
 token; draft clearance remains pending until the contents-write duplicate check. A fresh owner dispatch is required; workflow
 reruns and stale main SHAs are rejected.
 
-The intended write sequence (currently disabled) is: read-only validation;
-exact lightweight Git tag creation/readback in a separate contents-write job;
-independent Stable image build, scan and guarded promotion in a packages-write
-job; then a separate contents-write finalization job that independently reads
+After the administrative transition and final Edge acceptance, the owner creates
+the exact protected lightweight Git tag on current main separately, then manually
+dispatches the publisher. The workflow does not create Git tags. Its intended
+write sequence (currently disabled) is: read-only validation; readback of the
+pre-existing tag and duplicate Release check in a separate job with contents-write
+permission solely to see drafts (no writes); independent Stable image build,
+scan and guarded promotion in a packages-write job; then a separate contents-write finalization job that independently reads
 all six aliases before creating the deterministic GitHub Release and verifies
 the release and latest designation afterward. No additional long-lived token
 or GitHub App is intended. Immediately after the registry promotion guard, the
@@ -212,7 +215,7 @@ it cannot change the accepted evidence of a completed Stable promotion.
 
 ### Administrative transition gate
 
-Before enabling writes or relaxing tag creation protection, the owner must
+Before enabling writes or creating the protected release tag, the owner must
 record a reviewed inventory of historical workflow identities/paths, triggers,
 reruns, active jobs and both GHCR packages' writers in #380. The legacy
 `.github/workflows/publish-amd64.yml` (workflow ID 318438492) must be explicitly
@@ -223,12 +226,13 @@ readable and disabled after migration; removing or renaming it in current main
 alone is insufficient. The runtime ruleset check cannot prove administrative
 bypass actors or GHCR package permissions.
 
-Keep the existing tag restrictions in force until that evidence is reviewed
-and an explicit administrative transition is authorized. The intended native
-token model would relax only creation if the historical boundary is closed;
-update/deletion/non-fast-forward protection remains. No new bypass actor or
-broader token is needed by the intended design. If that boundary cannot be
-closed, retain creation restriction and revisit narrowly scoped authorization.
+Keep all existing tag restrictions (creation, update, deletion and non-fast-forward)
+in force. The owner uses the existing administrator authorization to create
+the exact tag separately; no new bypass actor or broader token is needed.
+If the historical workflow cannot be proved retired, do not create the tag.
+Confirm the old workflow ID's effective state and run listings before removal,
+including the state after removal using harmless test evidence if necessary.
+Do not relax the disabled-manually gate on an assumption.
 The connector's inability to inspect an administrative endpoint is not a pass.
 Never test the gate by creating a real release tag or by moving an alias.
 
@@ -263,7 +267,7 @@ If all six aliases were promoted but GitHub Release finalization failed, keep
 main and other writers paused. Dispatch the same workflow again on the exact
 same current main SHA, tag and accepted Edge digest, setting `finalize_run_id`
 to the original completed Stable run ID. First use dry run. The original owner
-run must be attempt 1, with successful validation, tag and publish jobs; its
+run must be attempt 1, with successful validation, release-verification and publish jobs; its
 bounded, digest-verified `stable-promotion-receipt-1` must match the original
 run, source, tag and accepted Edge. Recovery verifies the tag and all six alias
 digests, then creates or verifies the identical GitHub Release only. Normal
