@@ -65,6 +65,8 @@ class ContractTests(unittest.TestCase):
             block = "  job:\n    " + gate + "\n    runs-on: ubuntu-latest\n"
             contract.require_job_gate(block, gate, "job")
             for invalid in (block.replace(gate, gate + " || true"),
+                            block.replace(gate, gate + "\n      || true"),
+                            block.replace(gate, gate + "\n\n      # continuation\n      || true"),
                             block.replace(gate, gate + "\n    if: true"),
                             block.replace("    " + gate, "      " + gate)):
                 with self.assertRaises(contract.ContractError):

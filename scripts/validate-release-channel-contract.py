@@ -497,9 +497,13 @@ def require_stable_dry_run(trigger: str) -> None:
 
 
 def require_job_gate(block: str, expected: str, label: str) -> None:
-    gates = [line for line in block.splitlines() if line.startswith("    if:")]
-    if gates != ["    " + expected]:
+    lines = [line for line in block.splitlines() if line.strip() and not line.lstrip().startswith("#")]
+    gates = [i for i, line in enumerate(lines) if line.startswith("    if:")]
+    if len(gates) != 1 or lines[gates[0]] != "    " + expected:
         raise ContractError(f"{label}: expected exact job authorization condition")
+    # A YAML plain scalar may fold a more-indented following line into if.
+    if any(line.startswith("     ") for line in lines[gates[0] + 1:gates[0] + 2]):
+        raise ContractError(f"{label}: job authorization condition must be a single line")
 
 
 def validate_other_channels(root: Path) -> None:
