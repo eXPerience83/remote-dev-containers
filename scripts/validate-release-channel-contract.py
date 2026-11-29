@@ -484,6 +484,18 @@ def validate_candidate(root: Path) -> None:
 
 
 
+def require_stable_dry_run(trigger: str) -> None:
+    # The repository's deliberately bounded YAML layout has dry_run as the
+    # final input. Require its actual boolean properties, not text elsewhere.
+    lines = [line for line in bounded(trigger, "      dry_run:\n", None,
+                                     "Stable dry_run input").splitlines() if line.strip()]
+    if (len(lines) != 5 or lines[0] != "      dry_run:"
+            or not lines[1].startswith("        description: ")
+            or set(lines[2:]) != {"        required: true", "        type: boolean",
+                                 "        default: true"}):
+        raise ContractError("Stable dry_run must be required boolean with default true")
+
+
 def validate_other_channels(root: Path) -> None:
     edge = read(root, ".github/workflows/publish-edge-amd64.yml")
     stable = read(root, ".github/workflows/release-stable-amd64.yml")
@@ -503,11 +515,12 @@ def validate_other_channels(root: Path) -> None:
     require(edge_guard, ('if [[ "$GITHUB_REF" != "refs/heads/main" ]]',), "edge main guard")
     stable_trigger = active(bounded(stable, "on:\n", "\npermissions:", "stable trigger"))
     require(stable_trigger, ("workflow_dispatch:", "release_tag:", "release_sha:",
-                             "accepted_edge_digest:", "finalize_run_id:", "dry_run:", "default: true"), "stable trigger")
+                             "accepted_edge_digest:", "finalize_run_id:", "dry_run:"), "stable trigger")
     event_lines = [line for line in stable_trigger.splitlines()[1:] if line.strip()]
     if (not event_lines or event_lines[0] != "  workflow_dispatch:"
             or any(not line.startswith("    ") for line in event_lines[1:])):
         raise ContractError("stable trigger must contain only workflow_dispatch")
+    require_stable_dry_run(stable_trigger)
     preflight = active(bounded(stable, "  validate:\n", "  prepare-tag:\n", "stable preflight"))
     require(preflight, ('contents: read', 'actions: read', 'python3 scripts/stable-release-policy.py',
                         'bash scripts/validate-publication-source.sh stable',

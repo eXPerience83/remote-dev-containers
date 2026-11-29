@@ -169,7 +169,7 @@ Run workflow**, en la rama `main`:
 
 | Entrada | Valor |
 | --- | --- |
-| `release_tag` | Versión estable exacta, p. ej. `v0.4.0`, igual a `BASE_VERSION` |
+| `release_tag` | Versión estable exacta, p. ej. `v0.4.0` para `BASE_VERSION=0.4.0` (sin `v`) |
 | `release_sha` | SHA completo del commit actual revisado de main (40 caracteres hexadecimales en minúscula) |
 | `accepted_edge_digest` | Digest exacto del **índice** OCI runtime aceptado en TrueNAS, `sha256:…` |
 | `finalize_run_id` | Dejar vacío para publicar; ID exacto de la ejecución Stable anterior para recuperar solo GitHub Release |
@@ -185,7 +185,9 @@ el digest runtime aceptado y ambos tags `sha-<full-sha>` del registro. Si no
 hay comprobante, ha caducado, hay una ejecución Edge posterior pendiente o
 fallida, o una reconstrucción cambia el digest aceptado, detenerse; obtener
 evidencia válida nueva y renovar la aceptación si cambia el digest. No
-sustituirlo por el tag mutable `edge` actual.
+sustituirlo por el tag mutable `edge` actual. Este requisito de vigencia se
+aplica hasta la última comprobación previa a la promoción, no después de
+promocionar Stable correctamente.
 
 Dry run utiliza acceso de GitHub en solo lectura e inspección del registro;
 no construye ni publica imágenes, crea referencias o modifica releases.
@@ -206,10 +208,12 @@ de finalización con escritura de contenidos que relee de forma independiente
 los seis alias antes de crear la GitHub Release determinista y verifica
 después la release y su condición latest. No se prevén tokens adicionales
 de larga duración ni una GitHub App propia. Justo después de la guarda de
-promoción registral se revalidan el origen y tag exactos antes de escribir el
-primer alias. No es un bloqueo atómico de main y GHCR: el propietario debe
-pausar fusiones y otros escritores de Stable durante la publicación autorizada
-y su finalización.
+promoción registral se revalidan el origen y tag exactos y las evidencias
+vigentes de CI/Edge antes de escribir el primer alias. No es un bloqueo
+atómico de main y GHCR: el propietario debe pausar fusiones y otros
+escritores de Stable durante la publicación autorizada y su finalización.
+Una ejecución Edge posterior puede comenzar tras esta última comprobación;
+no puede cambiar la evidencia aceptada de una promoción Stable completada.
 
 ### Control administrativo de transición
 
@@ -271,7 +275,10 @@ dry run. La ejecución original del propietario debe ser intento 1, con jobs de
 validación, tag y publicación correctos; su `stable-promotion-receipt-1` acotado
 y verificado por digest debe coincidir con ejecución, origen, tag y Edge aceptado.
 La recuperación verifica el tag y los seis digests de alias y solo crea o verifica
-la GitHub Release idéntica. Esta ruta no permite reconstruir imágenes, crear tags
+la GitHub Release idéntica. La finalización normal y la recuperación conservan
+el digest Edge aceptado originalmente; las reconstrucciones o fallos posteriores
+de Edge no obligan a renovar la aceptación tras la promoción. Esta ruta no
+permite reconstruir imágenes, crear tags
 ni escribir en el registro. La recuperación sin dry run sigue deshabilitada
 durante la transición. Si main avanzó, falta o caducó el comprobante, falló el
 job de publicación original o no coincide un alias, detenerse para una

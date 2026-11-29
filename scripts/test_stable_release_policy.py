@@ -8,13 +8,18 @@ import json
 import zipfile
 from pathlib import Path
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 SPEC = importlib.util.spec_from_file_location(
     "stable_release_policy", Path(__file__).with_name("stable-release-policy.py")
 )
 policy = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(policy)
+CONTRACT_SPEC = importlib.util.spec_from_file_location(
+    "release_channel_contract", Path(__file__).with_name("validate-release-channel-contract.py")
+)
+contract = importlib.util.module_from_spec(CONTRACT_SPEC)
+CONTRACT_SPEC.loader.exec_module(contract)
 
 SHA = "a" * 40
 OTHER = "b" * 40
@@ -31,6 +36,26 @@ ENV = {
     "RELEASE_TAG": "v0.4.0",
 }
 PINS = "# Reviewed version\nBASE_VERSION=0.4.0\n"
+
+
+def expected_aliases(tag):
+    return [("remote-dev-base", tag), ("remote-dev-base", "stable-amd64"),
+            ("remote-dev", tag), ("remote-dev", "stable"),
+            ("remote-dev", "stable-amd64"), ("remote-dev", "latest")]
+
+
+class ContractTests(unittest.TestCase):
+    def test_dry_run_default_is_actual_boolean_property(self):
+        trigger = (
+            'on:\n  workflow_dispatch:\n    inputs:\n      dry_run:\n'
+            '        description: "default: true"\n        required: true\n'
+            '        type: boolean\n        default: true\n'
+        )
+        contract.require_stable_dry_run(trigger)
+        for replacement in ('false', '"true"', 'true\n        default: false'):
+            with self.subTest(replacement=replacement), self.assertRaises(contract.ContractError):
+                contract.require_stable_dry_run(trigger.replace("        default: true",
+                                                               "        default: " + replacement))
 
 
 class DispatchTests(unittest.TestCase):
@@ -408,7 +433,7 @@ class FinalizationTests(unittest.TestCase):
         expected = [self.base] * 2 + [self.runtime] * 4
         with patch.object(policy, "read_image_tag_digest", side_effect=expected) as read:
             policy.verify_stable_aliases(self.tag, self.base, self.runtime)
-            self.assertEqual(read.call_count, 6)
+            self.assertEqual(read.call_args_list, [call(*pair) for pair in expected_aliases(self.tag)])
         for i in range(6):
             bad = expected.copy()
             bad[i] = self.edge
@@ -518,6 +543,7 @@ class ReleaseFlowTests(unittest.TestCase):
         self.creation_restricted = True
         self.legacy_state = "disabled_manually"
         self.registry_mismatch = False
+        self.current_edge_runtime = self.runtime
         self.change_main_on_preflight = False
         self.posts = []
         self.alias_reads = []
@@ -601,7 +627,7 @@ class ReleaseFlowTests(unittest.TestCase):
             image, tag = argv[4].rsplit(":", 1)
             is_base = image.endswith("/remote-dev-base")
             if tag == "sha-" + SHA:
-                return json.dumps(self.base if is_base else self.runtime)
+                return json.dumps(self.base if is_base else self.current_edge_runtime)
             self.alias_reads.append((image, tag))
             digest = self.stable_base if is_base else self.stable_runtime
             if self.registry_mismatch and tag == "latest":
@@ -626,16 +652,37 @@ class ReleaseFlowTests(unittest.TestCase):
              patch.object(policy.subprocess, "run", side_effect=self.preflight):
             policy.main(["--mode", mode])
 
+    def assert_exact_aliases(self):
+        self.assertEqual(set(self.alias_reads), {
+            ("ghcr.io/experience83/" + image, tag) for image, tag in expected_aliases(self.tag)
+        })
+
     def test_release_only_recovery_does_not_enter_fresh_preflight(self):
         self.tag_exists = True
-        with patch.object(policy, "verify_recovery", return_value=(self.stable_base, self.stable_runtime)):
+        self.edge_run["conclusion"] = "failure"
+        with patch.object(policy, "verify_recovery", return_value=(self.stable_base, self.stable_runtime)) as verify:
             self.invoke("recover", recovery="456")
+            verify.assert_called_once_with("456", self.tag, SHA, self.runtime)
         self.assertEqual(self.preflights, 0)
         self.assertEqual([endpoint for endpoint, _ in self.posts], ["releases"])
-        self.assertEqual(len(set(self.alias_reads)), 6)
+        self.assert_exact_aliases()
+        self.assertIn(self.runtime, self.release["body"])
+
+    def test_finalization_keeps_original_acceptance_after_edge_changes(self):
+        self.tag_exists = True
+        self.current_edge_runtime = "sha256:" + "5" * 64
+        with self.assertRaisesRegex(policy.ReleasePolicyError, "Edge aliases differ"):
+            self.invoke("require-tag")
+        self.assertEqual(self.posts, [])
+        self.invoke("finalize")
+        self.assertEqual([endpoint for endpoint, _ in self.posts], ["releases"])
+        self.assert_exact_aliases()
+        self.assertIn(self.runtime, self.release["body"])
+        self.assertNotIn(self.current_edge_runtime, self.release["body"])
 
     def test_recovery_dry_run_checks_visible_release_without_writes(self):
         self.tag_exists = True
+        self.edge_run["conclusion"] = "failure"
         with patch.object(policy, "verify_recovery", return_value=(self.stable_base, self.stable_runtime)):
             self.invoke("validate", dry_run=True, recovery="456")
             self.assertEqual(self.posts, [])
@@ -676,7 +723,7 @@ class ReleaseFlowTests(unittest.TestCase):
         self.invoke("require-tag")
         self.invoke("finalize")
         self.assertEqual([endpoint for endpoint, _ in self.posts], ["git/refs", "releases"])
-        self.assertEqual(len(set(self.alias_reads)), 6)
+        self.assert_exact_aliases()
         self.assertEqual(self.release["make_latest"], "true")
         self.invoke("finalize")
         self.assertEqual(len(self.posts), 2)

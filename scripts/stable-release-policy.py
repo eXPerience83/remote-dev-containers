@@ -446,12 +446,18 @@ def main(argv=None):
         os.environ, Path("versions.env").read_text(encoding="utf-8"),
         response["object"]["sha"], checkout_sha
     )
-    verify_required_workflows(selected, os.environ.get("ACCEPTED_EDGE_DIGEST", ""))
-    if api("git/ref/heads/main") != response:
-        raise ReleasePolicyError("main changed during workflow validation")
-    print(f"Stable dispatch identity, required workflows and accepted Edge verified: {tag} at {selected}")
+    accepted_edge = os.environ.get("ACCEPTED_EDGE_DIGEST", "")
+    if not re.fullmatch(DIGEST, accepted_edge):
+        raise ReleasePolicyError("Expected the owner-accepted immutable Edge runtime index digest")
+    # Before promotion require current CI and Edge evidence. After promotion,
+    # the successful publish job or its verified recovery receipt binds the
+    # original acceptance; a later Edge run cannot invalidate that history.
+    if not recovery and args.mode != "finalize":
+        verify_required_workflows(selected, accepted_edge)
+        if api("git/ref/heads/main") != response:
+            raise ReleasePolicyError("main changed during workflow validation")
+        print(f"Stable dispatch identity, required workflows and accepted Edge verified: {tag} at {selected}")
     if recovery:
-        accepted_edge = os.environ["ACCEPTED_EDGE_DIGEST"]
         base, runtime = verify_recovery(recovery, tag, selected, accepted_edge)
         if args.mode == "recover":
             finalize_release(tag, selected, base, runtime, accepted_edge)
@@ -478,7 +484,7 @@ def main(argv=None):
         require_tag(tag, selected)
     else:
         finalize_release(tag, selected, os.environ["STABLE_BASE_DIGEST"],
-                         os.environ["STABLE_RUNTIME_DIGEST"], os.environ["ACCEPTED_EDGE_DIGEST"])
+                         os.environ["STABLE_RUNTIME_DIGEST"], accepted_edge)
 
 
 if __name__ == "__main__":

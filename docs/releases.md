@@ -169,7 +169,7 @@ the `main` branch:
 
 | Input | Value |
 | --- | --- |
-| `release_tag` | Exact stable version, e.g. `v0.4.0`, matching `BASE_VERSION` |
+| `release_tag` | Exact stable version, e.g. `v0.4.0` for `BASE_VERSION=0.4.0` (without `v`) |
 | `release_sha` | Full reviewed current main commit SHA (40 lowercase hexadecimal characters) |
 | `accepted_edge_digest` | Exact OCI runtime **index** digest accepted on TrueNAS, `sha256:…` |
 | `finalize_run_id` | Leave empty for publication; exact prior Stable run ID for Release-only recovery |
@@ -184,7 +184,9 @@ index digests. Stable checks the receipt against the accepted runtime digest and
 both `sha-<full-sha>` registry tags. If Edge has no receipt, the receipt has
 expired, a later Edge run is pending/failed, or a rebuild changes the accepted
 digest, stop; obtain fresh valid evidence and renewed acceptance when the
-digest changes. Do not substitute the current mutable `edge` tag.
+digest changes. Do not substitute the current mutable `edge` tag. This freshness
+requirement applies through the last pre-promotion check, not after a successful
+Stable promotion.
 
 Dry run uses read-only GitHub access and registry inspection; it does not build
 or publish images, create refs or edit releases. It checks the known active
@@ -202,9 +204,11 @@ job; then a separate contents-write finalization job that independently reads
 all six aliases before creating the deterministic GitHub Release and verifies
 the release and latest designation afterward. No additional long-lived token
 or GitHub App is intended. Immediately after the registry promotion guard, the
-publisher rechecks the exact source and tag before the first alias write. This
-is not an atomic lock on main and GHCR: the owner must pause merges and other
-Stable writers during the authorized publication and finalization.
+publisher rechecks the exact source, tag and current CI/Edge evidence before
+the first alias write. This is not an atomic lock on main and GHCR: the owner
+must pause merges and other Stable writers during the authorized publication
+and finalization. A later Edge run can start after this last validation;
+it cannot change the accepted evidence of a completed Stable promotion.
 
 ### Administrative transition gate
 
@@ -262,7 +266,9 @@ to the original completed Stable run ID. First use dry run. The original owner
 run must be attempt 1, with successful validation, tag and publish jobs; its
 bounded, digest-verified `stable-promotion-receipt-1` must match the original
 run, source, tag and accepted Edge. Recovery verifies the tag and all six alias
-digests, then creates or verifies the identical GitHub Release only. No image
+digests, then creates or verifies the identical GitHub Release only. Normal
+finalization and recovery preserve the original accepted Edge digest; later
+Edge builds or failures do not require renewed acceptance after promotion. No image
 build, tag creation or registry write is permitted on this path. Non-dry-run
 recovery remains disabled during the transition. If main advanced, the receipt
 is missing/expired, the original publish job failed or any alias differs, stop
