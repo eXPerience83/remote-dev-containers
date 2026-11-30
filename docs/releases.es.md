@@ -172,7 +172,6 @@ Run workflow**, en la rama `main`:
 | `release_tag` | Versión estable exacta, p. ej. `v0.4.0` para `BASE_VERSION=0.4.0` (sin `v`) |
 | `release_sha` | SHA completo del commit actual revisado de main (40 caracteres hexadecimales en minúscula) |
 | `accepted_edge_digest` | Digest exacto del **índice** OCI runtime aceptado en TrueNAS, `sha256:…` |
-| `finalize_run_id` | Dejar vacío para publicar; ID exacto de la ejecución Stable anterior para recuperar solo GitHub Release |
 | `dry_run` | Mantener activado para validar en solo lectura; desactivar únicamente para un corte estable autorizado por separado tras resolver la transición |
 
 El propietario debe registrar la aceptación real del despliegue por separado;
@@ -189,8 +188,8 @@ sustituirlo por el tag mutable `edge` actual. Este requisito de vigencia se
 aplica hasta la última comprobación previa a la promoción, no después de
 promocionar Stable correctamente.
 
-Dry run utiliza acceso de GitHub en solo lectura e inspección del registro;
-no construye ni publica imágenes, crea referencias o modifica releases.
+Dry run utiliza acceso de GitHub e inspección autenticada de GHCR en solo
+lectura; no construye ni publica imágenes, crea referencias o modifica releases.
 Comprueba el ruleset activo conocido, incluida la protección de creación,
 verifica el ZIP de evidencia Edge por ID de artefacto, metadatos de ejecución
 y SHA-256, y rechaza releases existentes visibles, alias de versión ya publicados,
@@ -227,20 +226,19 @@ y rutas históricas de workflows, disparadores, reejecuciones, jobs activos y
 escritores de ambos paquetes GHCR. El workflow histórico
 `.github/workflows/publish-amd64.yml` (ID 318438492) debe estar deshabilitado
 explícitamente y todas las rutas obsoletas de escritura y ejecuciones activas
-controladas. El nuevo publicador comprueba el estado deshabilitado y las
-ejecuciones no terminadas; es necesario, pero no demuestra todo el inventario.
-Verificar que la identidad del workflow sigue siendo consultable y está
-deshabilitada tras la migración; eliminarlo o renombrarlo en main por sí solo
-no basta. La comprobación del ruleset en ejecución no acredita las excepciones
-administrativas ni los permisos de paquetes GHCR.
+controladas. Se conserva el archivo antiguo en su ruta original como workflow
+inerte, sin disparador por tag, acceso al registro ni permisos de escritura.
+Mantener deshabilitado su ID; no habilitarlo ni relanzarlo. Verificar el ID,
+estado deshabilitado y ausencia de ejecuciones pendientes en main tras la
+migración. El nuevo publicador comprueba ese estado en la validación inicial
+e inmediatamente antes de promocionar; el ruleset no acredita los permisos
+de escritores GHCR.
 
 Mantener todas las restricciones de tags (creación, modificación, borrado y
 non-fast-forward). El propietario usa la autorización administrativa existente
 para crear el tag exacto por separado; no hacen falta nuevos actores de bypass
 ni tokens más amplios. Si no se acredita la retirada histórica, no crear el tag.
-Confirmar el estado efectivo del ID del workflow antiguo y sus ejecuciones antes
-de eliminarlo, incluido el estado posterior mediante evidencia de prueba inocua
-si hace falta. No relajar la exigencia disabled_manually por suposiciones.
+No eliminar ni renombrar el workflow inerte ni relajar su estado deshabilitado.
 Que el conector no pueda consultar un
 endpoint administrativo no constituye una comprobación favorable. No probar
 el control creando tags reales de release ni moviendo alias.
@@ -270,24 +268,15 @@ versión o retroceder y solo permite una reejecución de lectura si coinciden
 exactamente ambos índices candidatos y todos los alias. La promoción en GHCR
 no es atómica. Un fallo puede dejar actualizado un subconjunto de los seis.
 
-### Recuperar GitHub Release tras completar la promoción
+### Si falla la finalización de GitHub Release
 
-Si se promocionaron los seis alias pero falló la finalización de GitHub Release,
-mantener main y otros escritores pausados. Lanzar de nuevo el mismo workflow con
-el mismo SHA actual de main, tag y digest Edge aceptado, indicando en
-`finalize_run_id` el ID de la ejecución Stable original terminada. Primero usar
-dry run. La ejecución original del propietario debe ser intento 1, con jobs de
-validación, verificación de release y publicación correctos; su `stable-promotion-receipt-1` acotado
-y verificado por digest debe coincidir con ejecución, origen, tag y Edge aceptado.
-La recuperación verifica el tag y los seis digests de alias y solo crea o verifica
-la GitHub Release idéntica. La finalización normal y la recuperación conservan
-el digest Edge aceptado originalmente; las reconstrucciones o fallos posteriores
-de Edge no obligan a renovar la aceptación tras la promoción. Esta ruta no
-permite reconstruir imágenes, crear tags
-ni escribir en el registro. La recuperación sin dry run sigue deshabilitada
-durante la transición. Si main avanzó, falta o caducó el comprobante, falló el
-job de publicación original o no coincide un alias, detenerse para una
-reconciliación manual autorizada por separado. No relanzar el job original.
+No relanzar el publicador ni reconstruir imágenes. Mantener main y otros
+escritores pausados; revisar el job de publicación original correcto, su
+origen/tag, digest Edge aceptado, diario de promoción y los seis alias vivos.
+Si coinciden con el candidato exacto escaneado, el propietario puede autorizar
+por separado la creación manual de GitHub Release en el tag protegido existente.
+Verificar su identidad y condición latest. Si falta evidencia o difiere un
+alias, reconciliar manualmente; no crear primero la Release.
 
 ### Reconciliar una promoción parcial
 

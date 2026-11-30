@@ -149,7 +149,7 @@ def read_promotion_receipt(promotion_run, channel):
     matches = [artifact for page in pages for artifact in page["artifacts"]
                if artifact["name"] == name]
     if len(matches) != 1 or matches[0].get("expired") is not False:
-        raise ReleasePolicyError("Exact promotion promotion receipt missing, ambiguous or expired")
+        raise ReleasePolicyError("Exact promotion receipt missing, ambiguous or expired")
     artifact = matches[0]
     size, digest, artifact_id = (artifact.get(key) for key in ("size_in_bytes", "digest", "id"))
     if (type(size) is not int or not 0 < size <= 16384
@@ -283,7 +283,6 @@ def require_fresh_release(tag, selected):
 
 
 def require_tag(tag, selected):
-    require_retired_publisher()
     require_tag_ruleset()
     require_current_main(selected)
     if not read_tag(tag, selected):
@@ -359,66 +358,15 @@ def finalize_release(tag, selected, base, runtime, accepted_edge):
     verify_release_record(actual, expected)
     if api("releases/latest").get("id") != actual["id"]:
         raise ReleasePolicyError("Exact GitHub Release is not latest; manual reconciliation required")
-    require_tag(tag, selected)
-    verify_stable_aliases(tag, base, runtime)
-
-
-STABLE_WORKFLOW_PATH = ".github/workflows/release-stable-amd64.yml"
-
-
-def verify_recovery(run_id, tag, selected, accepted_edge):
-    """Authorize Release-only recovery from one completed exact owner publication."""
-    if not re.fullmatch(r"[1-9][0-9]{0,19}", run_id) or run_id == os.environ.get("GITHUB_RUN_ID"):
-        raise ReleasePolicyError("Expected a previous Stable publication run ID")
-    workflow = api("actions/workflows/release-stable-amd64.yml")
-    if workflow.get("path") != STABLE_WORKFLOW_PATH or type(workflow.get("id")) is not int:
-        raise ReleasePolicyError("Unexpected Stable workflow identity")
-    run = api(f"actions/runs/{run_id}")
-    if (run.get("id") != int(run_id) or run.get("workflow_id") != workflow["id"]
-            or run.get("path", "").split("@", 1)[0] != STABLE_WORKFLOW_PATH
-            or run.get("head_sha") != selected or run.get("head_branch") != "main"
-            or run.get("event") != "workflow_dispatch" or run.get("run_attempt") != 1
-            or run.get("status") != "completed"
-            or run.get("conclusion") not in {"success", "failure", "cancelled"}
-            or (run.get("actor") or {}).get("id") != int(OWNER_ID)
-            or (run.get("triggering_actor") or {}).get("id") != int(OWNER_ID)
-            or (run.get("repository") or {}).get("id") != 1309214441
-            or (run.get("head_repository") or {}).get("id") != 1309214441):
-        raise ReleasePolicyError("Recovery run is not the completed exact owner publication")
-    pages = api(f"actions/runs/{run_id}/attempts/1/jobs?per_page=100", paginate=True)
-    jobs = [job for page in pages for job in page["jobs"]]
-    for name in ("validate", "verify-release", "publish"):
-        matches = [job for job in jobs if job["name"] == name]
-        if len(matches) != 1 or matches[0]["status"] != "completed" or matches[0]["conclusion"] != "success":
-            raise ReleasePolicyError(f"Recovery requires a successful original {name} job")
-    receipt = read_promotion_receipt(run, "stable")
-    expected = {"source_sha": selected, "run_id": run_id, "run_attempt": "1",
-                "tag": tag, "accepted_edge_digest": accepted_edge}
-    if (not isinstance(receipt, dict) or set(receipt) != {*expected, "base_digest", "runtime_digest"}
-            or any(receipt[key] != value for key, value in expected.items())):
-        raise ReleasePolicyError("Stable promotion receipt differs from the selected publication")
-    base, runtime = receipt["base_digest"], receipt["runtime_digest"]
-    if any(not isinstance(digest, str) or not re.fullmatch(DIGEST, digest) for digest in (base, runtime)):
-        raise ReleasePolicyError("Malformed Stable promotion receipt digests")
-    require_tag(tag, selected)
-    verify_stable_aliases(tag, base, runtime)
-    # Refuse a rerun of the original publication while we were inspecting it.
-    fresh = api(f"actions/runs/{run_id}")
-    if any(fresh.get(key) != run.get(key) for key in ("id", "run_attempt", "status", "conclusion", "head_sha")):
-        raise ReleasePolicyError("Original publication run changed during recovery validation")
     require_current_main(selected)
-    return base, runtime
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", choices=("validate", "verify-release", "require-tag", "finalize", "recover"), default="validate")
+    parser.add_argument("--mode", choices=("validate", "verify-release", "require-tag", "finalize"), default="validate")
     args = parser.parse_args(argv)
     if args.mode != "validate" and os.environ.get("DRY_RUN") != "false":
         raise ReleasePolicyError("Dry run cannot enter publication finalization")
-    recovery = os.environ.get("FINALIZE_RUN_ID", "")
-    if (recovery and args.mode not in {"validate", "recover"}) or (args.mode == "recover" and not recovery):
-        raise ReleasePolicyError("Release-only recovery cannot enter ordinary publication jobs")
     # Do not source versions.env; default mode is read-only.
     checkout_sha = subprocess.check_output(
         ["git", "rev-parse", "HEAD"], text=True, timeout=15
@@ -433,27 +381,14 @@ def main(argv=None):
     accepted_edge = os.environ.get("ACCEPTED_EDGE_DIGEST", "")
     if not re.fullmatch(DIGEST, accepted_edge):
         raise ReleasePolicyError("Expected the owner-accepted immutable Edge runtime index digest")
-    # Before promotion require current CI and Edge evidence. After promotion,
-    # the successful publish job or its verified recovery receipt binds the
-    # original acceptance; a later Edge run cannot invalidate that history.
-    if not recovery and args.mode != "finalize":
+    # Check live CI/Edge evidence at preflight and immediately before promotion,
+    # not during Release finalization after successful publication.
+    if args.mode in {"validate", "require-tag"}:
         verify_required_workflows(selected, accepted_edge)
-        if api("git/ref/heads/main") != response:
-            raise ReleasePolicyError("main changed during workflow validation")
+        require_current_main(selected)
         print(f"Stable dispatch identity, required workflows and accepted Edge verified: {tag} at {selected}")
-    if recovery:
-        base, runtime = verify_recovery(recovery, tag, selected, accepted_edge)
-        if args.mode == "recover":
-            finalize_release(tag, selected, base, runtime, accepted_edge)
-        else:
-            existing = find_release(tag)
-            if existing is not None:
-                verify_release_record(existing, release_fields(tag, selected, base, runtime, accepted_edge))
-                if api("releases/latest").get("id") != existing["id"]:
-                    raise ReleasePolicyError("Exact GitHub Release is not latest; manual reconciliation required")
-            require_current_main(selected)
-            print("Read-only Stable recovery evidence passed; draft Release clearance remains pending")
-    elif args.mode == "validate":
+    if args.mode == "validate":
+        require_retired_publisher()
         require_tag_ruleset()
         require_fresh_release(tag, selected)
         require_current_main(selected)
@@ -461,9 +396,11 @@ def main(argv=None):
         print("Read-only Stable release preflight passed for visible Releases; draft clearance remains pending")
     elif args.mode == "verify-release":
         require_tag(tag, selected)
-        require_fresh_release(tag, selected)
+        if find_release(tag) is not None:
+            raise ReleasePolicyError("Release already exists; no duplicate publication")
         require_current_main(selected)
     elif args.mode == "require-tag":
+        require_retired_publisher()
         if find_release(tag) is not None:
             raise ReleasePolicyError("Release already exists; no duplicate publication")
         require_tag(tag, selected)

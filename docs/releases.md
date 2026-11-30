@@ -172,7 +172,6 @@ the `main` branch:
 | `release_tag` | Exact stable version, e.g. `v0.4.0` for `BASE_VERSION=0.4.0` (without `v`) |
 | `release_sha` | Full reviewed current main commit SHA (40 lowercase hexadecimal characters) |
 | `accepted_edge_digest` | Exact OCI runtime **index** digest accepted on TrueNAS, `sha256:…` |
-| `finalize_run_id` | Leave empty for publication; exact prior Stable run ID for Release-only recovery |
 | `dry_run` | Keep enabled for read-only validation; disable only for a separately authorized stable cut after the transition gate is cleared |
 
 The owner must record genuine deployment acceptance separately; a supplied
@@ -188,8 +187,8 @@ digest changes. Do not substitute the current mutable `edge` tag. This freshness
 requirement applies through the last pre-promotion check, not after a successful
 Stable promotion.
 
-Dry run uses read-only GitHub access and registry inspection; it does not build
-or publish images, create refs or edit releases. It checks the known active
+Dry run uses read-only GitHub access and authenticated read-only GHCR
+inspection; it does not build or publish images, create refs or edit releases. It checks the known active
 release-tag ruleset including creation protection, verifies the Edge
 receipt ZIP by artifact ID, run metadata and SHA-256, and rejects a visible
 existing release, published version aliases, an older version or inconsistent Stable
@@ -219,20 +218,19 @@ Before enabling writes or creating the protected release tag, the owner must
 record a reviewed inventory of historical workflow identities/paths, triggers,
 reruns, active jobs and both GHCR packages' writers in #380. The legacy
 `.github/workflows/publish-amd64.yml` (workflow ID 318438492) must be explicitly
-disabled and all obsolete write paths/in-flight runs controlled. The new
-publisher checks its disabled state and unfinished runs; this is necessary,
-not proof of the whole inventory. Verify that the workflow identity remains
-readable and disabled after migration; removing or renaming it in current main
-alone is insufficient. The runtime ruleset check cannot prove administrative
-bypass actors or GHCR package permissions.
+disabled and all obsolete write paths/in-flight runs controlled. The old file
+remains at its original path as an inert workflow with no tag trigger, registry
+access or write permission. Keep its existing workflow ID
+disabled; do not enable or rerun it. Verify the ID, disabled state and no
+unfinished runs on main after the migration. The new publisher checks this
+state at preflight and immediately before promotion; the ruleset check does
+not prove package writer ACLs.
 
 Keep all existing tag restrictions (creation, update, deletion and non-fast-forward)
 in force. The owner uses the existing administrator authorization to create
 the exact tag separately; no new bypass actor or broader token is needed.
 If the historical workflow cannot be proved retired, do not create the tag.
-Confirm the old workflow ID's effective state and run listings before removal,
-including the state after removal using harmless test evidence if necessary.
-Do not relax the disabled-manually gate on an assumption.
+Do not remove or rename the inert workflow or relax its disabled state.
 The connector's inability to inspect an administrative endpoint is not a pass.
 Never test the gate by creating a real release tag or by moving an alias.
 
@@ -261,22 +259,15 @@ and downgrades, and treats a rerun as read-only only if both candidate indexes
 and every alias match exactly. GHCR promotion is non-atomic. A failed run can
 leave a subset of the six aliases updated.
 
-### Recover GitHub Release after complete promotion
+### If GitHub Release finalization fails
 
-If all six aliases were promoted but GitHub Release finalization failed, keep
-main and other writers paused. Dispatch the same workflow again on the exact
-same current main SHA, tag and accepted Edge digest, setting `finalize_run_id`
-to the original completed Stable run ID. First use dry run. The original owner
-run must be attempt 1, with successful validation, release-verification and publish jobs; its
-bounded, digest-verified `stable-promotion-receipt-1` must match the original
-run, source, tag and accepted Edge. Recovery verifies the tag and all six alias
-digests, then creates or verifies the identical GitHub Release only. Normal
-finalization and recovery preserve the original accepted Edge digest; later
-Edge builds or failures do not require renewed acceptance after promotion. No image
-build, tag creation or registry write is permitted on this path. Non-dry-run
-recovery remains disabled during the transition. If main advanced, the receipt
-is missing/expired, the original publish job failed or any alias differs, stop
-for separately authorized manual reconciliation. Do not rerun the original job.
+Do not rerun the publisher or rebuild images. Keep main and other writers
+paused; inspect the original successful publish job, its source/tag and
+accepted Edge digest, promotion journal and all six live alias digests.
+If they match the exact scanned candidate, the owner may separately authorize
+manual creation of the missing GitHub Release on the existing protected tag.
+Verify its identity and latest designation. If any evidence is missing or an
+alias differs, reconcile manually; do not create a Release first.
 
 ### Reconcile a partial promotion
 

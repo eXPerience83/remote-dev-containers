@@ -509,8 +509,25 @@ def require_job_gate(block: str, expected: str, label: str) -> None:
 def validate_other_channels(root: Path) -> None:
     edge = read(root, ".github/workflows/publish-edge-amd64.yml")
     stable = read(root, ".github/workflows/release-stable-amd64.yml")
-    if (root / ".github/workflows/publish-amd64.yml").exists():
-        raise ContractError("legacy stable publisher must not remain in current source")
+    retired = read(root, ".github/workflows/publish-amd64.yml")
+    if retired != """name: Publish AMD64
+
+# Retired historical publisher. Keep this path/ID disabled; never enable or
+# rerun historical executions. No tag trigger or registry/release writes.
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  retired:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "Retired publisher; use Release Stable AMD64" >&2
+          exit 1
+""":
+        raise ContractError("historical publisher must remain an inert retired workflow")
 
     edge_trigger = active(bounded(edge, "on:\n", "\npermissions:", "edge trigger"))
     require(edge_trigger, ("push:\n    branches:\n      - main",), "edge trigger")
@@ -530,26 +547,25 @@ def validate_other_channels(root: Path) -> None:
             "attempt-specific Edge reports")
     stable_trigger = active(bounded(stable, "on:\n", "\npermissions:", "stable trigger"))
     require(stable_trigger, ("workflow_dispatch:", "release_tag:", "release_sha:",
-                             "accepted_edge_digest:", "finalize_run_id:", "dry_run:"), "stable trigger")
+                             "accepted_edge_digest:", "dry_run:"), "stable trigger")
     event_lines = [line for line in stable_trigger.splitlines()[1:] if line.strip()]
     if (not event_lines or event_lines[0] != "  workflow_dispatch:"
             or any(not line.startswith("    ") for line in event_lines[1:])):
         raise ContractError("stable trigger must contain only workflow_dispatch")
     require_stable_dry_run(stable_trigger)
     preflight = active(bounded(stable, "  validate:\n", "  verify-release:\n", "stable preflight"))
-    require(preflight, ('contents: read', 'actions: read', 'python3 scripts/stable-release-policy.py',
+    require(preflight, ('contents: read', 'actions: read', 'packages: read', 'docker/login-action@', 'python3 scripts/stable-release-policy.py',
                         'bash scripts/validate-publication-source.sh stable',
                         '[[ "$DRY_RUN" == true ]]', 'echo "authorized=false" >> "$GITHUB_OUTPUT"',
                         'publication_authorized: ${{ steps.publication_boundary.outputs.authorized }}'), "stable preflight")
     reject(preflight, ("packages: write", "contents: write", "actions: write", "authorized=true"), "stable preflight")
     gate = "if: inputs.dry_run == false && needs.validate.outputs.publication_authorized == 'true'"
-    ordinary_gate = gate + " && inputs.finalize_run_id == ''"
     tag_job = active(bounded(stable, "  verify-release:\n", "  publish:\n", "stable tag job"))
     require(tag_job, ("needs: validate", "contents: write", "--mode verify-release"), "stable release verification")
-    require_job_gate(tag_job, ordinary_gate, "stable release verification")
-    reject(tag_job, ("packages: write", "actions: write"), "stable tag job")
+    require_job_gate(tag_job, gate, "stable release verification")
+    reject(tag_job, ("packages: write", "actions: write", "packages: read", "docker/login-action@", "docker/setup-buildx-action@"), "stable tag job")
     publisher = active(bounded(stable, "  publish:\n", "  finalize:\n", "stable publisher"))
-    require_job_gate(publisher, ordinary_gate, "stable publisher")
+    require_job_gate(publisher, gate, "stable publisher")
     require(publisher, ("needs: [validate, verify-release]",
                         "python3 scripts/stable-release-policy.py",
                         'packages: write', '--tag "$RELEASE_TAG"',
@@ -562,39 +578,21 @@ def validate_other_channels(root: Path) -> None:
         "      - name: Guard stable promotion against overwrite or downgrade",
         "      - name: Promote one scanned digest to canonical stable tags",
     )
-    if any(lines.count(marker) != 1 for marker in markers) or len(checks) != 2:
-        raise ContractError("stable publisher must recheck tag before building and promotion")
+    if any(lines.count(marker) != 1 for marker in markers) or len(checks) != 1:
+        raise ContractError("stable publisher must recheck authorization before promotion")
     build, guard, promote = (lines.index(marker) for marker in markers)
     writes = [i for i, line in enumerate(lines) if "bash scripts/promote-publication-indexes.sh stable" in line]
-    if (len(writes) != 1 or not checks[0] < build < guard < promote < checks[1]
-            or checks[1] + 1 != writes[0]):
-        raise ContractError("stable tag checks must precede build and follow the promotion guard immediately before writes")
-    receipt_markers = (
-        "      - name: Record exact promoted Stable identity",
-        "      - name: Upload exact promoted Stable identity",
-    )
-    if any(lines.count(marker) != 1 for marker in receipt_markers):
-        raise ContractError("Stable promotion receipt steps are missing or ambiguous")
-    record, upload = (lines.index(marker) for marker in receipt_markers)
-    if not writes[0] < record < upload:
-        raise ContractError("Stable promotion receipt must follow promotion and readback")
-    require("\n".join(lines[record:upload]), ("if: steps.promotion_guard.outputs.mode == 'fresh'",
-                                             "stable-promotion-receipt.json"), "Stable receipt record")
-    require("\n".join(lines[upload:]), ("if: steps.promotion_guard.outputs.mode == 'fresh'",
-                                       "stable-promotion-receipt-${{ github.run_attempt }}",
-                                       "if-no-files-found: error"), "Stable receipt upload")
-    finalize = active(bounded(stable, "  finalize:\n", "  recover-release:\n", "stable finalization"))
-    require_job_gate(finalize, ordinary_gate, "stable finalization")
-    require(finalize, ("needs: [validate, publish]", "contents: write", "--mode finalize",
+    if (len(writes) != 1 or not build < guard < promote < checks[0]
+            or checks[0] + 1 != writes[0]):
+        raise ContractError("stable tag check must follow the promotion guard immediately before writes")
+    finalize = active(bounded(stable, "  finalize:\n", None, "stable finalization"))
+    require_job_gate(finalize, gate, "stable finalization")
+    require(finalize, ("needs: [validate, publish]", "contents: write", "packages: read", "docker/login-action@", "--mode finalize",
                        "needs.publish.outputs.base_digest", "needs.publish.outputs.runtime_digest"),
             "stable finalization")
     reject(finalize, ("packages: write", "actions: write"), "stable finalization")
-    recovery = active(bounded(stable, "  recover-release:\n", None, "stable recovery"))
-    require_job_gate(recovery, gate + " && inputs.finalize_run_id != ''", "stable recovery")
-    require(recovery, ("needs: validate",
-                       "contents: write", "actions: read", "--mode recover"), "stable recovery")
-    reject(recovery, ("packages: write", "actions: write", "build-push-action",
-                      "--mode prepare-tag", "--mode verify-release", "promote-publication-indexes.sh"), "stable recovery")
+    reject(stable, ("finalize_run_id:", "  recover-release:", "--mode recover"), "no automatic recovery")
+
 
 
 def validate_docs(root: Path) -> None:

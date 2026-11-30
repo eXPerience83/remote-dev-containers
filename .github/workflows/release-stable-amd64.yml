@@ -15,11 +15,6 @@ on:
         description: "Owner-accepted Edge runtime OCI index digest (sha256:...)"
         required: true
         type: string
-      finalize_run_id:
-        description: "Optional prior Stable run ID for Release-only recovery (no rebuild or promotion)"
-        required: false
-        type: string
-        default: ""
       dry_run:
         description: "Read-only validation; do not create tags, images or releases"
         required: true
@@ -37,7 +32,6 @@ env:
   RELEASE_SHA: ${{ inputs.release_sha }}
   ACCEPTED_EDGE_DIGEST: ${{ inputs.accepted_edge_digest }}
   DRY_RUN: ${{ inputs.dry_run }}
-  FINALIZE_RUN_ID: ${{ inputs.finalize_run_id }}
 
 jobs:
   validate:
@@ -46,6 +40,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      packages: read
     outputs:
       publication_authorized: ${{ steps.publication_boundary.outputs.authorized }}
     steps:
@@ -61,6 +56,12 @@ jobs:
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
 
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Validate owner, current source, required CI and accepted Edge
         env:
           GH_TOKEN: ${{ github.token }}
@@ -70,10 +71,10 @@ jobs:
         run: |
           bash scripts/validate-publication-source.sh stable
 
-      - name: Permit validation-only while finalization is incomplete
+      - name: Keep Stable writes disabled during transition
         id: publication_boundary
-        # Temporary fail-closed boundary until tag authorization and Release
-        # finalization are implemented and reviewed in this same draft.
+        # Keep all write jobs disabled until the administrative transition
+        # and the final exact-source release cut are explicitly approved.
         run: |
           set -euo pipefail
           [[ "$DRY_RUN" == true ]] || {
@@ -84,20 +85,17 @@ jobs:
 
   verify-release:
     needs: validate
-    if: inputs.dry_run == false && needs.validate.outputs.publication_authorized == 'true' && inputs.finalize_run_id == ''
+    if: inputs.dry_run == false && needs.validate.outputs.publication_authorized == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
       # Draft releases are invisible to a read-only token. No ref or Release
       # writes are performed by this verification job.
       contents: write
-      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
 
       - name: Verify pre-existing protected tag and release state
         env:
@@ -106,7 +104,7 @@ jobs:
 
   publish:
     needs: [validate, verify-release]
-    if: inputs.dry_run == false && needs.validate.outputs.publication_authorized == 'true' && inputs.finalize_run_id == ''
+    if: inputs.dry_run == false && needs.validate.outputs.publication_authorized == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     permissions:
@@ -123,11 +121,6 @@ jobs:
           persist-credentials: false
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
-
-      - name: Recheck exact owner authorization before publication
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/stable-release-policy.py --mode require-tag
 
       - name: Prepare isolated SPDX validator before registry login
         run: |
@@ -394,32 +387,6 @@ jobs:
             "ghcr.io/${NAMESPACE}/remote-dev-base@${BASE_DIGEST}" \
             "ghcr.io/${NAMESPACE}/remote-dev@${REMOTE_DEV_DIGEST}" "$RELEASE_TAG"
 
-      - name: Record exact promoted Stable identity
-        if: steps.promotion_guard.outputs.mode == 'fresh'
-        env:
-          BASE_DIGEST: ${{ steps.base.outputs.digest }}
-          RUNTIME_DIGEST: ${{ steps.runtime.outputs.digest }}
-        run: |
-          set -euo pipefail
-          for digest in "$BASE_DIGEST" "$RUNTIME_DIGEST" "$ACCEPTED_EDGE_DIGEST"; do
-            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || exit 1
-          done
-          jq -n --arg source "$GITHUB_SHA" \
-            --arg run_id "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" \
-            --arg tag "$RELEASE_TAG" --arg edge "$ACCEPTED_EDGE_DIGEST" \
-            --arg base "$BASE_DIGEST" --arg runtime "$RUNTIME_DIGEST" \
-            '{source_sha:$source,run_id:$run_id,run_attempt:$attempt,tag:$tag,accepted_edge_digest:$edge,base_digest:$base,runtime_digest:$runtime}' \
-            > stable-promotion-receipt.json
-
-      - name: Upload exact promoted Stable identity
-        if: steps.promotion_guard.outputs.mode == 'fresh'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: stable-promotion-receipt-${{ github.run_attempt }}
-          path: stable-promotion-receipt.json
-          if-no-files-found: error
-          retention-days: 90
-
       - name: Upload stable promotion preflight and results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -434,18 +401,24 @@ jobs:
 
   finalize:
     needs: [validate, publish]
-    if: inputs.dry_run == false && needs.validate.outputs.publication_authorized == 'true' && inputs.finalize_run_id == ''
+    if: inputs.dry_run == false && needs.validate.outputs.publication_authorized == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
       contents: write
-      actions: read
+      packages: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Verify all six aliases and publish exact GitHub Release
         env:
@@ -454,22 +427,3 @@ jobs:
           STABLE_RUNTIME_DIGEST: ${{ needs.publish.outputs.runtime_digest }}
         run: python3 scripts/stable-release-policy.py --mode finalize
 
-  recover-release:
-    needs: validate
-    if: inputs.dry_run == false && needs.validate.outputs.publication_authorized == 'true' && inputs.finalize_run_id != ''
-    runs-on: ubuntu-latest
-    timeout-minutes: 75
-    permissions:
-      contents: write
-      actions: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
-
-      - name: Verify original promotion and recover GitHub Release only
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/stable-release-policy.py --mode recover

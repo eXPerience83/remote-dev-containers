@@ -1,0 +1,16 @@
+name: Publish AMD64
+
+# Retired historical publisher. Keep this path/ID disabled; never enable or
+# rerun historical executions. No tag trigger or registry/release writes.
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  retired:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "Retired publisher; use Release Stable AMD64" >&2
+          exit 1
