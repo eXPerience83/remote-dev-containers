@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if (( $# != 3 )); then
-  echo "Usage: $0 <repository@index-digest> <os> <architecture>" >&2
+if (( $# != 3 && $# != 4 )) || { (( $# == 4 )) && [[ "$4" != --wait-for-push ]]; }; then
+  echo "Usage: $0 <repository@index-digest> <os> <architecture> [--wait-for-push]" >&2
   exit 2
 fi
 
@@ -22,8 +22,38 @@ fail() {
 [[ "$expected_arch" =~ ^[a-z0-9][a-z0-9._-]*$ ]] \
   || fail "invalid architecture selector"
 
-raw_index="$(docker buildx imagetools inspect "$index_ref" --raw)" \
-  || fail "could not inspect OCI index $index_ref"
+if [[ "${4:-}" == --wait-for-push ]]; then
+  # Only a just-pushed immutable index may use this bounded visibility wait.
+  # Do not retry authentication, mixed/unknown errors, timeouts or validation.
+  scratch="$(mktemp -d)"
+  trap 'rm -rf -- "$scratch"' EXIT
+  error_file="$scratch/stderr"
+  output_file="$scratch/stdout"
+  delays=(2 4 8)
+  for (( attempt=0; ; attempt++ )); do
+    if timeout --kill-after=5s 30s docker buildx imagetools inspect "$index_ref" --raw >"$output_file" 2>"$error_file"; then
+      raw_index="$(cat "$output_file")"
+      break
+    else
+      status=$?
+    fi
+    error="$(cat "$error_file")"
+    if [[ "$status" == 124 ]]; then
+      fail "inspection timed out for newly pushed OCI index $index_ref"
+    fi
+    if [[ "$status" != 1 || -s "$output_file" || "$error" != "ERROR: $index_ref: not found" ]]; then
+      fail "could not inspect newly pushed OCI index $index_ref (exit $status)"
+    fi
+    if (( attempt >= ${#delays[@]} )); then
+      fail "newly pushed OCI index $index_ref is not visible after bounded retries"
+    fi
+    echo "Waiting ${delays[attempt]}s for visibility of immutable OCI index $index_ref" >&2
+    sleep "${delays[attempt]}"
+  done
+else
+  raw_index="$(docker buildx imagetools inspect "$index_ref" --raw)" \
+    || fail "could not inspect OCI index $index_ref"
+fi
 
 media_type="$(jq -r '.mediaType // empty' <<<"$raw_index")" \
   || fail "could not parse OCI index media type"

@@ -484,9 +484,50 @@ def validate_candidate(root: Path) -> None:
 
 
 
+def require_stable_dry_run(trigger: str) -> None:
+    # The repository's deliberately bounded YAML layout has dry_run as the
+    # final input. Require its actual boolean properties, not text elsewhere.
+    lines = [line for line in bounded(trigger, "      dry_run:\n", None,
+                                     "Stable dry_run input").splitlines() if line.strip()]
+    if (len(lines) != 5 or lines[0] != "      dry_run:"
+            or not lines[1].startswith("        description: ")
+            or set(lines[2:]) != {"        required: true", "        type: boolean",
+                                 "        default: true"}):
+        raise ContractError("Stable dry_run must be required boolean with default true")
+
+
+def require_job_gate(block: str, expected: str, label: str) -> None:
+    lines = [line for line in block.splitlines() if line.strip() and not line.lstrip().startswith("#")]
+    gates = [i for i, line in enumerate(lines) if line.startswith("    if:")]
+    if len(gates) != 1 or lines[gates[0]] != "    " + expected:
+        raise ContractError(f"{label}: expected exact job authorization condition")
+    # A YAML plain scalar may fold a more-indented following line into if.
+    if any(line.startswith("     ") for line in lines[gates[0] + 1:gates[0] + 2]):
+        raise ContractError(f"{label}: job authorization condition must be a single line")
+
+
 def validate_other_channels(root: Path) -> None:
     edge = read(root, ".github/workflows/publish-edge-amd64.yml")
-    stable = read(root, ".github/workflows/publish-amd64.yml")
+    stable = read(root, ".github/workflows/release-stable-amd64.yml")
+    retired = read(root, ".github/workflows/publish-amd64.yml")
+    if retired != """name: Publish AMD64
+
+# Retired historical publisher. Keep this path/ID disabled; never enable or
+# rerun historical executions. No tag trigger or registry/release writes.
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  retired:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "Retired publisher; use Release Stable AMD64" >&2
+          exit 1
+""":
+        raise ContractError("historical publisher must remain an inert retired workflow")
 
     edge_trigger = active(bounded(edge, "on:\n", "\npermissions:", "edge trigger"))
     require(edge_trigger, ("push:\n    branches:\n      - main",), "edge trigger")
@@ -499,39 +540,88 @@ def validate_other_channels(root: Path) -> None:
         )
     )
     require(edge_guard, ('if [[ "$GITHUB_REF" != "refs/heads/main" ]]',), "edge main guard")
+    edge_reports = active(bounded(edge, "      - name: Upload exact publication evidence\n",
+                                  "      - name: Enforce no fixable critical vulnerabilities\n",
+                                  "edge reports"))
+    require(edge_reports, ("          name: edge-publication-reports-${{ github.run_attempt }}\n",),
+            "attempt-specific Edge reports")
     stable_trigger = active(bounded(stable, "on:\n", "\npermissions:", "stable trigger"))
-    require(stable_trigger, ('tags:\n      - "v*"',), "stable trigger")
-    stable_tag_validation = active(
-        bounded(
-            stable,
-            "      - name: Validate stable release tag\n",
-            "      - name: Require the tagged commit from main history\n",
-            "stable tag validation",
-        )
+    require(stable_trigger, ("workflow_dispatch:", "release_tag:", "release_sha:",
+                             "accepted_edge_digest:", "dry_run:"), "stable trigger")
+    event_lines = [line for line in stable_trigger.splitlines()[1:] if line.strip()]
+    if (not event_lines or event_lines[0] != "  workflow_dispatch:"
+            or any(not line.startswith("    ") for line in event_lines[1:])):
+        raise ContractError("stable trigger must contain only workflow_dispatch")
+    require_stable_dry_run(stable_trigger)
+    preflight = active(bounded(stable, "  validate:\n", "  verify-release:\n", "stable preflight"))
+    require(preflight, ('contents: read', 'actions: read', 'packages: read', 'docker/login-action@', 'python3 scripts/stable-release-policy.py',
+                        'bash scripts/validate-publication-source.sh stable',
+                        '[[ "$DRY_RUN" == true ]]', 'echo "authorized=false" >> "$GITHUB_OUTPUT"',
+                        'publication_authorized: ${{ steps.publication_boundary.outputs.authorized }}'), "stable preflight")
+    permissions = bounded(preflight, "    permissions:\n", "    outputs:\n", "stable read permissions")
+    if permissions.strip() != "permissions:\n      contents: read\n      actions: read\n      packages: read":
+        raise ContractError("Stable validation must have exactly the three read permissions")
+    reject(preflight.split("    steps:\n", 1)[0], ("\n    if:", "\n    continue-on-error:"), "stable validation job")
+    policy_step = bounded(preflight, "      - name: Validate owner, current source, required CI and accepted Edge\n",
+                          "      - name: Validate repository configuration\n", "stable policy step")
+    if policy_step.rstrip() != """      - name: Validate owner, current source, required CI and accepted Edge
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/stable-release-policy.py""":
+        raise ContractError("Stable policy step must run and propagate failure")
+    reject(preflight, ("packages: write", "contents: write", "actions: write", "authorized=true"), "stable preflight")
+    gate = "if: github.run_attempt == '1' && inputs.dry_run == false && needs.validate.outputs.publication_authorized == 'true'"
+    tag_job = active(bounded(stable, "  verify-release:\n", "  publish:\n", "stable tag job"))
+    require(tag_job, ("needs: validate", "contents: write", "--mode verify-release"), "stable release verification")
+    require_job_gate(tag_job, gate, "stable release verification")
+    reject(tag_job, ("packages: write", "actions: write", "packages: read", "docker/login-action@", "docker/setup-buildx-action@"), "stable tag job")
+    publisher = active(bounded(stable, "  publish:\n", "  finalize:\n", "stable publisher"))
+    require_job_gate(publisher, gate, "stable publisher")
+    require(publisher, ("needs: [validate, verify-release]",
+                        "python3 scripts/stable-release-policy.py",
+                        'packages: write', '--tag "$RELEASE_TAG"',
+                        'scripts/promote-publication-indexes.sh stable'), "stable publisher")
+    reject(publisher, ("github.ref_name", "GITHUB_REF_NAME", "contents: write"), "stable publisher")
+    checks = [i for i, line in enumerate(publisher.splitlines()) if "--mode require-tag" in line]
+    lines = publisher.splitlines()
+    markers = (
+        "      - name: Build untagged stable base candidate",
+        "      - name: Guard stable promotion against overwrite or downgrade",
+        "      - name: Promote one scanned digest to canonical stable tags",
     )
-    require(
-        stable_tag_validation,
-        (
-            'if [[ ! "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$ ]]',
-            'source_version="$(sed -nE',
-            'if [[ "$GITHUB_REF_NAME" != "v${source_version}" ]]; then',
-        ),
-        "stable tag validation",
-    )
-    reject(stable_tag_validation, ("source versions.env", "eval "), "stable tag validation")
-    stable_main_guard = active(
-        bounded(
-            stable,
-            "      - name: Require the tagged commit from main history\n",
-            "      - name: Validate repository configuration\n",
-            "stable main guard",
-        )
-    )
-    require(
-        stable_main_guard,
-        ('if ! git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main; then',),
-        "stable main guard",
-    )
+    if any(lines.count(marker) != 1 for marker in markers) or len(checks) != 1:
+        raise ContractError("stable publisher must recheck authorization before promotion")
+    build, guard, promote = (lines.index(marker) for marker in markers)
+    writes = [i for i, line in enumerate(lines) if "bash scripts/promote-publication-indexes.sh stable" in line]
+    if (len(writes) != 1 or not build < guard < promote < checks[0]
+            or checks[0] + 1 != writes[0]):
+        raise ContractError("stable tag check must follow the promotion guard immediately before writes")
+    promotion = bounded(publisher, "      - name: Promote one scanned digest to canonical stable tags\n",
+                        "      - name: Upload stable promotion preflight and results\n", "stable promotion")
+    if promotion.rstrip() != r'''      - name: Promote one scanned digest to canonical stable tags
+        if: steps.promotion_guard.outputs.mode == 'fresh'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAMESPACE: ${{ steps.registry.outputs.namespace }}
+          BASE_DIGEST: ${{ steps.base.outputs.digest }}
+          REMOTE_DEV_DIGEST: ${{ steps.runtime.outputs.digest }}
+        run: |
+          set -euo pipefail
+          python3 scripts/stable-release-policy.py --mode require-tag
+          bash scripts/promote-publication-indexes.sh stable \
+            "ghcr.io/${NAMESPACE}/remote-dev-base@${BASE_DIGEST}" \
+            "ghcr.io/${NAMESPACE}/remote-dev@${REMOTE_DEV_DIGEST}" "$RELEASE_TAG"''':
+        raise ContractError("Stable promotion must stop on failed tag check")
+    reject(publisher.split("    steps:\n", 1)[0], ("\n    continue-on-error:",), "stable publication job")
+    finalize = active(bounded(stable, "  finalize:\n", None, "stable finalization"))
+    require_job_gate(finalize, gate, "stable finalization")
+    require(finalize, ("needs: [validate, publish]", "contents: write", "packages: read", "docker/login-action@", "--mode finalize",
+                       "STABLE_BASE_DIGEST: ${{ needs.publish.outputs.base_digest }}",
+                       "STABLE_RUNTIME_DIGEST: ${{ needs.publish.outputs.runtime_digest }}"),
+            "stable finalization")
+    reject(finalize, ("packages: write", "actions: write"), "stable finalization")
+    reject(stable, ("finalize_run_id:", "  recover-release:", "--mode recover"), "no automatic recovery")
+
 
 
 def validate_docs(root: Path) -> None:

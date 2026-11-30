@@ -89,7 +89,7 @@ The workflow default permission is `contents: read`; only the trusted `publish-e
 
 ### Scheduled rebuild investigation and rollback
 
-For a failed scheduled rebuild, inspect the workflow step and retained `edge-publication-reports` artifact before changing anything. A failed candidate has no mutable edge tag, so do not “repair” the failure by manually tagging its digest. Fix the source/package/repository cause through the normal reviewed path and run the publisher again.
+For a failed scheduled rebuild, start with the failed step log and inspect `edge-publication-reports-<run_attempt>` if it exists (or `edge-publication-reports` for historical runs). Before promotion, failure leaves the mutable Edge aliases untouched. Failure during promotion or subsequent receipt upload can leave aliases changed: inspect their actual digests and reconcile the publication evidence before another attempt. Without a valid receipt from a successful Edge attempt, the digest is not eligible for Stable acceptance. Fix the source/package/repository cause through the normal reviewed path; never repair a failed run by blindly tagging its candidate.
 
 For a successfully promoted rebuild that later shows a runtime regression, use the previously recorded immutable `ghcr.io/experience83/remote-dev@sha256:<digest>` as the rollback identity while investigating. Do not infer rollback identity from a mutable `edge` tag after it has moved. Restore the known-good digest in the deployment, confirm its embedded source revision/channel/version with `remote-dev-version`, and keep the newer digest available for diagnosis. Any later promotion must again pass the complete exact-candidate gate above.
 

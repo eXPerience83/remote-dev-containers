@@ -14,9 +14,9 @@ The permanent maturity order is:
 dev -> edge -> stable = latest
 ```
 
-These concepts stay separate from human-readable build identity and immutable provenance. Stable v0.2.0 was first published on 2026-11-05, followed by v0.3.0 on 2026-11-22 (accepted scope and evidence: #346). The next prepared source cut is `0.3.1`, a maintenance/security patch tracked in #377. Source preparation alone does **not** publish an image or move `stable`/`latest`. Edge retains its dated build identity.
+These concepts stay separate from human-readable build identity and immutable provenance. Stable v0.2.0 was first published on 2026-11-05, followed by v0.3.0 on 2026-11-22 (accepted scope and evidence: #346). Stable v0.3.1 was published on 2026-11-24 as the maintenance/security patch tracked in #377. Source preparation alone does **not** publish an image or move `stable`/`latest`. Edge retains its dated build identity.
 
-For every stable release, use the guarded publisher at the exact reviewed SemVer tag matching `versions.env`. Historical tag-triggered workflows may still write stable aliases if obsolete publication paths or reruns are not controlled externally. Before creating a release tag, verify the effective `v*` tag creation/update/deletion rules and every authorized GHCR writer; do not rerun obsolete publishers. Until authorized publication, preserve the last stable OCI indexes. Promotion is non-atomic: a partial failure requires inventory and reconciliation of all six aliases. Use `edge`/`edge-amd64` only for experimental testing.
+For new stable releases, use the owner-dispatched Release Stable AMD64 workflow described below, with the exact reviewed version matching `versions.env`. During the #380 migration it is validation-only. Historical tag-triggered workflows may still write stable aliases if obsolete publication paths or reruns are not controlled externally. Before creating a release tag, verify the effective `v*` tag creation/update/deletion rules and every authorized GHCR writer; do not rerun obsolete publishers. Until authorized publication, preserve the last stable OCI indexes. Promotion is non-atomic: a partial failure requires inventory and reconciliation of all six aliases. Use `edge`/`edge-amd64` only for experimental testing.
 
 ## Identity layers
 
@@ -149,13 +149,90 @@ The historical source `0.2.0-beta.1` was an acceptance phase, not a GitHub SemVe
 4. Execute same-revision `scripts/test-validation-tools.sh` for the six CLIs in a networkless, capability-free disposable container; require `remote-dev-base-verify`, notices, 53 commands, default Python 3.14 and explicit project Python 3.15 resolution. A `CAP_DAC_READ_SEARCH` workaround is **not** a beta acceptance pass.
 5. Check browser authentication, launcher navigation, role isolation, Codex Start/Resume, experimental Antigravity when enabled, persistent state and actual session continuity across stop/start/recreation; publish no tokens or session identifiers.
 6. Record objective evidence in #121 and reconcile #31, separating actual first-stable blockers from later features. Fix regressions via a new PR updated against current `main` and repeat exact-revision/digest acceptance.
-7. **Stable cut:** after accepting the real TrueNAS functional evidence and reviewing other gates, set `BASE_VERSION` and the two Dockerfile defaults to `0.2.0` in one reviewed release PR (merged in #307), prepare the dated changelog, require its exact-head CI and merge into main. Only then tag that exact commit `v0.2.0`; the publisher rejects a tag that differs from `v${BASE_VERSION}` in its checked-out `versions.env`, and the stable workflow must build and scan its candidate and promote one verified digest to `v0.2.0`, `stable`, `stable-amd64` and `latest`.
+7. **Stable cut:** after accepting the real TrueNAS functional evidence and reviewing other gates, set `BASE_VERSION` and the two Dockerfile defaults to `0.2.0` in one reviewed release PR (merged in #307), prepare the dated changelog, require its exact-head CI and merge into main. For future releases, obtain fresh Edge evidence and acceptance on the final source-cut SHA before creating its protected tag. The historical cut used `v0.2.0`; the publisher rejects a tag that differs from `v${BASE_VERSION}` in its checked-out `versions.env`, and the stable workflow must build and scan its candidate and promote one verified digest to `v0.2.0`, `stable`, `stable-amd64` and `latest`.
 
 ## Stable and latest
 
 Stable publication requires an exact `vMAJOR.MINOR.PATCH` tag matching
-`versions.env` on a commit in `main` history. Edge and Stable can share a source
+`versions.env` at the exact reviewed current `main` commit. Edge and Stable can share a source
 SHA, but they build separate candidates with their own version and channel.
+
+### Owner-dispatched release workflow (#380)
+
+**Transition status: validation-only.** The new workflow cannot yet
+push candidates or publish GitHub Releases. Non-dry-run dispatches fail explicitly.
+Do not use the historical tag publisher as a workaround.
+
+Once the workflow is on trusted `main` and the release cut has passed the
+checklist below, use **Actions → Release Stable AMD64 → Run workflow**, on
+the `main` branch:
+
+| Input | Value |
+| --- | --- |
+| `release_tag` | Exact stable version, e.g. `v0.4.0` for `BASE_VERSION=0.4.0` (without `v`) |
+| `release_sha` | Full reviewed current main commit SHA (40 lowercase hexadecimal characters) |
+| `accepted_edge_digest` | Exact OCI runtime **index** digest accepted on TrueNAS, `sha256:…` |
+| `dry_run` | Keep enabled for read-only validation; disable only for a separately authorized stable cut after the transition gate is cleared |
+
+The owner must record genuine deployment acceptance separately; a supplied
+digest does not prove TrueNAS testing. The latest successful exact-main Build,
+Edge and CodeQL runs must pass all required jobs. Edge uploads a small
+`edge-promotion-receipt-<attempt>` artifact after successful promotion and
+registry readback, containing the exact source, run/attempt and base/runtime
+index digests. Stable checks the receipt against the accepted runtime digest and
+both `sha-<full-sha>` registry tags. If Edge has no receipt, the receipt has
+expired, a later Edge run is pending/failed, or a rebuild changes the accepted
+digest, stop; obtain fresh valid evidence and renewed acceptance when the
+digest changes. Do not substitute the current mutable `edge` tag. This freshness
+requirement applies through the last pre-promotion check, not after a successful
+Stable promotion.
+
+Dry run uses read-only GitHub access and authenticated read-only GHCR
+inspection; it does not build or publish images, create refs or edit releases. It checks the known active
+release-tag ruleset including creation protection, verifies the Edge
+receipt ZIP by artifact ID, run metadata and SHA-256, and rejects a visible
+existing release, published version aliases, an older version or inconsistent Stable
+aliases before any Stable publication. Draft releases may be invisible to the read-only
+token; draft clearance remains pending until the contents-write duplicate check. A fresh owner dispatch is required; workflow
+reruns and stale main SHAs are rejected.
+
+After the administrative transition and final Edge acceptance, the owner creates
+the exact protected lightweight Git tag on current main separately, then manually
+dispatches the publisher. The workflow does not create Git tags. Its intended
+write sequence (currently disabled) is: read-only validation; readback of the
+pre-existing tag and duplicate Release check in a separate job with contents-write
+permission solely to see drafts (no writes); independent Stable image build,
+scan and guarded promotion in a packages-write job; then a separate contents-write finalization job that independently reads
+all six aliases before creating the deterministic GitHub Release and verifies
+the release and latest designation afterward. No additional long-lived token
+or GitHub App is intended. Immediately after the registry promotion guard, the
+publisher rechecks the exact source, tag and current CI/Edge evidence before
+the first alias write. This is not an atomic lock on main and GHCR: the owner
+must pause merges and other Stable writers during the authorized publication
+and finalization. A later Edge run can start after this last validation;
+it cannot change the accepted evidence of a completed Stable promotion.
+
+### Administrative transition gate
+
+Before enabling writes or creating the protected release tag, the owner must
+record a reviewed inventory of historical workflow identities/paths, triggers,
+reruns, active jobs and both GHCR packages' writers in #380. The legacy
+`.github/workflows/publish-amd64.yml` (workflow ID 318438492) must be explicitly
+disabled and all obsolete write paths/in-flight runs controlled. The old file
+remains at its original path as an inert workflow with no tag trigger, registry
+access or write permission. Keep its existing workflow ID
+disabled; do not enable or rerun it. Verify the ID, disabled state and no
+unfinished runs on main after the migration. The new publisher checks this
+state at preflight and immediately before promotion; the ruleset check does
+not prove package writer ACLs.
+
+Keep all existing tag restrictions (creation, update, deletion and non-fast-forward)
+in force. The owner uses the existing administrator authorization to create
+the exact tag separately; no new bypass actor or broader token is needed.
+If the historical workflow cannot be proved retired, do not create the tag.
+Do not remove or rename the inert workflow or relax its disabled state.
+The connector's inability to inspect an administrative endpoint is not a pass.
+Never test the gate by creating a real release tag or by moving an alias.
 
 The publisher verifies identity and notices on both exact AMD64 child
 manifests. Startup, authentication and isolation run on the Runtime child.
@@ -177,10 +254,22 @@ contains the tested AMD64 child:
 
 Use `ghcr.io/experience83/remote-dev:stable-amd64` as the stable AMD64 selector.
 
-Before writing, the guard reads all six aliases, rejects version-tag overwrites
-and downgrades, and treats a rerun as read-only only if both candidate indexes
-and every alias match exactly. GHCR promotion is non-atomic. A failed run can
-leave a subset of the six aliases updated.
+Before writing, the guard reads all six aliases and rejects version-tag
+overwrites and downgrades. The publisher rejects workflow reruns. GHCR
+promotion is non-atomic. A failed run can leave a subset of the six aliases
+updated.
+
+### If GitHub Release finalization fails
+
+Do not rerun the publisher or rebuild images. Keep main and other writers
+paused; inspect the original successful publish job, its source/tag and
+accepted Edge digest, promotion journal and all six live alias digests.
+If they match the exact scanned candidate, inspect the existing GitHub Release
+for the protected tag first. If absent, the owner may separately authorize
+manual creation; if present, verify its source, recorded digests and latest
+designation, and authorize correction only if needed. If any evidence is
+missing or an alias differs, reconcile manually; do not create or edit a
+Release first.
 
 ### Reconcile a partial promotion
 
@@ -204,9 +293,7 @@ leave a subset of the six aliases updated.
    another attempt.
 
 See GitHub's [package-version deletion and restoration guidance](https://docs.github.com/en/packages/learn-github-packages/deleting-and-restoring-a-package).
-Before a new release, administrators must verify protection for creation,
-modification and deletion of `v*` tags and control their historical reruns.
-Older tag workflows predate the guard.
+Before a new release, administrators must verify the effective `v*` rules and the administrative transition gate above. Older tag workflows predate the guard.
 
 ## Operator channel choices
 
@@ -254,7 +341,8 @@ Before creating the first or any later **Git stable-version tag**, verify on one
 1. Build the separate stable base and runtime candidates and bind the index and exact runnable AMD64 manifest digests to the tagged source SHA, channel and version; run startup, authentication and isolation smoke tests on that candidate.
 2. Verify notices and both SPDX documents, including supplemental Chromium package/file provenance, and validate both candidate-bound Trivy image reports with Ubuntu and language-package scan coverage. Reject fixable `CRITICAL` findings.
 3. Run the immutable SemVer tag/monotonic-stable promotion guard, then promote and read back all base/runtime registry aliases. Verify that the promoted OCI index contains the exact tested AMD64 child. Registry updates are non-atomic: a failed job can have moved some aliases, requiring human reconciliation by immutable digest.
-4. Test the resulting stable image on TrueNAS under the operator's acceptance plan before declaring the release complete.
+4. Independently reread all six aliases, create the exact GitHub Release and verify its identity and latest designation. If a tag exists without a completed release or promotion was partial, reconcile the recorded digests before a new attempt; never blindly rebuild, overwrite or rerun the historical publisher.
+5. Test the resulting stable image on TrueNAS under the operator's acceptance plan before declaring the release complete.
 
 Optional/future #181/#170/#124/#95/#159/#71/#112/#121/#148/#151 work is not automatically a stable blocker unless #31 or the corresponding issue identifies a concrete dependency for the release claim.
 

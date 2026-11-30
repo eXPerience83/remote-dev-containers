@@ -14,9 +14,9 @@ El orden permanente de madurez es:
 dev -> edge -> stable = latest
 ```
 
-Estos conceptos permanecen separados de la identidad legible del build y de la procedencia inmutable. La primera estable v0.2.0 se publicó el 5/11/2026, seguida de v0.3.0 el 22/11/2026 (alcance y aceptación en #346). El siguiente corte de código preparado es `0.3.1`, una actualización de mantenimiento y seguridad seguida en #377. Preparar el código **no** publica una imagen ni mueve `stable`/`latest`. Edge conserva su identidad fechada.
+Estos conceptos permanecen separados de la identidad legible del build y de la procedencia inmutable. La primera estable v0.2.0 se publicó el 5/11/2026, seguida de v0.3.0 el 22/11/2026 (alcance y aceptación en #346). La estable v0.3.1 se publicó el 24/11/2026 como actualización de mantenimiento y seguridad seguida en #377. Preparar el código **no** publica una imagen ni mueve `stable`/`latest`. Edge conserva su identidad fechada.
 
-Para cada estable, utiliza el publicador protegido en el tag SemVer exacto revisado que coincida con `versions.env`. Los workflows históricos activados por tags todavía pueden escribir alias estables si no se controlan externamente las rutas obsoletas o sus reejecuciones. Antes de crear un tag de release, verifica las reglas efectivas de creación/modificación/borrado de tags `v*` y todos los escritores GHCR autorizados; no relances publicadores obsoletos. Hasta la publicación autorizada, conserva los últimos índices OCI estables. La promoción no es atómica: un fallo parcial exige inventariar y reconciliar los seis alias. Utiliza `edge`/`edge-amd64` solo para pruebas experimentales.
+Para nuevas estables, utiliza el workflow Release Stable AMD64 descrito más abajo, lanzado por el propietario con la versión exacta revisada que coincida con `versions.env`. Durante la migración #380 solo permite validar. Los workflows históricos activados por tags todavía pueden escribir alias estables si no se controlan externamente las rutas obsoletas o sus reejecuciones. Antes de crear un tag de release, verifica las reglas efectivas de creación/modificación/borrado de tags `v*` y todos los escritores GHCR autorizados; no relances publicadores obsoletos. Hasta la publicación autorizada, conserva los últimos índices OCI estables. La promoción no es atómica: un fallo parcial exige inventariar y reconciliar los seis alias. Utiliza `edge`/`edge-amd64` solo para pruebas experimentales.
 
 ## Capas de identidad
 
@@ -149,13 +149,99 @@ La fase histórica `0.2.0-beta.1` fue una aceptación local, no una prerelease S
 4. Ejecuta las pruebas herméticas de las seis CLI con `scripts/test-validation-tools.sh` de la misma revisión, sin red ni capacidades DAC; exige `remote-dev-base-verify`, notices, 53 comandos, Python 3.14 por defecto y 3.15 opcional con resolución de proyecto correcta. No declares aprobado un paso que requiera `CAP_DAC_READ_SEARCH`.
 5. Comprueba autenticación web, navegación del launcher, aislamiento de roles, Codex Start/Resume, Antigravity experimental si está habilitado, persistencia y conversaciones reales tras stop/start/recreación; nunca publiques tokens ni nombres de sesiones.
 6. Documenta los resultados verificables en #121 y actualiza #31, distinguiendo pendientes reales de mejoras futuras. Corrige cualquier regresión mediante PR nuevo, actualizado a `main` y con CI propio; repite la aceptación de la nueva revisión/digest.
-7. **Corte estable:** una vez aceptadas las pruebas funcionales reales de TrueNAS y revisados los demás controles, fija `BASE_VERSION` y ambos Dockerfile en `0.2.0` mediante una PR revisada (fusionada en #307), prepara el changelog fechado, exige CI del SHA exacto y fusiona en main. Solo entonces crea el tag `v0.2.0` sobre ese commit; el publicador rechaza cualquier tag distinto de `v${BASE_VERSION}` según el `versions.env` de la revisión, y el workflow estable construirá y analizará su candidato y promocionará el mismo digest verificado a `v0.2.0`, `stable`, `stable-amd64` y `latest`.
+7. **Corte estable:** una vez aceptadas las pruebas funcionales reales de TrueNAS y revisados los demás controles, fija `BASE_VERSION` y ambos Dockerfile en `0.2.0` mediante una PR revisada (fusionada en #307), prepara el changelog fechado, exige CI del SHA exacto y fusiona en main. Para futuras releases, obtiene evidencia Edge nueva y aceptación del SHA final del corte antes de crear su tag protegido. El corte histórico usó `v0.2.0`; el publicador rechaza cualquier tag distinto de `v${BASE_VERSION}` según el `versions.env` de la revisión, y el workflow estable construirá y analizará su candidato y promocionará el mismo digest verificado a `v0.2.0`, `stable`, `stable-amd64` y `latest`.
 
 ## Stable y latest
 
 La publicación estable exige un tag exacto `vMAJOR.MINOR.PATCH` que coincida
-con `versions.env` en el historial de `main`. Edge y Stable pueden compartir
-un SHA de código, pero construyen candidatos distintos con su versión y canal.
+con `versions.env` en el commit actual revisado de `main`. Edge y Stable pueden
+compartir un SHA, pero construyen candidatos distintos con su versión y canal.
+
+### Workflow de release lanzado por el propietario (#380)
+
+**Estado de transición: solo validación.** El nuevo workflow todavía no puede
+subir candidatos ni publicar GitHub Releases. No crea tags Git. Las ejecuciones sin
+dry run fallan explícitamente. No utilices el publicador histórico para sortearlo.
+
+Cuando el workflow esté en `main` de confianza y el corte de release haya
+superado el checklist inferior, utiliza **Actions → Release Stable AMD64 →
+Run workflow**, en la rama `main`:
+
+| Entrada | Valor |
+| --- | --- |
+| `release_tag` | Versión estable exacta, p. ej. `v0.4.0` para `BASE_VERSION=0.4.0` (sin `v`) |
+| `release_sha` | SHA completo del commit actual revisado de main (40 caracteres hexadecimales en minúscula) |
+| `accepted_edge_digest` | Digest exacto del **índice** OCI runtime aceptado en TrueNAS, `sha256:…` |
+| `dry_run` | Mantener activado para validar en solo lectura; desactivar únicamente para un corte estable autorizado por separado tras resolver la transición |
+
+El propietario debe registrar la aceptación real del despliegue por separado;
+indicar un digest no demuestra pruebas en TrueNAS. Las últimas ejecuciones
+Build, Edge y CodeQL del SHA exacto de main deben superar todos los jobs
+requeridos. Edge sube un pequeño artefacto `edge-promotion-receipt-<attempt>`
+tras completar la promoción y releer el registro, con el SHA, ejecución/intento
+y digests de los índices base/runtime. Stable contrasta el comprobante con
+el digest runtime aceptado y ambos tags `sha-<full-sha>` del registro. Si no
+hay comprobante, ha caducado, hay una ejecución Edge posterior pendiente o
+fallida, o una reconstrucción cambia el digest aceptado, detenerse; obtener
+evidencia válida nueva y renovar la aceptación si cambia el digest. No
+sustituirlo por el tag mutable `edge` actual. Este requisito de vigencia se
+aplica hasta la última comprobación previa a la promoción, no después de
+promocionar Stable correctamente.
+
+Dry run utiliza acceso de GitHub e inspección autenticada de GHCR en solo
+lectura; no construye ni publica imágenes, crea referencias o modifica releases.
+Comprueba el ruleset activo conocido, incluida la protección de creación,
+verifica el ZIP de evidencia Edge por ID de artefacto, metadatos de ejecución
+y SHA-256, y rechaza releases existentes visibles, alias de versión ya publicados,
+versiones anteriores o alias Stable incoherentes antes de publicar Stable.
+Las releases en borrador pueden no ser visibles al token de solo lectura;
+su comprobación queda pendiente hasta el control de duplicados con escritura de contenidos.
+Se exige un lanzamiento nuevo del propietario; se rechazan reejecuciones del
+workflow y SHA de main obsoletos.
+
+Tras la transición administrativa y la aceptación final de Edge, el propietario
+crea por separado el tag Git ligero exacto y protegido sobre el main actual y
+lanza manualmente el publicador. El workflow no crea tags Git. Su secuencia
+prevista (actualmente deshabilitada) es: validación en solo lectura; relectura
+del tag existente y comprobación de releases duplicadas en un job separado con
+permiso de escritura de contenidos únicamente para ver borradores (sin escrituras);
+construcción, análisis y promoción protegida de Stable en un job con escritura
+de paquetes; y un job separado
+de finalización con escritura de contenidos que relee de forma independiente
+los seis alias antes de crear la GitHub Release determinista y verifica
+después la release y su condición latest. No se prevén tokens adicionales
+de larga duración ni una GitHub App propia. Justo después de la guarda de
+promoción registral se revalidan el origen y tag exactos y las evidencias
+vigentes de CI/Edge antes de escribir el primer alias. No es un bloqueo
+atómico de main y GHCR: el propietario debe pausar fusiones y otros
+escritores de Stable durante la publicación autorizada y su finalización.
+Una ejecución Edge posterior puede comenzar tras esta última comprobación;
+no puede cambiar la evidencia aceptada de una promoción Stable completada.
+
+### Control administrativo de transición
+
+Antes de habilitar escrituras o crear el tag de release protegido,
+el propietario debe registrar en #380 un inventario revisado de identidades
+y rutas históricas de workflows, disparadores, reejecuciones, jobs activos y
+escritores de ambos paquetes GHCR. El workflow histórico
+`.github/workflows/publish-amd64.yml` (ID 318438492) debe estar deshabilitado
+explícitamente y todas las rutas obsoletas de escritura y ejecuciones activas
+controladas. Se conserva el archivo antiguo en su ruta original como workflow
+inerte, sin disparador por tag, acceso al registro ni permisos de escritura.
+Mantener deshabilitado su ID; no habilitarlo ni relanzarlo. Verificar el ID,
+estado deshabilitado y ausencia de ejecuciones pendientes en main tras la
+migración. El nuevo publicador comprueba ese estado en la validación inicial
+e inmediatamente antes de promocionar; el ruleset no acredita los permisos
+de escritores GHCR.
+
+Mantener todas las restricciones de tags (creación, modificación, borrado y
+non-fast-forward). El propietario usa la autorización administrativa existente
+para crear el tag exacto por separado; no hacen falta nuevos actores de bypass
+ni tokens más amplios. Si no se acredita la retirada histórica, no crear el tag.
+No eliminar ni renombrar el workflow inerte ni relajar su estado deshabilitado.
+Que el conector no pueda consultar un
+endpoint administrativo no constituye una comprobación favorable. No probar
+el control creando tags reales de release ni moviendo alias.
 
 El publicador verifica la identidad y los avisos de los dos manifiestos AMD64.
 El arranque, la autenticación y el aislamiento se prueban sobre el manifiesto
@@ -177,10 +263,22 @@ contiene el manifiesto AMD64 probado:
 
 Usar `ghcr.io/experience83/remote-dev:stable-amd64` como selector estable AMD64.
 
-Antes de escribir, la guarda lee los seis alias, impide sobrescribir tags de
-versión o retroceder y solo permite una reejecución de lectura si coinciden
-exactamente ambos índices candidatos y todos los alias. La promoción en GHCR
-no es atómica. Un fallo puede dejar actualizado un subconjunto de los seis.
+Antes de escribir, la guarda lee los seis alias e impide sobrescribir tags de
+versión o retroceder. El publicador rechaza las reejecuciones del workflow.
+La promoción en GHCR no es atómica. Un fallo puede dejar actualizado un
+subconjunto de los seis alias.
+
+### Si falla la finalización de GitHub Release
+
+No relanzar el publicador ni reconstruir imágenes. Mantener main y otros
+escritores pausados; revisar el job de publicación original correcto, su
+origen/tag, digest Edge aceptado, diario de promoción y los seis alias vivos.
+Si coinciden con el candidato exacto escaneado, comprobar primero si existe
+una GitHub Release para el tag protegido. Si falta, el propietario puede
+autorizar por separado su creación manual; si existe, verificar su origen,
+digests registrados y condición latest, y autorizar solo las correcciones
+necesarias. Si falta evidencia o difiere un alias, reconciliar manualmente;
+no crear ni editar primero la Release.
 
 ### Reconciliar una promoción parcial
 
@@ -204,9 +302,7 @@ no es atómica. Un fallo puede dejar actualizado un subconjunto de los seis.
    decidir otro intento.
 
 Consultar la [guía de borrado y restauración de versiones de GitHub](https://docs.github.com/en/packages/learn-github-packages/deleting-and-restoring-a-package).
-Antes de publicar, verificar la protección de creación, modificación y
-borrado de tags `v*` y el control de reejecuciones históricas.
-Los workflows de tags anteriores a la guarda carecen de ese control.
+Antes de publicar, verificar las reglas efectivas de `v*` y el control administrativo de transición anterior. Los workflows de tags anteriores a la guarda carecen de ese control.
 
 ## Elección de canal por el operador
 
@@ -254,7 +350,8 @@ Antes de crear el primer tag Git de versión estable (o uno posterior), verifica
 1. Construir los candidatos independientes de base y runtime stable; vincular los digests del índice OCI y los manifiestos AMD64 exactos al SHA, versión y canal del código etiquetado; ejecutar smoke de arranque, autenticación y aislamiento sobre ese candidato.
 2. Validar avisos y ambos SPDX, incluida la evidencia suplementaria del paquete/archivos Chromium, y los dos informes Trivy vinculados al candidato con cobertura de paquetes Ubuntu y lenguajes. Rechazar hallazgos `CRITICAL` corregibles.
 3. Ejecutar la guarda de inmutabilidad de tags SemVer y avance monótono de stable; después, promocionar y releer todos los alias de base/runtime. Comprobar que el índice OCI promocionado contiene el manifiesto AMD64 exacto ya probado. Las escrituras registrales no son atómicas: un job fallido puede haber movido algunos alias y exigir reconciliación humana por digest inmutable.
-4. Comprobar la imagen estable resultante en TrueNAS conforme a la aceptación del operador antes de dar la release por completada.
+4. Releer de forma independiente los seis alias, crear la GitHub Release exacta y verificar su identidad y condición latest. Si existe el tag sin release completada o la promoción fue parcial, reconciliar los digests registrados antes de otro intento; no reconstruir, sobrescribir ni relanzar el publicador histórico a ciegas.
+5. Comprobar la imagen estable resultante en TrueNAS conforme a la aceptación del operador antes de dar la release por completada.
 
 El trabajo opcional/futuro #181/#170/#124/#95/#159/#71/#112/#121/#148/#151 no se convierte automáticamente en bloqueo estable salvo que #31 o su issue correspondiente identifique una dependencia concreta para la release.
 
