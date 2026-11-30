@@ -58,6 +58,8 @@ PYTHON_LOCK
       exit 0
       ;;
     "install --locked")
+      # Record entry outside the helper's temporary directory, even on failure.
+      : > "$FAKE_SCRATCH_RECORD.install"
       # Regression: an explicit CLI python@version request can bypass the
       # generated project lock in mise 2026.11.0. Only install the isolated
       # project's exact Python selection, in strict locked mode.
@@ -250,10 +252,28 @@ for mode in bootstrap-fail bootstrap-missing-url bootstrap-unknown-format bootst
   bootstrap-bad-provenance bootstrap-bad-checksum install-fail; do
   case_root="$scratch/$mode-repo"
   case_record="$scratch/$mode-record"
+  case_log="$scratch/$mode.log"
   copy_fixture "$case_root"
-  if run_helper "$case_root" "$mode" "$case_record"; then
+  if run_helper "$case_root" "$mode" "$case_record" >"$case_log" 2>&1; then
     echo "ERROR: $mode was treated as success" >&2
     exit 1
+  fi
+  cat "$case_log"
+  case "$mode" in
+    bootstrap-fail) expected="simulated bootstrap resolver failure" ;;
+    bootstrap-missing-url) expected="ERROR: mise.lock tools.python.linux-x64 keys must be exactly ['checksum', 'provenance', 'url'], got ['checksum', 'provenance']" ;;
+    bootstrap-unknown-format) expected="ERROR: bootstrap mise.lock format is not reviewed (expected version 3, 4 or 5): 6" ;;
+    bootstrap-npm-pin) expected="ERROR: bootstrap lock keys must be exactly ['lockfile_version', 'tools'], got ['lockfile_version', 'package-pins', 'tools']" ;;
+    bootstrap-bad-provenance) expected="ERROR: mise.lock python artifact for linux-x64 must require GitHub artifact attestations" ;;
+    bootstrap-bad-checksum) expected="ERROR: mise.lock python checksum for linux-x64 must be an exact lowercase SHA-256: sha256:invalid" ;;
+    install-fail) expected="simulated locked interpreter installation failure" ;;
+  esac
+  grep -Fxq "$expected" "$case_log" \
+    || { echo "ERROR: $mode failed for an unexpected reason" >&2; exit 1; }
+  if [[ "$mode" == install-fail ]]; then
+    [[ -f "$case_record.install" ]] || { echo "ERROR: install was not attempted" >&2; exit 1; }
+  else
+    [[ ! -e "$case_record.install" ]] || { echo "ERROR: $mode reached install" >&2; exit 1; }
   fi
   cmp -s "$ROOT/mise.lock" "$case_root/mise.lock" \
     || { echo "ERROR: $mode changed the committed lock" >&2; exit 1; }
