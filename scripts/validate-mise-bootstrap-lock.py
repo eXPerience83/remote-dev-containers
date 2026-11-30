@@ -14,7 +14,9 @@ import sys
 import tomllib
 from pathlib import Path
 
-SUPPORTED_BOOTSTRAP_FORMATS = frozenset({3, 4})
+# Format 5 adds npm package provenance pins/conflicts, not Python artifact fields.
+# A Python-only bootstrap must still have exactly the existing top-level keys.
+SUPPORTED_BOOTSTRAP_FORMATS = frozenset({3, 4, 5})
 PYTHON_VERSION_RE = re.compile(r"^3\.(?:14|15)\.[0-9]+$")
 
 
@@ -44,7 +46,7 @@ def main() -> int:
     version = lock.get("lockfile_version")
     if type(version) is not int or version not in SUPPORTED_BOOTSTRAP_FORMATS:
         validator.fail(
-            "bootstrap mise.lock format is not reviewed (expected version 3 or 4): "
+            "bootstrap mise.lock format is not reviewed (expected version 3, 4 or 5): "
             f"{version!r}"
         )
     tools = lock.get("tools")
