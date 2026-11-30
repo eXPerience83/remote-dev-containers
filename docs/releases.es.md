@@ -263,10 +263,10 @@ contiene el manifiesto AMD64 probado:
 
 Usar `ghcr.io/experience83/remote-dev:stable-amd64` como selector estable AMD64.
 
-Antes de escribir, la guarda lee los seis alias, impide sobrescribir tags de
-versión o retroceder y solo permite una reejecución de lectura si coinciden
-exactamente ambos índices candidatos y todos los alias. La promoción en GHCR
-no es atómica. Un fallo puede dejar actualizado un subconjunto de los seis.
+Antes de escribir, la guarda lee los seis alias e impide sobrescribir tags de
+versión o retroceder. El publicador rechaza las reejecuciones del workflow.
+La promoción en GHCR no es atómica. Un fallo puede dejar actualizado un
+subconjunto de los seis alias.
 
 ### Si falla la finalización de GitHub Release
 

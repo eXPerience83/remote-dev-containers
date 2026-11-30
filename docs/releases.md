@@ -254,10 +254,10 @@ contains the tested AMD64 child:
 
 Use `ghcr.io/experience83/remote-dev:stable-amd64` as the stable AMD64 selector.
 
-Before writing, the guard reads all six aliases, rejects version-tag overwrites
-and downgrades, and treats a rerun as read-only only if both candidate indexes
-and every alias match exactly. GHCR promotion is non-atomic. A failed run can
-leave a subset of the six aliases updated.
+Before writing, the guard reads all six aliases and rejects version-tag
+overwrites and downgrades. The publisher rejects workflow reruns. GHCR
+promotion is non-atomic. A failed run can leave a subset of the six aliases
+updated.
 
 ### If GitHub Release finalization fails
 

@@ -85,7 +85,7 @@ jobs:
 
   verify-release:
     needs: validate
-    if: inputs.dry_run == false && needs.validate.outputs.publication_authorized == 'true'
+    if: github.run_attempt == '1' && inputs.dry_run == false && needs.validate.outputs.publication_authorized == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -104,7 +104,7 @@ jobs:
 
   publish:
     needs: [validate, verify-release]
-    if: inputs.dry_run == false && needs.validate.outputs.publication_authorized == 'true'
+    if: github.run_attempt == '1' && inputs.dry_run == false && needs.validate.outputs.publication_authorized == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     permissions:
@@ -401,7 +401,7 @@ jobs:
 
   finalize:
     needs: [validate, publish]
-    if: inputs.dry_run == false && needs.validate.outputs.publication_authorized == 'true'
+    if: github.run_attempt == '1' && inputs.dry_run == false && needs.validate.outputs.publication_authorized == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:

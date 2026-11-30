@@ -570,7 +570,7 @@ jobs:
         run: python3 scripts/stable-release-policy.py""":
         raise ContractError("Stable policy step must run and propagate failure")
     reject(preflight, ("packages: write", "contents: write", "actions: write", "authorized=true"), "stable preflight")
-    gate = "if: inputs.dry_run == false && needs.validate.outputs.publication_authorized == 'true'"
+    gate = "if: github.run_attempt == '1' && inputs.dry_run == false && needs.validate.outputs.publication_authorized == 'true'"
     tag_job = active(bounded(stable, "  verify-release:\n", "  publish:\n", "stable tag job"))
     require(tag_job, ("needs: validate", "contents: write", "--mode verify-release"), "stable release verification")
     require_job_gate(tag_job, gate, "stable release verification")

@@ -59,7 +59,7 @@ class ContractTests(unittest.TestCase):
 
 
     def test_job_gate_rejects_added_alternatives(self):
-        gate = "if: inputs.dry_run == false && needs.validate.outputs.publication_authorized == 'true'"
+        gate = "if: github.run_attempt == '1' && inputs.dry_run == false && needs.validate.outputs.publication_authorized == 'true'"
         block = "  job:\n    " + gate + "\n    runs-on: ubuntu-latest\n"
         contract.require_job_gate(block, gate, "job")
         for invalid in (block.replace(gate, gate + " || true"),
@@ -75,7 +75,14 @@ class ContractTests(unittest.TestCase):
         path = ".github/workflows/release-stable-amd64.yml"
         stable = (root / path).read_text(encoding="utf-8")
         contract.validate_other_channels(root)
+        gate = "if: github.run_attempt == '1' && inputs.dry_run == false && needs.validate.outputs.publication_authorized == 'true'"
+        previous_gate = "if: inputs.dry_run == false && needs.validate.outputs.publication_authorized == 'true'"
         for old, new in (
+            (f"    needs: validate\n    {gate}", f"    needs: validate\n    {previous_gate}"),
+            (f"    needs: [validate, verify-release]\n    {gate}",
+             f"    needs: [validate, verify-release]\n    {previous_gate}"),
+            (f"    needs: [validate, publish]\n    {gate}",
+             f"    needs: [validate, publish]\n    {previous_gate}"),
             ("      - name: Validate owner, current source, required CI and accepted Edge\n",
              "      - name: Validate owner, current source, required CI and accepted Edge\n        if: false\n"),
             ("      packages: read\n    outputs:", "      packages: read\n      issues: write\n    outputs:"),
