@@ -81,8 +81,10 @@ class ContractTests(unittest.TestCase):
             ("      packages: read\n    outputs:", "      packages: read\n      issues: write\n    outputs:"),
             ("python3 scripts/stable-release-policy.py --mode require-tag\n",
              "python3 scripts/stable-release-policy.py --mode require-tag || true\n"),
-            ("STABLE_BASE_DIGEST: ${{ needs.publish.outputs.base_digest }}",
-             "STABLE_BASE_DIGEST: ${{ needs.publish.outputs.runtime_digest }}"),
+            ("STABLE_BASE_DIGEST: ${{ needs.publish.outputs.base_digest }}\n"
+             "          STABLE_RUNTIME_DIGEST: ${{ needs.publish.outputs.runtime_digest }}",
+             "STABLE_BASE_DIGEST: ${{ needs.publish.outputs.runtime_digest }}\n"
+             "          STABLE_RUNTIME_DIGEST: ${{ needs.publish.outputs.base_digest }}"),
         ):
             with self.subTest(old=old):
                 self.assertEqual(stable.count(old), 1)
