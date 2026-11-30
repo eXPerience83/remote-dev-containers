@@ -70,6 +70,27 @@ class ContractTests(unittest.TestCase):
             with self.assertRaises(contract.ContractError):
                 contract.require_job_gate(invalid, gate, "job")
 
+    def test_stable_contract_rejects_unsafe_mutations(self):
+        root = Path(__file__).resolve().parents[1]
+        path = ".github/workflows/release-stable-amd64.yml"
+        stable = (root / path).read_text(encoding="utf-8")
+        contract.validate_other_channels(root)
+        for old, new in (
+            ("      - name: Validate owner, current source, required CI and accepted Edge\n",
+             "      - name: Validate owner, current source, required CI and accepted Edge\n        if: false\n"),
+            ("      packages: read\n    outputs:", "      packages: read\n      issues: write\n    outputs:"),
+            ("python3 scripts/stable-release-policy.py --mode require-tag\n",
+             "python3 scripts/stable-release-policy.py --mode require-tag || true\n"),
+            ("STABLE_BASE_DIGEST: ${{ needs.publish.outputs.base_digest }}",
+             "STABLE_BASE_DIGEST: ${{ needs.publish.outputs.runtime_digest }}"),
+        ):
+            with self.subTest(old=old):
+                self.assertEqual(stable.count(old), 1)
+                with patch.object(contract, "read", side_effect=lambda r, p:
+                                  stable.replace(old, new) if p == path else (r / p).read_text(encoding="utf-8")):
+                    with self.assertRaises(contract.ContractError):
+                        contract.validate_other_channels(root)
+
 
 class DispatchTests(unittest.TestCase):
     def test_exact_owner_dispatch_and_dry_run(self):
@@ -311,12 +332,12 @@ class EdgeAcceptanceTests(unittest.TestCase):
                                                 "edge-promotion-receipt.json")
 
     def test_registry_aliases_must_match_both_indexes(self):
-        for values in ((self.base, self.runtime), (self.runtime, self.runtime),
-                       (self.base, self.base)):
+        for values in ((self.base, self.runtime, self.base), (self.runtime, self.runtime),
+                       (self.base, self.base), (self.base, self.runtime, self.runtime)):
             with self.subTest(values=values):
                 with patch.object(policy, "read_edge_receipt", return_value=self.receipt), \
                      patch.object(policy, "read_registry_digest", side_effect=values):
-                    if values == (self.base, self.runtime):
+                    if values == (self.base, self.runtime, self.base):
                         policy.verify_accepted_edge(SHA, self.edge_run, self.runtime)
                     else:
                         with self.assertRaises(policy.ReleasePolicyError):
@@ -348,9 +369,11 @@ class FinalizationTests(unittest.TestCase):
         with patch.object(policy, "require_current_main",
                           side_effect=policy.ReleasePolicyError("blocked")), \
              patch.object(policy, "require_tag_ruleset"), \
+             patch.object(policy, "read_tag") as read_tag, \
              patch.object(policy, "write_api") as write:
             with self.assertRaises(policy.ReleasePolicyError):
                 policy.require_tag(self.tag, SHA)
+            read_tag.assert_not_called()
             write.assert_not_called()
 
     def test_tag_readback_exact_not_prefix(self):

@@ -273,10 +273,12 @@ no es atómica. Un fallo puede dejar actualizado un subconjunto de los seis.
 No relanzar el publicador ni reconstruir imágenes. Mantener main y otros
 escritores pausados; revisar el job de publicación original correcto, su
 origen/tag, digest Edge aceptado, diario de promoción y los seis alias vivos.
-Si coinciden con el candidato exacto escaneado, el propietario puede autorizar
-por separado la creación manual de GitHub Release en el tag protegido existente.
-Verificar su identidad y condición latest. Si falta evidencia o difiere un
-alias, reconciliar manualmente; no crear primero la Release.
+Si coinciden con el candidato exacto escaneado, comprobar primero si existe
+una GitHub Release para el tag protegido. Si falta, el propietario puede
+autorizar por separado su creación manual; si existe, verificar su origen,
+digests registrados y condición latest, y autorizar solo las correcciones
+necesarias. Si falta evidencia o difiere un alias, reconciliar manualmente;
+no crear ni editar primero la Release.
 
 ### Reconciliar una promoción parcial
 

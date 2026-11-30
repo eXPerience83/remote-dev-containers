@@ -38,8 +38,14 @@ if [[ "${4:-}" == --wait-for-push ]]; then
       status=$?
     fi
     error="$(cat "$error_file")"
-    if [[ "$status" != 1 || -s "$output_file" || "$error" != "ERROR: $index_ref: not found" ]] || (( attempt >= ${#delays[@]} )); then
-      fail "could not inspect newly pushed OCI index $index_ref"
+    if [[ "$status" == 124 ]]; then
+      fail "inspection timed out for newly pushed OCI index $index_ref"
+    fi
+    if [[ "$status" != 1 || -s "$output_file" || "$error" != "ERROR: $index_ref: not found" ]]; then
+      fail "could not inspect newly pushed OCI index $index_ref (exit $status)"
+    fi
+    if (( attempt >= ${#delays[@]} )); then
+      fail "newly pushed OCI index $index_ref is not visible after bounded retries"
     fi
     echo "Waiting ${delays[attempt]}s for visibility of immutable OCI index $index_ref" >&2
     sleep "${delays[attempt]}"

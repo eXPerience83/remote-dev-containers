@@ -264,10 +264,12 @@ leave a subset of the six aliases updated.
 Do not rerun the publisher or rebuild images. Keep main and other writers
 paused; inspect the original successful publish job, its source/tag and
 accepted Edge digest, promotion journal and all six live alias digests.
-If they match the exact scanned candidate, the owner may separately authorize
-manual creation of the missing GitHub Release on the existing protected tag.
-Verify its identity and latest designation. If any evidence is missing or an
-alias differs, reconcile manually; do not create a Release first.
+If they match the exact scanned candidate, inspect the existing GitHub Release
+for the protected tag first. If absent, the owner may separately authorize
+manual creation; if present, verify its source, recorded digests and latest
+designation, and authorize correction only if needed. If any evidence is
+missing or an alias differs, reconcile manually; do not create or edit a
+Release first.
 
 ### Reconcile a partial promotion
 

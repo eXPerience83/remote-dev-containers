@@ -190,7 +190,8 @@ def verify_accepted_edge(selected, edge_run, accepted_digest):
         raise ReleasePolicyError("Expected the owner-accepted immutable Edge runtime index digest")
     base, runtime = validate_edge_receipt(read_edge_receipt(edge_run), selected, edge_run, accepted_digest)
     if (read_registry_digest("remote-dev-base", selected) != base
-            or read_registry_digest("remote-dev", selected) != runtime):
+            or read_registry_digest("remote-dev", selected) != runtime
+            or read_registry_digest("remote-dev-base", selected) != base):
         raise ReleasePolicyError("Source-addressed Edge aliases differ from accepted promotion receipt")
 
 

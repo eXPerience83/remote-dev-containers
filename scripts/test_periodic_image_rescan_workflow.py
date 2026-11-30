@@ -95,6 +95,8 @@ def main() -> None:
     for job in ("validate", "publish", "finalize"):
         require(pinned_login_action_sha(jobs[job], f"{stable_relative}:{job}") == login_sha,
                 f"{stable_relative}:{job}: docker/login-action SHA differs from periodic rescan")
+        require_text(jobs[job], f"uses: docker/login-action@{login_sha} # v4\n        with:\n          registry: ghcr.io",
+                     f"{stable_relative}:{job} GHCR login target")
     require("docker/login-action" not in jobs["verify-release"],
             "Stable Release verification must not receive registry auth")
     require(stable.count("docker/login-action") == 3, "unexpected Stable registry login outside expected jobs")

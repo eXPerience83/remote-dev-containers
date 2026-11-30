@@ -558,6 +558,17 @@ jobs:
                         'bash scripts/validate-publication-source.sh stable',
                         '[[ "$DRY_RUN" == true ]]', 'echo "authorized=false" >> "$GITHUB_OUTPUT"',
                         'publication_authorized: ${{ steps.publication_boundary.outputs.authorized }}'), "stable preflight")
+    permissions = bounded(preflight, "    permissions:\n", "    outputs:\n", "stable read permissions")
+    if permissions.strip() != "permissions:\n      contents: read\n      actions: read\n      packages: read":
+        raise ContractError("Stable validation must have exactly the three read permissions")
+    reject(preflight.split("    steps:\n", 1)[0], ("\n    if:", "\n    continue-on-error:"), "stable validation job")
+    policy_step = bounded(preflight, "      - name: Validate owner, current source, required CI and accepted Edge\n",
+                          "      - name: Validate repository configuration\n", "stable policy step")
+    if policy_step.rstrip() != """      - name: Validate owner, current source, required CI and accepted Edge
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/stable-release-policy.py""":
+        raise ContractError("Stable policy step must run and propagate failure")
     reject(preflight, ("packages: write", "contents: write", "actions: write", "authorized=true"), "stable preflight")
     gate = "if: inputs.dry_run == false && needs.validate.outputs.publication_authorized == 'true'"
     tag_job = active(bounded(stable, "  verify-release:\n", "  publish:\n", "stable tag job"))
@@ -585,10 +596,28 @@ jobs:
     if (len(writes) != 1 or not build < guard < promote < checks[0]
             or checks[0] + 1 != writes[0]):
         raise ContractError("stable tag check must follow the promotion guard immediately before writes")
+    promotion = bounded(publisher, "      - name: Promote one scanned digest to canonical stable tags\n",
+                        "      - name: Upload stable promotion preflight and results\n", "stable promotion")
+    if promotion.rstrip() != r'''      - name: Promote one scanned digest to canonical stable tags
+        if: steps.promotion_guard.outputs.mode == 'fresh'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAMESPACE: ${{ steps.registry.outputs.namespace }}
+          BASE_DIGEST: ${{ steps.base.outputs.digest }}
+          REMOTE_DEV_DIGEST: ${{ steps.runtime.outputs.digest }}
+        run: |
+          set -euo pipefail
+          python3 scripts/stable-release-policy.py --mode require-tag
+          bash scripts/promote-publication-indexes.sh stable \
+            "ghcr.io/${NAMESPACE}/remote-dev-base@${BASE_DIGEST}" \
+            "ghcr.io/${NAMESPACE}/remote-dev@${REMOTE_DEV_DIGEST}" "$RELEASE_TAG"''':
+        raise ContractError("Stable promotion must stop on failed tag check")
+    reject(publisher.split("    steps:\n", 1)[0], ("\n    continue-on-error:",), "stable publication job")
     finalize = active(bounded(stable, "  finalize:\n", None, "stable finalization"))
     require_job_gate(finalize, gate, "stable finalization")
     require(finalize, ("needs: [validate, publish]", "contents: write", "packages: read", "docker/login-action@", "--mode finalize",
-                       "needs.publish.outputs.base_digest", "needs.publish.outputs.runtime_digest"),
+                       "STABLE_BASE_DIGEST: ${{ needs.publish.outputs.base_digest }}",
+                       "STABLE_RUNTIME_DIGEST: ${{ needs.publish.outputs.runtime_digest }}"),
             "stable finalization")
     reject(finalize, ("packages: write", "actions: write"), "stable finalization")
     reject(stable, ("finalize_run_id:", "  recover-release:", "--mode recover"), "no automatic recovery")

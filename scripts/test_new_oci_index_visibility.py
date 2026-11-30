@@ -30,8 +30,8 @@ class VisibilityTests(unittest.TestCase):
             for name, content in {
                 "docker": '''#!/usr/bin/env bash
 set -euo pipefail
+printf '%s\\n' "${4:-missing}" >> "$CALLS"
 [[ $# == 5 && "$1 $2 $3" == "buildx imagetools inspect" && "$4" == "$EXPECTED_REF" && "$5" == --raw ]] || exit 64
-printf '%s\\n' "$4" >> "$CALLS"
 n=$(wc -l < "$CALLS")
 case "$SCENARIO" in
   transient) (( n > 2 )) || { echo "ERROR: $4: not found" >&2; exit 1; } ;;
