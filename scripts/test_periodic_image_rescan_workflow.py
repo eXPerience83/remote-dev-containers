@@ -83,8 +83,22 @@ def main() -> None:
     login_sha = pinned_login_action_sha(scan_job, "read-only GHCR rescan")
     # Renovate updates these references together. A full SHA is mandatory, but
     # testing one literal SHA would break every legitimate digest update.
+    # Stable separates registry reads, package writes and Release writes.
+    # Require a single synchronized login in each registry-facing job,
+    # and no registry login in the duplicate-Release verification job.
+    stable_relative = ".github/workflows/release-stable-amd64.yml"
+    stable = (ROOT / stable_relative).read_text(encoding="utf-8")
+    stable_jobs = re.split(r"(?m)^  ([a-z][a-z-]*):[ \t]*$", stable.split("\njobs:\n", 1)[1])
+    jobs = dict(zip(stable_jobs[1::2], stable_jobs[2::2]))
+    require(len(stable_jobs) == 9 and set(jobs) == {"validate", "verify-release", "publish", "finalize"},
+            "unexpected Stable jobs")
+    for job in ("validate", "publish", "finalize"):
+        require(pinned_login_action_sha(jobs[job], f"{stable_relative}:{job}") == login_sha,
+                f"{stable_relative}:{job}: docker/login-action SHA differs from periodic rescan")
+    require("docker/login-action" not in jobs["verify-release"],
+            "Stable Release verification must not receive registry auth")
+    require(stable.count("docker/login-action") == 3, "unexpected Stable registry login outside expected jobs")
     for relative in (
-        ".github/workflows/release-stable-amd64.yml",
         ".github/workflows/publish-edge-amd64.yml",
         ".github/workflows/publish-pr-candidate-worker-amd64.yml",
     ):
