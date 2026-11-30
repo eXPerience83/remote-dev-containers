@@ -36,8 +36,8 @@ source = Path(sys.argv[1]).read_text(encoding="utf-8")
 sections = re.findall(r"(?ms)^\[\[tools\.python\]\]\n.*?(?=^\[\[tools\.|\Z)", source)
 chosen = [section for section in sections if section.splitlines()[1] == f'version = "{sys.argv[2]}"']
 assert len(chosen) == 1
-lock_format = 3 if os.environ["FAKE_MISE_MODE"] == "bootstrap-v3" else (
-    5 if os.environ["FAKE_MISE_MODE"] == "bootstrap-unknown-format" else 4
+lock_format = {"bootstrap-v3": 3, "bootstrap-v4": 4, "bootstrap-unknown-format": 6}.get(
+    os.environ["FAKE_MISE_MODE"], 5
 )
 Path("mise.lock").write_text(f"lockfile_version = {lock_format}\n\n" + chosen[0], encoding="utf-8")
 PYTHON_LOCK
@@ -45,6 +45,15 @@ PYTHON_LOCK
         # Even a syntactically valid generated lock cannot skip its required
         # platform-specific download URL before installing anything.
         sed -i '/^url = .*x86_64.*$/d' mise.lock
+      fi
+      if [[ "$FAKE_MISE_MODE" == bootstrap-npm-pin ]]; then
+        printf '\n[package-pins."npm:example"]\nrepository = "github.com/example/example"\n' >> mise.lock
+      fi
+      if [[ "$FAKE_MISE_MODE" == bootstrap-bad-provenance ]]; then
+        sed -i 's/^provenance = .*$/provenance = "unexpected"/' mise.lock
+      fi
+      if [[ "$FAKE_MISE_MODE" == bootstrap-bad-checksum ]]; then
+        sed -i 's/^checksum = .*$/checksum = "sha256:invalid"/' mise.lock
       fi
       exit 0
       ;;
@@ -104,7 +113,7 @@ done
 
 printf '%s\n' "$(dirname "$MISE_CACHE_DIR")" > "$FAKE_SCRATCH_RECORD"
 case "$FAKE_MISE_MODE" in
-  success|bootstrap-v3)
+  success|bootstrap-v3|bootstrap-v4)
     printf '\n# fake regeneration marker\n' >> mise.lock
     ;;
   invalid)
@@ -197,15 +206,17 @@ success_scratch="$(cat "$success_record")"
 [[ ! -e "$success_scratch" ]] || { echo "successful regeneration scratch was not removed" >&2; exit 1; }
 echo "OK isolated successful regeneration"
 
-# New mise generates a v4 bootstrap lock; retain v3 legacy compatibility.
-legacy_root="$scratch/legacy-v3-repo"
-legacy_record="$scratch/legacy-v3-record"
-copy_fixture "$legacy_root"
-run_helper "$legacy_root" bootstrap-v3 "$legacy_record"
-grep -Fq '# fake regeneration marker' "$legacy_root/mise.lock"
-assert_no_temp_lock "$legacy_root"
-[[ ! -e "$(cat "$legacy_record")" ]] || { echo "ERROR: v3 scratch was not removed" >&2; exit 1; }
-echo "OK accept bootstrap v3 and v4 without upgrading committed lock"
+# Fresh locks use format 5; retain reviewed v3/v4 bootstrap compatibility.
+for format in 3 4; do
+  legacy_root="$scratch/legacy-v$format-repo"
+  legacy_record="$scratch/legacy-v$format-record"
+  copy_fixture "$legacy_root"
+  run_helper "$legacy_root" "bootstrap-v$format" "$legacy_record"
+  grep -Fq '# fake regeneration marker' "$legacy_root/mise.lock"
+  assert_no_temp_lock "$legacy_root"
+  [[ ! -e "$(cat "$legacy_record")" ]] || { echo "ERROR: legacy scratch was not removed" >&2; exit 1; }
+done
+echo "OK accept bootstrap v3, v4 and v5 without upgrading committed lock"
 
 invalid_root="$scratch/invalid-repo"
 invalid_record="$scratch/invalid-record"
@@ -235,7 +246,8 @@ failure_scratch="$(cat "$failure_record")"
 [[ ! -e "$failure_scratch" ]] || { echo "failed regeneration scratch was not removed" >&2; exit 1; }
 echo "OK preserve lock after failed regeneration"
 
-for mode in bootstrap-fail bootstrap-missing-url bootstrap-unknown-format install-fail; do
+for mode in bootstrap-fail bootstrap-missing-url bootstrap-unknown-format bootstrap-npm-pin \
+  bootstrap-bad-provenance bootstrap-bad-checksum install-fail; do
   case_root="$scratch/$mode-repo"
   case_record="$scratch/$mode-record"
   copy_fixture "$case_root"

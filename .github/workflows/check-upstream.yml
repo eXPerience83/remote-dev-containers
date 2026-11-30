@@ -416,8 +416,8 @@ jobs:
 
           # Never move the mise pin to a release that cannot safely install
           # the exact reviewed Python from its isolated, two-platform lock.
-          # A known new-release locked lookup or unsupported bootstrap-format
-          # incompatibility defers only mise; unrelated dependency updates
+          # A known new-release locked lookup incompatibility
+          # defers only mise; unrelated dependency updates
           # continue with the verified pin. All unknown, checksum, provenance
           # and network failures remain fatal.
           selected_mise="$(python3 scripts/admit-mise-upstream.py \

@@ -71,35 +71,26 @@ class MiseAdmissionTests(unittest.TestCase):
             )
         )
 
-    def test_unreviewed_format_defers_only_observed_candidate(self):
-        diagnostic = "ERROR: bootstrap mise.lock format is not reviewed (expected version 3 or 4): 5"
+    def test_invalid_bootstrap_lock_never_defers_or_installs(self):
         with tempfile.TemporaryDirectory() as temp:
             binary = Path(temp) / "mise"
             binary.touch(mode=0o700)
-            for candidate, code, stdout, stderr, defer in (
-                ("2026.11.15", 1, "", diagnostic + "\n", True),
-                ("2026.11.16", 1, "", diagnostic + "\n", False),
-                ("2026.11.15", 1, "", diagnostic.replace(": 5", ": 6"), False),
-                ("2026.11.15", 1, "", diagnostic + "\nERROR: checksum mismatch", False),
-                ("2026.11.15", 2, "", diagnostic, False),
-                ("2026.11.15", 1, "unexpected output", diagnostic, False),
-                ("2026.11.15", 1, "", "ERROR: cannot read bootstrap mise.lock", False),
-            ):
-                with self.subTest(candidate=candidate, code=code, stdout=stdout, stderr=stderr):
-                    responses = [
-                        subprocess.CompletedProcess([], 0, "", ""),
-                        subprocess.CompletedProcess([], code, stdout, stderr),
-                    ]
-                    with patch.object(admission.subprocess, "run", side_effect=responses) as run:
-                        if defer:
-                            self.assertEqual(
-                                admission.select_mise("2026.11.14", candidate, binary, "3.14.10"),
-                                "2026.11.14",
-                            )
-                        else:
+            for candidate in ("2026.11.15", "2026.11.16"):
+                for diagnostic in (
+                    "ERROR: bootstrap mise.lock format is not reviewed (expected version 3, 4 or 5): 6",
+                    "ERROR: cannot read bootstrap mise.lock",
+                    "ERROR: checksum mismatch",
+                    "ERROR: unexpected npm package pin",
+                ):
+                    with self.subTest(candidate=candidate, diagnostic=diagnostic):
+                        responses = [
+                            subprocess.CompletedProcess([], 0, "", ""),
+                            subprocess.CompletedProcess([], 1, "", diagnostic + "\n"),
+                        ]
+                        with patch.object(admission.subprocess, "run", side_effect=responses) as run:
                             with self.assertRaises(RuntimeError):
                                 admission.select_mise("2026.11.14", candidate, binary, "3.14.10")
-                        self.assertEqual(run.call_count, 2, "must never install from an unreviewed format")
+                            self.assertEqual(run.call_count, 2, "must never install from an invalid lock")
 
     def test_already_pinned_skips_candidate_probe(self):
         self.assertEqual(
