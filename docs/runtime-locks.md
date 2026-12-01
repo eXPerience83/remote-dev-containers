@@ -8,7 +8,9 @@ The runtime pins are represented in three places for different purposes:
 
 - `versions.env` supplies reviewed repository and build arguments.
 - `mise.toml` declares the exact mise-managed runtime versions and enables provenance re-verification for locked installs.
-- `mise.lock` records the resolved Linux AMD64 and ARM64 artifact URLs, SHA-256 checksums and available provenance requirements.
+- `mise.lock` records the resolved Linux AMD64 and ARM64 artifact URLs, SHA-256 checksums and available provenance requirements, plus the content-addressed PyPI/uv dependency-graph references under `.mise/locks/`.
+
+The committed full-project lock intentionally remains at reviewed format **3**. The disposable Python-only bootstrap accepts formats **3, 4 and 5** after #404/#405, with the same strict artifact and key policy. New upstream format 5 adds npm package provenance pins/conflicts, which do not apply to this Python-only bootstrap or the current project tool set. Ordinary regeneration retains an existing lock revision; do not use `mise lock --upgrade` just to change the number. Unknown formats, extra tables and invalid checksums/provenance remain fatal.
 
 `scripts/validate-version-pins.sh` fails when these files or the base Dockerfile disagree. The lock validator treats both TOML files as security-sensitive schemas: unknown sections or fields, malformed platform values, unexpected backends or URLs, invalid checksums, missing provenance, mixed Python build dates and reused uv asset IDs are rejected. Adversarial fixtures exercise these rejection paths on every validation run.
 

@@ -2,7 +2,7 @@
 
 > **Entorno de referencia:** TrueNAS Community Edition 27 (operaciones principales de Exchange y SMB desde Windows validadas en 27.0.0-RC.1 con Edge experimental, no una versión estable; consulta la [aceptación acotada y los escenarios de recuperación no probados](exchange.es.md#ciclo-de-vida-y-aceptación)); se conserva el contrato de Custom Apps de SCALE 25.10 como referencia de compatibilidad, sin afirmar pruebas de Exchange en ella. Conserva un digest conocido para recuperación.
 
-Esta guía documenta el canal **edge experimental** y la recuperación mediante digest exacto. La versión estable publicada actualmente es v0.3.1. El stack canónico está en [compose/truenas.yml](../compose/truenas.yml). Para pruebas más completas, consulta el [runbook TrueNAS](truenas-antigravity-validation.md) y el [contrato ACL](truenas-acl-contract.es.md).
+Esta guía cubre la instalación y actualización mediante digest inmutable. Para uso normal, selecciona una versión estable publicada adecuada; para probar funcionalidades nuevas, selecciona **Edge experimental**. Consulta las [releases publicadas](https://github.com/eXPerience83/remote-dev-containers/releases) y la [política de canales](releases.es.md). Exchange requiere una imagen compatible; v0.3.1 y anteriores no lo admiten. El stack canónico está en [compose/truenas.yml](../compose/truenas.yml). Para pruebas más completas, consulta el [runbook TrueNAS](truenas-antigravity-validation.md) y el [contrato ACL](truenas-acl-contract.es.md).
 
 ## 1. Dataset inicial y seguridad
 
@@ -18,7 +18,8 @@ Ejecuta el siguiente bloque en el **shell Bash del host TrueNAS**, no dentro de 
 
 ~~~bash
 set -euo pipefail
-IMAGE=ghcr.io/experience83/remote-dev:edge-amd64
+IMAGE=ghcr.io/experience83/remote-dev:stable-amd64
+# Para validación experimental, usa edge-amd64 en su lugar.
 ROOT=/mnt/Pool1/remote-dev
 
 sudo docker pull "$IMAGE"
@@ -118,9 +119,9 @@ Utiliza **`PINNED_COMPOSE`** en el editor Custom App, no la plantilla con el tag
 
 Un administrador puede leer el YAML, incluidos secretos configurados. Sanea capturas/exportaciones.
 
-## 5. Aceptación de PR2 después de actualizar
+## 5. Verificar los servicios en ejecución
 
-Cuando la App use el nuevo edge sin haber borrado estado:
+Cuando la App use la nueva imagen sin haber borrado estado:
 
 ~~~bash
 set -euo pipefail
@@ -148,11 +149,11 @@ El bloque comprueba **solo Codex** por defecto. Pon `CHECK_ANTIGRAVITY=1` **cuan
 
 Abre el launcher en **http://IP-PRIVADA-TRUENAS:7680**, accede a Codex y Antigravity habilitado y **comprueba que las conversaciones anteriores se pueden retomar**. Para una imagen construida desde la [revisión exacta de la PR #294](https://github.com/eXPerience83/remote-dev-containers/commit/03e7c650828f47482e12b568f4a6127e658ed1d6), las versiones revisadas son Python **3.14.10** por defecto y **3.15.2** seleccionable por proyecto. Una revisión posterior puede fijar otros parches: contrasta el SHA de origen exacto de la imagen con su `versions.env`, sin suponer que el tag mutable `edge` ya se ha actualizado. Comprueba que Python 3.14 sigue siendo predeterminado y que 3.15 solo se selecciona por un proyecto compatible sin cambiar los proyectos reales para probar. Revisa Doctor, montajes privados y aislamiento sin copiar secretos a los informes.
 
-Registra SHA, digest, resultados y errores saneados en [#121](https://github.com/eXPerience83/remote-dev-containers/issues/121). No cierres la aceptación de PR2 antes de estas pruebas reales.
+La aceptación original de herramientas [#121](https://github.com/eXPerience83/remote-dev-containers/issues/121) está cerrada. Para nuevas releases, registra SHA/digest y resultados relevantes del host saneados en el tracker de la versión (consulta el [roadmap](roadmap.md)); distingue PASS, FAIL y NOT RUN. Si Exchange está habilitado, comprueba además su montaje dedicado y el intercambio de archivos desechables entre agentes/SMB según la [guía Exchange](exchange.es.md). No hacen falta pruebas de recuperación destructivas en las actualizaciones rutinarias.
 
 ## 6. Actualización, rollback y limpieza
 
-Para actualizar, anota el digest anterior, comprueba los workflows edge verdes, haz pull del nuevo edge, registra su **RepoDigest** y `REV`, descarga su YAML de Compose correspondiente, vuelve a generar la copia fijada por digest como en la sección 4 y recrea los contenedores conservando sus bind mounts y ajustes específicos del host. Verifica después el SHA/digest efectivo y las sesiones. Para revertir, restaura el digest anterior **sin borrar los datos persistentes**; revertir datos requiere otro plan.
+Para actualizar, anota el digest anterior, comprueba la release seleccionada o los workflows Edge verdes, descarga la imagen destino, registra su **RepoDigest** y `REV`, descarga su YAML de Compose correspondiente, vuelve a generar la copia fijada por digest como en la sección 4 y recrea los contenedores conservando sus bind mounts y ajustes específicos del host. Verifica después el SHA/digest efectivo y las sesiones. Para revertir, restaura el digest anterior **sin borrar los datos persistentes**; revertir datos requiere otro plan.
 
 Puedes borrar solo la carpeta temporal SETUP cuando ya no necesites los scripts. Nunca borres ROOT ni credenciales para reinstalar. El tag edge es mutable; **latest** está reservado para stable y no debe usarse aquí.
 

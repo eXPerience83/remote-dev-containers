@@ -31,7 +31,8 @@ Real TrueNAS SCALE screenshots of the `v0.3.0` source-cut Edge image (`edge-2026
 | **Codex** | Bundled OpenAI Codex CLI, project-scoped Start/Resume, native login, approval settings, and an optional official CLI update path with bundled fallback. |
 | **Antigravity (experimental)** | Separate terminal, workspace, configuration and sessions; the official Google CLI is installed **only when explicitly requested**, not redistributed in the image. |
 | **MCP tooling** | Official OpenAI Docs MCP for Codex, optional hosted Context7 (with separate per-role authentication), and bundled Playwright MCP with a pinned Chromium browser. |
-| **Development tools** | Git/GitHub CLI, Python, Node.js, uv, mise and other pinned development and validation utilities. |
+| **Development tools** | Git/GitHub CLI, Python 3.14 (default) and 3.15 (explicit project selection), Node.js LTS, uv, mise, Ruff, pytest, pre-commit, and other pinned utilities. |
+| **Optional file exchange** | Share data files through `/exchange` between enabled agents and optionally Windows via TrueNAS SMB. Off by default; requires a dedicated filesystem. [Setup](docs/exchange.md). |
 | **Persistent state** | Role-specific workspaces, CLI credentials, settings and conversation history backed by host mounts; container recreation does not intentionally wipe them. |
 
 The recommended runtime is **one** image reference, `ghcr.io/experience83/remote-dev`, reused by the enabled services. `remote-dev-base` is a build-layer package, **not** a second application the operator must deploy.
@@ -66,10 +67,10 @@ The launcher **is not** an authentication gateway: Codex and Antigravity protect
 | Channel | Purpose |
 | --- | --- |
 | `edge` / `edge-amd64` | Experimental image for validation; may change frequently. |
-| `stable` / `latest` | Intended stable aliases: project policy is to update them only through authorized, independently tested releases; controls against historical publishers are not yet verified. |
+| `stable` / `stable-amd64` / `latest` | Published stable aliases. Stable promotion requires an authorized, independently tested release. |
 | `vMAJOR.MINOR.PATCH` | Versioned stable release after the exact-tag publisher and acceptance gates complete. |
 
-A **source version**, an Edge build label, the **OCI index digest**, and its AMD64 child digest are different identifiers. A new source version does not automatically publish Stable. [See current published releases](https://github.com/eXPerience83/remote-dev-containers/releases) and the [release procedure](docs/releases.md) for actual status. Do not assume old tag-based publishers are prevented from modifying aliases until repository tag and workflow re-run controls are verified.
+A **source version**, an Edge build label, the **OCI index digest**, and its AMD64 child digest are different identifiers. A new source version does not automatically publish Stable. [See current published releases](https://github.com/eXPerience83/remote-dev-containers/releases) and the [release procedure](docs/releases.md) for actual status. The historical publisher has been retired and its administrative controls reviewed in [#380](https://github.com/eXPerience83/remote-dev-containers/issues/380). The new manual publisher is validation-only until writes are explicitly enabled; never rerun the retired workflow.
 
 ## Privacy and safety
 
@@ -83,6 +84,7 @@ A **source version**, an Edge build label, the **OCI index digest**, and its AMD
 | --- | --- |
 | Daily use, projects and sessions | [User guide](docs/user-guide.md) · [Español](docs/user-guide.es.md) |
 | TrueNAS setup and rollback | [TrueNAS installation](docs/truenas-install.md) · [Español](docs/truenas-install.es.md) |
+| Optional Exchange and Windows SMB | [Exchange guide](docs/exchange.md) · [Español](docs/exchange.es.md) |
 | Architecture and security | [Architecture](docs/architecture.md) · [Security](docs/security.md) · [Host ACLs](docs/truenas-acl-contract.md) |
 | Codex, Context7 and Playwright | [Codex updates](docs/codex-runtime-updates.md) · [Context7](docs/context7-codex.md) · [Browser security](docs/security.md) |
 | Releases and project status | [Release guide](docs/releases.md) · [Changelog](CHANGELOG.md) · [Project status](PROJECT_STATUS.md) · [Roadmap](docs/roadmap.md) |
