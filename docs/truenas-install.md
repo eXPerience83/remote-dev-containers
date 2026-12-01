@@ -2,7 +2,7 @@
 
 > **Reference environment:** TrueNAS Community Edition 27 (core Exchange and Windows SMB operations validated on 27.0.0-RC.1 with experimental Edge, not a Stable release; see [scoped acceptance and untested recovery scenarios](exchange.md#lifecycle-and-acceptance)); SCALE 25.10 Custom Apps remain a compatibility reference, not a claim of tested Exchange support. Keep a known-good immutable digest for recovery.
 
-This guide documents the **experimental edge** deployment and the exact-digest rollback contract. The current published stable release is v0.3.1. The canonical stack definition is [compose/truenas.yml](../compose/truenas.yml). See the [advanced TrueNAS runbook](truenas-antigravity-validation.md) and [host ACL contract](truenas-acl-contract.md) for optional deeper validation.
+This guide covers installation and upgrades using an immutable image digest. For ordinary use, select an appropriate published stable version; for testing new features, select **experimental Edge**. See [published releases](https://github.com/eXPerience83/remote-dev-containers/releases) and [channel policy](releases.md). Exchange requires an image that supports it; v0.3.1 and earlier do not. The canonical stack definition is [compose/truenas.yml](../compose/truenas.yml). See the [advanced TrueNAS runbook](truenas-antigravity-validation.md) and [host ACL contract](truenas-acl-contract.md) for optional deeper validation.
 
 ## 1. Root dataset and safety
 
@@ -18,7 +18,8 @@ Run the following in a **TrueNAS host Bash shell**, not inside an agent. Always 
 
 ~~~bash
 set -euo pipefail
-IMAGE=ghcr.io/experience83/remote-dev:edge-amd64
+IMAGE=ghcr.io/experience83/remote-dev:stable-amd64
+# For experimental validation instead, use edge-amd64.
 ROOT=/mnt/Pool1/remote-dev
 
 sudo docker pull "$IMAGE"
@@ -118,7 +119,7 @@ Use **`PINNED_COMPOSE`** in the Custom App editor, not the mutable-tag template.
 
 Host administrators can read the configured passwords. Sanitize YAML exports and screenshots.
 
-## 5. Accept PR2 on the running stack
+## 5. Verify the running stack
 
 After updating without deleting persistent paths:
 
@@ -148,11 +149,11 @@ This defaults to **Codex-only**. Set `CHECK_ANTIGRAVITY=1` **when Antigravity is
 
 Open the launcher at **http://PRIVATE-TRUENAS-IP:7680**, enter enabled agent terminals and **confirm old sessions resume**. For an image built from the exact reviewed [PR #294 source revision](https://github.com/eXPerience83/remote-dev-containers/commit/03e7c650828f47482e12b568f4a6127e658ed1d6), the default is Python **3.14.10** and the optional project-selected runtime is **3.15.2**. Later source revisions may use newer patches: compare the deployed image's exact source SHA with its matching `versions.env`, rather than assuming a mutable `edge` tag has moved. Python 3.14 should remain the default; Python 3.15 is selected only in explicitly compatible projects. Do not mutate real project config just to prove a version. Check Doctor, private mounts and isolation without disclosing secrets.
 
-Record only sanitized SHA/digest and outcomes or errors in [#121](https://github.com/eXPerience83/remote-dev-containers/issues/121). Keep that issue open until genuine host acceptance.
+The original tools acceptance [#121](https://github.com/eXPerience83/remote-dev-containers/issues/121) is closed. For new releases record sanitized SHA/digest and relevant host results in the current release tracker (see [roadmap](roadmap.md)); distinguish PASS, FAIL and NOT RUN. If Exchange is enabled, also check its dedicated mount and disposable cross-agent/SMB file handoff using the [Exchange guide](exchange.md). No destructive recovery test is needed for routine upgrades.
 
 ## 6. Upgrade, rollback and cleanup
 
-For upgrades, save old image digest and sanitized YAML, verify green edge workflows, pull the new edge, record the new **RepoDigest** and source `REV`, download its matched Compose template, regenerate the digest-pinned copy as in section 4 and recreate with identical bind mounts and previously documented host-specific settings. Verify effective SHA/digest and session persistence. For rollback, restore the old image digest **without deleting persistent state**; rolling back data needs a separate plan.
+For upgrades, save old image digest and sanitized YAML, verify the selected release or green Edge workflows, pull the target image, record the new **RepoDigest** and source `REV`, download its matched Compose template, regenerate the digest-pinned copy as in section 4 and recreate with identical bind mounts and previously documented host-specific settings. Verify effective SHA/digest and session persistence. For rollback, restore the old image digest **without deleting persistent state**; rolling back data needs a separate plan.
 
 Remove only the temporary SETUP helper directory when finished, never ROOT or credentials. Edge tags are mutable; **latest** is reserved for stable, not experimental edge.
 

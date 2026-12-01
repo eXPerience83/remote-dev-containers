@@ -2,7 +2,16 @@
 
 This guide covers normal day-to-day use **after Remote Dev is installed**. For the TrueNAS SCALE installation entry point, start from the [main README](../README.md#install-on-truenas-scale).
 
-Remote Dev is still experimental. Codex is the reference agent. Antigravity remains an explicitly enabled experimental role; its project/session, lifecycle and approval-mode behavior has been validated on real TrueNAS for the versions recorded in the corresponding issue evidence.
+Stable releases exist for the bounded AMD64, single-user, trusted private-network scope; Edge remains experimental. Codex is the reference agent. Antigravity remains an explicitly enabled experimental role; its project/session, lifecycle and approval-mode behavior has been validated on real TrueNAS for the versions recorded in the corresponding issue evidence.
+
+## Quick start
+
+1. Open the private launcher and the Codex terminal; authenticate with the endpoint's configured browser password. The launcher itself does not authenticate you.
+2. Use **7 — Sign in to GitHub CLI** if you need private GitHub repositories. This is separate from the agent's own account and from optional MCP authentication.
+3. Use **3 — Projects...** to select or create a project. To clone a repository, use **9 — Open container shell**, then run Git from `/workspace`; use a valid direct-child project name. Creating a project through the menu only creates an empty directory.
+4. Return to the menu, check `Project:`, choose **4 — Approval settings...** if you need a different confirmation policy, then **1 — Start** or **2 — Resume/Continue**. For first-time agent login, follow the agent's own sign-in flow; Codex also offers device-code sign-in under **5 — Manage Codex...**. Antigravity must first be explicitly installed if absent.
+5. Use **6 — MCP integrations...** for optional Context7 setup or other supported integrations; read the [menu map](menu-interaction-audit.md) before changing settings. Use **8 — Run diagnostics** when investigating problems. Keep passwords, tokens and raw private diagnostics out of issue reports.
+6. If [Exchange](exchange.md) is enabled, place files for handoff in `/exchange` and explicitly ask the intended agent to read/write them there. Otherwise work inside the role-private selected project.
 
 ## 1. Mental model
 
@@ -70,7 +79,7 @@ Project discovery is intentionally non-recursive:
 
 **Create project** creates one empty direct child of `/workspace`. It does not run `git init`, clone a repository or contact a remote service.
 
-**Delete project** is destructive. Remote Dev shows the path and requires the exact project name before recursively deleting that directory. Commit, push or back up anything that must be retained first. Deleting a project does not delete Codex authentication or saved session history from `CODEX_HOME`.
+**Delete project** is destructive. Remote Dev shows the path and requires the exact project name before recursively deleting that directory. Commit, push or back up anything that must be retained first. Deleting a project does not delete Codex authentication or saved session history from `CODEX_HOME`. Large projects containing dependency trees can take time to remove. The current menu waits for deletion to finish; it does not report percentage progress. Do not start a second deletion or recreate the container simply because the menu has not returned.
 
 Project names are limited to 1–128 ASCII characters: letters/digits plus `.`, `_` and `-`, beginning with a letter or digit. Traversal, slashes, leading-dot names and symlink project entries are rejected.
 
@@ -176,7 +185,7 @@ The presence of `.venv` or `venv` alone does not change global `python`. `.env` 
 
 Keep project dependencies in the selected project environment: global `pip install` and `npm install -g` are not fallbacks for missing pytest, Ruff, mypy, pre-commit, ESLint, TypeScript or other repository dependencies. `uv tool install` under the existing `UV_TOOL_DIR` remains writable development tooling state, not part of the immutable baseline or a trusted/persistent project-toolchain store (#180). See the [tool matrix](tool-matrix.md) for the canonical public inventory, role-specific commands and internal components.
 
-The immutable image provides the default Python/Node/uv toolchain through mise shims. A repository's normal version declarations select an installed version; an unavailable version fails clearly. Image-owned `MISE_NOT_FOUND_AUTO_INSTALL=false` and `MISE_NOT_FOUND_SYSTEM_FALLBACK=false` prevent not-found installation and silent fallback to another executable. Project `[settings]` cannot override these environment defaults.
+The immutable image provides the default Python/Node/uv toolchain through mise shims. Python 3.14 remains the default; Python 3.15 is available for explicitly compatible projects. The bundled isolated Ruff, pytest and pre-commit commands use administrative Python 3.14 regardless of the project's Python selection. See [dual Python](python-dual-runtime.md) and [validation tools](universal-validation-tools.md). A repository's normal version declarations select an installed version; an unavailable version fails clearly. Image-owned `MISE_NOT_FOUND_AUTO_INSTALL=false` and `MISE_NOT_FOUND_SYSTEM_FALLBACK=false` prevent not-found installation and silent fallback to another executable. Project `[settings]` cannot override these environment defaults.
 
 Explicit mise actions remain available: `auto_install` and `exec_auto_install` keep their upstream defaults. A trusted declaration such as `python = { version = "3.12.1", lazy = true }` explicitly opts into installation on first use; this is outside the disabled not-found behavior and does not make the immutable store writable or provide additional supported toolchains. Remote Dev does not auto-activate project `.venv` environments.
 
@@ -223,7 +232,7 @@ mktemp -d "$TMPDIR/remote-dev-XXXXXX"
 
 `/workspace/.remote-dev-tmp` is backed by disk and can survive normal container recreation, including temporary files left by interrupted sessions. Remote Dev does not automatically clean its contents recursively. Remove only your own temporary paths after use; use the stopped-service cleanup procedure above to clear the whole tree.
 
-Normal Codex and Antigravity sessions also set `PRE_COMMIT_HOME=/workspace/.remote-dev-tmp/pre-commit-cache` for project-owned pre-commit hook caches and environments. This change does not bundle or install `pre-commit`. Launcher receives no development scratch defaults. Remote Dev sets no global `XDG_CACHE_HOME`, `XDG_STATE_HOME`, `XDG_CONFIG_HOME` or `XDG_DATA_HOME`, and does not redirect `HOME` globally. Mise storage is separate by purpose:
+Normal Codex and Antigravity sessions also set `PRE_COMMIT_HOME=/workspace/.remote-dev-tmp/pre-commit-cache` for project-owned pre-commit hook caches and environments. The image bundles a pinned `pre-commit` CLI for basic checks; repository-specific hook environments still belong to the project. Launcher receives no development scratch defaults. Remote Dev sets no global `XDG_CACHE_HOME`, `XDG_STATE_HOME`, `XDG_CONFIG_HOME` or `XDG_DATA_HOME`, and does not redirect `HOME` globally. Mise storage is separate by purpose:
 
 - immutable image data/cache: `MISE_DATA_DIR=/opt/remote-dev/mise` and `MISE_CACHE_DIR=/opt/remote-dev/mise-cache`;
 - role-private persistent state/trust: host `state/codex/mise` or `state/antigravity/mise` bound to the native `/root/.local/state/mise`;
@@ -237,7 +246,7 @@ Recreating the container with the same reviewed mounts should therefore preserve
 
 ### Optional file handoff
 
-If enabled, `/exchange` is a shared handoff folder accessible from both agents and optionally Windows through native TrueNAS SMB. It is not a project or credential store. See [Exchange](exchange.md) for setup and safe usage.
+Exchange is off by default. When enabled on a dedicated filesystem, `/exchange` is a shared handoff folder accessible from the enabled agents and optionally Windows through native TrueNAS SMB. It is not mounted into the launcher. For example, copy an input file into the SMB share, ask Codex to read `/exchange/input.txt` as data, and ask it to save a result into `/exchange/result.txt`; retrieve that file from Windows or the other agent. All authorized parties can change or delete shared files. Treat file contents and links as untrusted; do not store credentials, trusted instructions, repositories or executable tooling there. See [Exchange](exchange.md) for the exact setup and safe usage.
 
 ## 8. Antigravity: current documented boundary
 

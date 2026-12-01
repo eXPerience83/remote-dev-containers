@@ -25,10 +25,12 @@ Implemented foundations include:
 - deterministic TrueNAS bootstrap plus Generic/POSIX ACL audit/migration guidance;
 - Codex as the bundled reference agent with immutable fallback plus explicit optional runtime admission;
 - Antigravity as an optional **experimental** official-CLI integration with explicit install/update, private persistence, reviewed admission/integrity controls and launch-scoped autonomous/guarded approval modes;
-- Context7 for Codex plus reviewed transient device-code onboarding;
+- optional hosted Context7 for both agents, with role-specific authentication and reviewed transient device-code onboarding for Codex;
+- bundled validation tools and dual Python runtimes (3.14 default, 3.15 explicit);
+- optional dedicated `/exchange` filesystem mounted only in enabled agent roles, off by default; native TrueNAS SMB may expose only this dataset to authorized clients, never private workspaces/state or the data root;
 - `dev -> edge -> stable = latest` channel semantics with dated edge build identity separate from channel/provenance.
 
-Still optional/future rather than part of the current core architecture: #181 stronger browser access, #170 native Community App research, #124 inbound key-only SSH, #71 SMB, #95 Context7 for Antigravity, #112 ARM64, #121 broader tooling, #148 concurrent sessions/worktrees, #151 isolated container build/test tooling and separate frontend/mobile work.
+Still optional/future rather than part of the current core architecture: #181 stronger browser access, #170 native Community App research, #124 inbound key-only SSH, #112 ARM64, #148 concurrent sessions/worktrees, #151 isolated container build/test tooling and separate frontend/mobile work.
 
 Claude remains reserved and unimplemented until a dedicated implementation, licensing and isolation path is reviewed.
 

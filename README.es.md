@@ -31,7 +31,8 @@ Capturas reales de TrueNAS SCALE con la imagen Edge del corte de código `v0.3.0
 | **Codex** | CLI de OpenAI incluido en la imagen, Start/Resume por proyecto, autenticación nativa, ajustes de permisos y actualización oficial opcional conservando la versión integrada como alternativa. |
 | **Antigravity (experimental)** | Terminal, workspace, configuración y sesiones propios. El CLI oficial de Google se instala **solo cuando el usuario lo solicita**, y no se redistribuye dentro de la imagen. |
 | **MCP** | MCP oficial de documentación de OpenAI para Codex, Context7 alojado y opcional (autenticación separada por rol), y Playwright MCP con Chromium fijado en la imagen. |
-| **Herramientas de desarrollo** | Git/GitHub CLI, Python, Node.js, uv, mise y otras utilidades fijadas para desarrollo y validación. |
+| **Herramientas de desarrollo** | Git/GitHub CLI, Python 3.14 (predeterminado) y 3.15 (selección explícita por proyecto), Node.js LTS, uv, mise, Ruff, pytest, pre-commit y otras utilidades fijadas. |
+| **Intercambio opcional de archivos** | Comparte archivos de datos en `/exchange` entre agentes habilitados y, opcionalmente, Windows mediante SMB de TrueNAS. Desactivado por defecto; exige un sistema de archivos dedicado. [Configuración](docs/exchange.es.md). |
 | **Datos persistentes** | Proyectos, credenciales, configuración e historial de conversaciones separados por rol y montados desde el host. Recrear el contenedor no debería eliminarlos. |
 
 La referencia recomendada para ejecutar los servicios es **una única imagen**: `ghcr.io/experience83/remote-dev`. `remote-dev-base` es un paquete de capas de compilación; **no** es otra aplicación que debas desplegar.
@@ -66,10 +67,10 @@ El launcher **no es** una pasarela de autenticación: cada terminal de agente pr
 | Canal | Uso |
 | --- | --- |
 | `edge` / `edge-amd64` | Imagen experimental para validación; cambia con frecuencia. |
-| `stable` / `latest` | Etiquetas estables previstas: la política del proyecto es actualizarlas solo mediante publicaciones autorizadas y verificadas de forma independiente; aún no se han confirmado los controles frente a publicadores históricos. |
+| `stable` / `stable-amd64` / `latest` | Alias estables publicados. Su promoción exige una release autorizada y verificada de forma independiente. |
 | `vMAJOR.MINOR.PATCH` | Versión estable etiquetada tras las pruebas y aceptación del publicador del tag exacto. |
 
-La **versión del código**, la identidad de la imagen Edge, el **digest del índice OCI** y el digest de su manifiesto AMD64 son identificadores distintos. Subir la versión del código no publica automáticamente Stable. Consulta las [versiones realmente publicadas](https://github.com/eXPerience83/remote-dev-containers/releases) y el [procedimiento de publicación](docs/releases.es.md). No des por bloqueados los publicadores históricos hasta verificar las reglas de tags y las reejecuciones de workflows.
+La **versión del código**, la identidad de la imagen Edge, el **digest del índice OCI** y el digest de su manifiesto AMD64 son identificadores distintos. Subir la versión del código no publica automáticamente Stable. Consulta las [versiones realmente publicadas](https://github.com/eXPerience83/remote-dev-containers/releases) y el [procedimiento de publicación](docs/releases.es.md). El publicador histórico está retirado y sus controles administrativos se han revisado en [#380](https://github.com/eXPerience83/remote-dev-containers/issues/380). El nuevo publicador manual solo permite validar hasta habilitar expresamente las escrituras; nunca relances el workflow retirado.
 
 ## Privacidad y seguridad
 
@@ -83,6 +84,7 @@ La **versión del código**, la identidad de la imagen Edge, el **digest del ín
 | --- | --- |
 | Uso diario, proyectos y sesiones | [Guía de uso](docs/user-guide.es.md) · [English](docs/user-guide.md) |
 | TrueNAS y recuperación | [Instalación TrueNAS](docs/truenas-install.es.md) · [English](docs/truenas-install.md) |
+| Exchange opcional y SMB desde Windows | [Guía Exchange](docs/exchange.es.md) · [English](docs/exchange.md) |
 | Arquitectura y seguridad | [Arquitectura](docs/architecture.md) · [Seguridad](docs/security.md) · [ACL del host](docs/truenas-acl-contract.es.md) |
 | Codex, Context7 y Playwright | [Actualizaciones Codex](docs/codex-runtime-updates.es.md) · [Context7](docs/context7-codex.es.md) · [Seguridad del navegador](docs/security.md) |
 | Versiones y estado del proyecto | [Publicación](docs/releases.es.md) · [Changelog](CHANGELOG.md) · [Estado](PROJECT_STATUS.md) · [Roadmap](docs/roadmap.md) |

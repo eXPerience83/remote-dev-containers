@@ -2,7 +2,16 @@
 
 Esta guía cubre el uso diario normal **después de instalar Remote Dev**. Para la entrada de instalación en TrueNAS SCALE, empieza por el [README en español](../README.es.md#instalar-en-truenas-scale).
 
-Remote Dev sigue siendo experimental. Codex es el agente de referencia. Antigravity continúa como rol experimental habilitado de forma explícita; su comportamiento de proyectos/sesiones, ciclo de vida y modos de aprobación se ha validado en TrueNAS real para las versiones registradas en la evidencia de los issues correspondientes.
+Hay versiones estables para el alcance acotado AMD64, un usuario y red privada de confianza; Edge sigue siendo experimental. Codex es el agente de referencia. Antigravity continúa como rol experimental habilitado de forma explícita; su comportamiento de proyectos/sesiones, ciclo de vida y modos de aprobación se ha validado en TrueNAS real para las versiones registradas en la evidencia de los issues correspondientes.
+
+## Primeros pasos
+
+1. Abre el launcher privado y el terminal Codex; autentícate con la contraseña web configurada para ese endpoint. El launcher no autentica por sí mismo.
+2. Utiliza **7 — Sign in to GitHub CLI** si necesitas repositorios privados de GitHub. Este acceso es independiente de la cuenta del agente y de la autenticación MCP opcional.
+3. Utiliza **3 — Projects...** para seleccionar o crear un proyecto. Para clonar un repositorio, abre **9 — Open container shell** y ejecuta Git desde `/workspace` con un nombre válido de hijo directo. Crear desde el menú solo genera una carpeta vacía.
+4. Regresa al menú, comprueba `Project:`, selecciona **4 — Approval settings...** si necesitas otra política de confirmación y elige **1 — Start** o **2 — Resume/Continue**. En el primer acceso sigue el login propio del agente; Codex también ofrece código de dispositivo en **5 — Manage Codex...**. Si falta Antigravity, primero debes instalarlo explícitamente.
+5. Usa **6 — MCP integrations...** para configurar Context7 opcional u otras integraciones admitidas; consulta el [mapa de menús](menu-interaction-audit.es.md) antes de cambiar ajustes. Usa **8 — Run diagnostics** ante problemas. No incluyas contraseñas, tokens ni diagnósticos privados en los issues.
+6. Si [Exchange](exchange.es.md) está habilitado, coloca los archivos de intercambio en `/exchange` y pide expresamente al agente que lea/escriba allí. Si no, trabaja en el proyecto seleccionado y privado del rol.
 
 ## 1. Modelo mental
 
@@ -70,7 +79,7 @@ La detección de proyectos es deliberadamente no recursiva:
 
 **Create project** crea un único hijo directo vacío de `/workspace`. No ejecuta `git init`, no clona un repositorio y no contacta con servicios remotos.
 
-**Delete project** es destructivo. Remote Dev muestra la ruta y exige escribir el nombre exacto del proyecto antes de borrar recursivamente ese directorio. Haz commit, push o copia de seguridad de lo que debas conservar. Borrar un proyecto no elimina la autenticación de Codex ni el historial de sesiones guardado en `CODEX_HOME`.
+**Delete project** es destructivo. Remote Dev muestra la ruta y exige escribir el nombre exacto del proyecto antes de borrar recursivamente ese directorio. Haz commit, push o copia de seguridad de lo que debas conservar. Borrar un proyecto no elimina la autenticación de Codex ni el historial de sesiones guardado en `CODEX_HOME`. Los proyectos grandes con árboles de dependencias pueden tardar en borrarse. El menú actual espera a que termine el borrado y no indica un porcentaje de progreso. No inicies otro borrado ni recrees el contenedor simplemente porque aún no ha vuelto el menú.
 
 Los nombres se limitan a 1–128 caracteres ASCII: letras/dígitos más `.`, `_` y `-`, empezando por una letra o un dígito. Se rechazan traversal, barras, nombres con punto inicial y entradas de proyecto que sean symlinks.
 
@@ -176,7 +185,7 @@ La mera presencia de `.venv` o `venv` no cambia el `python` global. `.env` suele
 
 Mantén las dependencias en el entorno seleccionado del proyecto: `pip install` global y `npm install -g` no son fallbacks para pytest, Ruff, mypy, pre-commit, ESLint, TypeScript u otras dependencias ausentes del repositorio. `uv tool install` bajo el `UV_TOOL_DIR` existente sigue siendo estado de tooling de desarrollo escribible, no parte del baseline inmutable ni un almacén confiable/persistente de toolchains de proyecto (#180). Consulta la [matriz de herramientas](tool-matrix.md) para el inventario público canónico, los comandos específicos de rol y los componentes internos.
 
-La imagen inmutable proporciona la toolchain predeterminada de Python/Node/uv mediante los shims de mise. Las declaraciones normales de versiones del repositorio seleccionan una versión instalada; si falta, fallan claramente. Los defaults de imagen `MISE_NOT_FOUND_AUTO_INSTALL=false` y `MISE_NOT_FOUND_SYSTEM_FALLBACK=false` impiden la instalación por not-found y el fallback silencioso a otro ejecutable. Los `[settings]` del proyecto no pueden sobrescribir estos defaults de entorno.
+La imagen inmutable proporciona la toolchain predeterminada de Python/Node/uv mediante los shims de mise. Python 3.14 sigue siendo predeterminado; Python 3.15 está disponible para proyectos explícitamente compatibles. Los comandos aislados incluidos Ruff, pytest y pre-commit usan Python administrativo 3.14 independientemente del Python del proyecto. Consulta [Python dual](python-dual-runtime.es.md) y [herramientas de validación](universal-validation-tools.es.md). Las declaraciones normales de versiones del repositorio seleccionan una versión instalada; si falta, fallan claramente. Los defaults de imagen `MISE_NOT_FOUND_AUTO_INSTALL=false` y `MISE_NOT_FOUND_SYSTEM_FALLBACK=false` impiden la instalación por not-found y el fallback silencioso a otro ejecutable. Los `[settings]` del proyecto no pueden sobrescribir estos defaults de entorno.
 
 Las acciones explícitas de mise siguen disponibles: `auto_install` y `exec_auto_install` conservan sus defaults upstream. Una declaración confiada como `python = { version = "3.12.1", lazy = true }` solicita explícitamente la instalación al primer uso; queda fuera del comportamiento not-found desactivado y no hace escribible el store inmutable ni proporciona toolchains adicionales soportadas. Remote Dev no autoactiva los entornos `.venv` del proyecto.
 
@@ -223,7 +232,7 @@ mktemp -d "$TMPDIR/remote-dev-XXXXXX"
 
 `/workspace/.remote-dev-tmp` está respaldado por disco y puede sobrevivir a recreaciones normales del contenedor, incluidos los temporales dejados por sesiones interrumpidas. Remote Dev no limpia automáticamente su contenido de forma recursiva. Elimina únicamente tus propias rutas temporales tras usarlas; para limpiar todo el árbol, sigue el procedimiento anterior con el servicio detenido.
 
-Las sesiones normales de Codex y Antigravity también fijan `PRE_COMMIT_HOME=/workspace/.remote-dev-tmp/pre-commit-cache` para las cachés y entornos de hooks de pre-commit usados por el proyecto. Este cambio no incluye ni instala `pre-commit` en la imagen. Launcher no recibe defaults de scratch de desarrollo. Remote Dev no fija globalmente `XDG_CACHE_HOME`, `XDG_STATE_HOME`, `XDG_CONFIG_HOME` ni `XDG_DATA_HOME`, ni redirige `HOME` globalmente. El almacenamiento de mise se separa por función:
+Las sesiones normales de Codex y Antigravity también fijan `PRE_COMMIT_HOME=/workspace/.remote-dev-tmp/pre-commit-cache` para las cachés y entornos de hooks de pre-commit usados por el proyecto. La imagen incluye una CLI `pre-commit` fijada para comprobaciones básicas; los entornos de hooks específicos siguen perteneciendo al proyecto. Launcher no recibe defaults de scratch de desarrollo. Remote Dev no fija globalmente `XDG_CACHE_HOME`, `XDG_STATE_HOME`, `XDG_CONFIG_HOME` ni `XDG_DATA_HOME`, ni redirige `HOME` globalmente. El almacenamiento de mise se separa por función:
 
 - datos/caché inmutables de imagen: `MISE_DATA_DIR=/opt/remote-dev/mise` y `MISE_CACHE_DIR=/opt/remote-dev/mise-cache`;
 - estado/trust persistente privado por rol: host `state/codex/mise` o `state/antigravity/mise` montado en la ruta nativa `/root/.local/state/mise`;
@@ -237,7 +246,7 @@ Recrear el contenedor con los mismos mounts revisados debería conservar los dir
 
 ### Intercambio opcional de archivos
 
-Si se habilita, `/exchange` es una carpeta compartida de entrega y recogida, accesible desde ambos agentes y, opcionalmente, Windows mediante SMB nativo de TrueNAS. No es un proyecto ni un lugar para credenciales. Consulta [Exchange](exchange.es.md) para configuración y uso seguro.
+Exchange está desactivado por defecto. Al habilitarlo en un sistema de archivos dedicado, `/exchange` es una carpeta de entrega y recogida accesible desde los agentes habilitados y, opcionalmente, Windows mediante SMB nativo de TrueNAS. No se monta en el launcher. Por ejemplo, copia un archivo de entrada en el recurso SMB, pide a Codex que lea `/exchange/input.txt` como datos y guarde el resultado en `/exchange/result.txt`; recógelo desde Windows o el otro agente. Todas las partes autorizadas pueden modificar o borrar archivos compartidos. Trata contenidos y enlaces como no confiables; no guardes allí credenciales, instrucciones confiables, repositorios ni herramientas ejecutables. Consulta [Exchange](exchange.es.md) para configuración exacta y uso seguro.
 
 ## 8. Antigravity: límite documental actual
 

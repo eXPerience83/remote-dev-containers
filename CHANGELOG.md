@@ -8,7 +8,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- Optional persistent Exchange (#71): a dedicated filesystem at `/exchange` for enabled agents, with optional TrueNAS-managed SMB access. Off by default; private state remains isolated. Real TrueNAS 27/Windows acceptance is pending.
+- Optional persistent Exchange (#71): a dedicated filesystem at `/exchange` for enabled agents, with optional TrueNAS-managed SMB access. Off by default; private state remains isolated. Core real TrueNAS 27.0.0-RC.1/Windows SMB acceptance completed on Edge (#71); broader recovery scenarios remain explicitly untested.
+
+### Changed
+
+- Owner-dispatched Stable publisher (#380/#389): validates the exact accepted Edge receipt and protected source tag, independently builds/scans a Stable candidate, verifies promoted digests and finalizes the Release. The historical publisher is retired; writes remain disabled until explicit authorization.
+- Admit reviewed Mise bootstrap lock format 5 (#404/#405), preserving exact Python artifact checks and committed project format 3. Keep the latest-binary compatibility probe scoped to relevant updater/lock changes (#403); ordinary CI still validates the pinned tools.
+- Synchronize bilingual README, user and installation manuals, release instructions, architecture and project status with the implemented behavior.
+
+### Security
+
+- Mandatory Gitleaks PR secret scanning, sanitized reachable-history baseline and native CodeQL controls (#386/#387/#390); targeted Semgrep follow-up hardened Python notice downloads (#401).
+- Isolate reviewed candidate transfer from shared Actions caches (#391); preserve independent verification, bounded artifacts and cleanup. Prune obsolete generated Mise graphs after validation (#381).
 
 ### Automated upstream refreshes
 
