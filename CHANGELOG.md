@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Automated upstream refreshes
+
+<!-- remote-dev-upstream-refreshes -->
+
+### Renovate image refreshes
+
+<!-- remote-dev-renovate-runtime-refreshes:start -->
+<!-- remote-dev-renovate-ubuntu: datasource=docker depName=ubuntu versioning=ubuntu UBUNTU_VERSION=26.04 UBUNTU_DIGEST=sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db -->
+<!-- remote-dev-renovate-runtime-refreshes:end -->
+
+## [0.4.0] - 2026-12-01
+
+### Release scope — AMD64, single user, private network
+
+This dated section prepares the v0.4.0 source cut, not a published Stable image. Exchange is opt-in and does not change existing private data layout. Antigravity remains optional and experimental. The existing official Playwright MCP/Core/Headless Shell set remains unchanged.
+
 ### Added
 
 - Optional persistent Exchange (#71): a dedicated filesystem at `/exchange` for enabled agents, with optional TrueNAS-managed SMB access. Off by default; private state remains isolated. Core real TrueNAS 27.0.0-RC.1/Windows SMB acceptance completed on Edge (#71); broader recovery scenarios remain explicitly untested.
@@ -21,9 +37,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Mandatory Gitleaks PR secret scanning, sanitized reachable-history baseline and native CodeQL controls (#386/#387/#390); targeted Semgrep follow-up hardened Python notice downloads (#401).
 - Isolate reviewed candidate transfer from shared Actions caches (#391); preserve independent verification, bounded artifacts and cleanup. Prune obsolete generated Mise graphs after validation (#381).
 
-### Automated upstream refreshes
-
-<!-- remote-dev-upstream-refreshes -->
+### Bundled upstream version changes included in v0.4.0
 
 - 2026-11-30 — mise 2026.11.14 → 2026.11.16; Node.js 24.22.3 → 24.23.0.
 
@@ -31,11 +45,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - 2026-11-24 — Codex CLI 0.171.0 → 0.172.0; mise 2026.11.12 → 2026.11.14; uv 0.13.9 → 0.13.10; Context7 CLI (transient) 0.12.2 → 0.13.0.
 
-### Renovate image refreshes
+### Publication boundary
 
-<!-- remote-dev-renovate-runtime-refreshes:start -->
-<!-- remote-dev-renovate-ubuntu: datasource=docker depName=ubuntu versioning=ubuntu UBUNTU_VERSION=26.04 UBUNTU_DIGEST=sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db -->
-<!-- remote-dev-renovate-runtime-refreshes:end -->
+Final exact-source Edge Build/CodeQL and TrueNAS acceptance, including relevant Exchange and role-private persistence checks, remain required (#366). Preserve the previous working digest. The manual pre-release Chromium review (#360) did not establish complete non-affectation; resolve the remaining applicability/risk decision before Stable authorization. No standalone browser update or automatic monitor is introduced. The Stable publisher is still validation-only; separate explicit write enablement, read-only validation, protected tag creation and authorized independent Stable publication are required (#380). The source-cut date is not a claim of publication or deployment.
 
 ## [0.3.1] - 2026-11-24
 
