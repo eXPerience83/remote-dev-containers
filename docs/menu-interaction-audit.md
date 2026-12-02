@@ -33,8 +33,9 @@ Scope: issue #357, follow-up to the **actual TrueNAS Edge screenshots** showing 
 | Main 7 Sign in to GitHub CLI | `gh auth login` and Git credential setup | Same | Native browser login; credentials remain in role-private state; harden |
 | Main 8 Run diagnostics | Provider-sensitive Doctor | Same | Read-only diagnostic; pause, no confirmation/no extra writes |
 | Main 9 Open container shell | `bash --login` | Same | Explicit shell, harden and pause after it exits |
+| Main L About & licenses | Shared offline inventory, notice files and optional-provider policy | Same | Read-only pager/selector; q/Esc closes view, 0 Back returns to main |
 | Main 0 Exit tmux | Exit | Exit | No logout/removal of credentials |
-| Emergency Shell 1/2/3/0 | Shell / GitHub / Doctor / Exit | Role-neutral recovery menu | **0 Exit** visible, old 4 accepted invisibly; no agent integrations exposed |
+| Emergency Shell 1/2/3/L/0 | Shell / GitHub / Doctor / Licenses / Exit | Role-neutral recovery menu | **0 Exit** visible, old 4 accepted invisibly; no agent integrations exposed |
 
 ## Policy and regression requirements
 

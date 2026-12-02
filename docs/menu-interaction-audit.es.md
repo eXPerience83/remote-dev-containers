@@ -31,8 +31,9 @@ Seguimiento: issue #357. Motivación: en TrueNAS Edge la **misma opción 2 Test 
 | Principal → 7 GitHub CLI | Login web y configuración Git | Igual | Credenciales privadas por rol |
 | Principal → 8 Diagnósticos | Doctor por proveedor | Igual | Diagnóstico sin confirmación, pausa al terminar |
 | Principal → 9 Shell | `bash --login` | Igual | Vuelta endureciendo estado |
+| Principal → L About & licenses | Inventario, avisos y condiciones opcionales sin red | Igual | Solo lectura; q/Esc cierra el visor/selector, 0 Back vuelve al principal |
 | Principal → 0 Exit | Cierra sesión tmux | Igual | No cierra cuentas ni elimina secretos |
-| Rol de emergencia Shell → 1/2/3/0 | Shell / GitHub / Doctor / salir | Independiente | **0 Exit** visible; 4 histórico sigue aceptándose |
+| Rol de emergencia Shell → 1/2/3/L/0 | Shell / GitHub / Doctor / licencias / salir | Independiente | **0 Exit** visible; 4 histórico sigue aceptándose |
 
 ## Reglas de seguridad y regresión
 

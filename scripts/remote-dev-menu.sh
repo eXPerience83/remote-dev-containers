@@ -1040,6 +1040,59 @@ else
   version_summary="Image metadata unavailable"
 fi
 
+# Reuse the image's existing notices and interactive tools; no network or writes.
+license_pager() {
+  LESSSECURE=1 LESSSECURE_ALLOW= LESS= LESSOPEN= LESSCLOSE= LESSHISTFILE=- less "$@"
+}
+
+select_license_file() {
+  local files="" selected=""
+  files="$(cat)"
+  if selected="$(FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE= fzf --no-multi --prompt='License file> ' <<< "$files")"; then
+    license_pager -- "$selected"
+  fi
+}
+
+show_license_menu() {
+  local choice="" notice_root=/usr/share/doc/remote-dev
+  while true; do
+    clear
+    cat <<'MENU'
+About & licenses
+================
+1) Project license
+2) Bundled tool inventory
+3) Bundled license and notice files
+4) Ubuntu package licenses
+5) Optional tools and external services
+0) Back
+MENU
+    read -r -p "> " choice || return 0
+    case "$choice" in
+      1) license_pager -- "$notice_root/LICENSE" || pause_for_menu ;;
+      2)
+        REMOTE_DEV_NOTICE_ROOT="$notice_root" remote-dev-notices --inventory-json \
+          | jq -r '.components[] | "\(.name) — \(.version)\nLicense: \(.license)\nSource: \(.source)\n" + ([.notices[]?.reviewed_from // empty] | unique | join("\n")) + "\n"' \
+          | license_pager || pause_for_menu
+        ;;
+      3)
+        REMOTE_DEV_NOTICE_ROOT="$notice_root" remote-dev-notices --list \
+          | grep -E '^/usr/share/doc/remote-dev/third_party/(components|runtime)/' \
+          | select_license_file || pause_for_menu
+        ;;
+      4)
+        {
+          find -L /usr/share/doc -mindepth 2 -maxdepth 2 -name copyright -type f
+          find -L /usr/share/common-licenses -maxdepth 1 -type f
+        } | LC_ALL=C sort | select_license_file || pause_for_menu
+        ;;
+      5) license_pager -- "$notice_root/third_party/optional-agents.md" || pause_for_menu ;;
+      0) return 0 ;;
+      *) sleep 1 ;;
+    esac
+  done
+}
+
 print_shared_agent_menu_tail() {
   # #351 explicitly migrates the former 12-slot contract to 1-9 + 0 Exit.
   cat <<'MENU'
@@ -1047,13 +1100,14 @@ print_shared_agent_menu_tail() {
 7) Sign in to GitHub CLI
 8) Run diagnostics
 9) Open container shell
+L) About & licenses...
 0) Exit this tmux session
 MENU
 }
 
 is_shared_agent_menu_choice() {
   case "$1" in
-    3|6|7|8|9|0) return 0 ;;
+    3|6|7|8|9|l|L|0) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -1066,6 +1120,7 @@ handle_shared_agent_menu_choice() {
     7) if run_github_login; then :; fi ;;
     8) run_diagnostics ;;
     9) if run_interactive_and_harden "Container shell" bash --login; then :; fi ;;
+    l|L) show_license_menu ;;
     0) exit 0 ;;
     *) return 1 ;;
   esac
@@ -1302,6 +1357,7 @@ ${version_summary}
 1) Open container shell
 2) Sign in to GitHub CLI
 3) Run diagnostics
+L) About & licenses...
 0) Exit this tmux session
 MENU
     read -r -p "> " choice || return 0
@@ -1315,6 +1371,7 @@ MENU
       3)
         run_diagnostics
         ;;
+      l|L) show_license_menu ;;
       0|4)
         # Historical 4 remains accepted, but 0 is shown like all other menus.
         exit 0

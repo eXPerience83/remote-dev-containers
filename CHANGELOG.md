@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Shared offline `L) About & licenses...` menu for Codex, Antigravity and Shell, reusing installed notices and preserving numeric shortcuts (#418).
+
 ### Automated upstream refreshes
 
 <!-- remote-dev-upstream-refreshes -->
