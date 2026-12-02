@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import time
 import zipfile
 
 REPOSITORY = "experience83/remote-dev-containers"
@@ -370,14 +371,21 @@ def finalize_release(tag, selected, base, runtime, accepted_edge):
     verify_stable_aliases(tag, base, runtime)
     if existing is None:
         require_current_main(selected)
-        created = write_api("releases", {**expected, "target_commitish": selected, "make_latest": "true"})
-        verify_release_record(created, expected)
-    else:
-        verify_release_record(existing, expected)
-    actual = find_release(tag)
-    verify_release_record(actual, expected)
-    if api("releases/latest").get("id") != actual["id"]:
-        raise ReleasePolicyError("Exact GitHub Release is not latest; manual reconciliation required")
+        existing = write_api("releases", {**expected, "target_commitish": selected, "make_latest": "true"})
+    verify_release_record(existing, expected)
+    # GitHub's read endpoints can lag behind a successful creation. Retry
+    # only readback, never creation or registry promotion.
+    for attempt in range(3):
+        try:
+            actual = api(f"releases/{existing['id']}")
+            verify_release_record(actual, expected)
+            if actual["id"] != existing["id"] or api("releases/latest").get("id") != existing["id"]:
+                raise ReleasePolicyError("Exact GitHub Release is not latest; manual reconciliation required")
+            break
+        except (ReleasePolicyError, subprocess.CalledProcessError):
+            if attempt == 2:
+                raise
+            time.sleep(2)
     require_current_main(selected)
 
 

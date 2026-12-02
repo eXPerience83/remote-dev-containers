@@ -485,11 +485,34 @@ class FinalizationTests(unittest.TestCase):
             with patch.object(policy, "require_tag"), \
                  patch.object(policy, "require_current_main"), \
                  patch.object(policy, "verify_stable_aliases"), \
-                 patch.object(policy, "find_release", side_effect=[existing, self.record]), \
+                 patch.object(policy, "find_release", return_value=existing), \
                  patch.object(policy, "write_api", return_value=self.record) as write, \
-                 patch.object(policy, "api", return_value={"id": 123}):
+                 patch.object(policy, "api", side_effect=[self.record, {"id": 123}]) as read:
                 policy.finalize_release(self.tag, SHA, self.base, self.runtime, self.edge)
                 self.assertEqual(write.call_count, 0 if existing else 1)
+                self.assertEqual(read.call_args_list, [call("releases/123"), call("releases/latest")])
+
+    def test_release_readback_lag_never_repeats_creation(self):
+        for responses, succeeds in (
+            ([None, self.record, {"id": 1}, self.record, {"id": 123}], True),
+            ([None, None, None], False),
+            ([policy.subprocess.CalledProcessError(1, ["gh"]), self.record, {"id": 123}], True),
+        ):
+            with self.subTest(succeeds=succeeds, responses=responses), \
+                 patch.object(policy, "require_tag"), \
+                 patch.object(policy, "require_current_main"), \
+                 patch.object(policy, "verify_stable_aliases"), \
+                 patch.object(policy, "find_release", return_value=None), \
+                 patch.object(policy, "write_api", return_value=self.record) as write, \
+                 patch.object(policy, "api", side_effect=responses), \
+                 patch.object(policy.time, "sleep") as sleep:
+                if succeeds:
+                    policy.finalize_release(self.tag, SHA, self.base, self.runtime, self.edge)
+                else:
+                    with self.assertRaises(policy.ReleasePolicyError):
+                        policy.finalize_release(self.tag, SHA, self.base, self.runtime, self.edge)
+                write.assert_called_once()
+                self.assertLessEqual(sleep.call_count, 2)
 
     def test_no_release_on_alias_failure_or_conflicting_record(self):
         with patch.object(policy, "require_tag"), \
@@ -577,7 +600,7 @@ class ReleaseFlowTests(unittest.TestCase):
             return [{"total_count": 0, "workflow_runs": []}]
         if endpoint == "releases?per_page=100":
             return [[self.release] if self.release else []]
-        if endpoint == "releases/latest":
+        if endpoint in {"releases/42", "releases/latest"}:
             return self.release
         self.fail(f"unexpected fixture GET: {endpoint}")
 
