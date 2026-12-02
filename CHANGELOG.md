@@ -15,7 +15,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Renovate image refreshes
 
 <!-- remote-dev-renovate-runtime-refreshes:start -->
-<!-- remote-dev-renovate-ubuntu: datasource=docker depName=ubuntu versioning=ubuntu UBUNTU_VERSION=26.04 UBUNTU_DIGEST=sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db -->
+- Ubuntu LTS base 26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db → 26.04@sha256:2431ef40ba297198424288808116592542a461063c4abe97e2bbe048582b8d49.
+<!-- remote-dev-renovate-ubuntu: datasource=docker depName=ubuntu versioning=ubuntu UBUNTU_VERSION=26.04 UBUNTU_DIGEST=sha256:2431ef40ba297198424288808116592542a461063c4abe97e2bbe048582b8d49 -->
 <!-- remote-dev-renovate-runtime-refreshes:end -->
 
 ## [0.4.0] - 2026-12-01
