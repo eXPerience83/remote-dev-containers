@@ -415,10 +415,14 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Verify all six aliases and publish exact GitHub Release
+      - name: Verify all six aliases and prepare GitHub Release draft
         env:
           GH_TOKEN: ${{ github.token }}
           STABLE_BASE_DIGEST: ${{ needs.publish.outputs.base_digest }}
           STABLE_RUNTIME_DIGEST: ${{ needs.publish.outputs.runtime_digest }}
-        run: python3 scripts/stable-release-policy.py --mode finalize
+        run: |
+          set -euo pipefail
+          python3 scripts/stable-release-policy.py --mode finalize
+          printf 'Draft %s verified. Review and publish it manually: https://github.com/%s/releases\n' \
+            "$RELEASE_TAG" "$GITHUB_REPOSITORY" >> "$GITHUB_STEP_SUMMARY"
 
