@@ -556,7 +556,6 @@ jobs:
     preflight = active(bounded(stable, "  validate:\n", "  verify-release:\n", "stable preflight"))
     require(preflight, ('contents: read', 'actions: read', 'packages: read', 'docker/login-action@', 'python3 scripts/stable-release-policy.py',
                         'bash scripts/validate-publication-source.sh stable',
-                        '[[ "$DRY_RUN" == true ]]', 'echo "authorized=false" >> "$GITHUB_OUTPUT"',
                         'publication_authorized: ${{ steps.publication_boundary.outputs.authorized }}'), "stable preflight")
     permissions = bounded(preflight, "    permissions:\n", "    outputs:\n", "stable read permissions")
     if permissions.strip() != "permissions:\n      contents: read\n      actions: read\n      packages: read":
@@ -569,7 +568,25 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/stable-release-policy.py""":
         raise ContractError("Stable policy step must run and propagate failure")
-    reject(preflight, ("packages: write", "contents: write", "actions: write", "authorized=true"), "stable preflight")
+    config_step = bounded(preflight, "      - name: Validate repository configuration\n",
+                          "      - name: Authorize explicit publication\n", "stable configuration step")
+    if config_step.rstrip() != """      - name: Validate repository configuration
+        run: |
+          bash scripts/validate-publication-source.sh stable""":
+        raise ContractError("Stable configuration validation must run and propagate failure")
+    boundary = bounded(preflight, "      - name: Authorize explicit publication\n",
+                       None, "stable publication boundary")
+    if boundary.rstrip() != """      - name: Authorize explicit publication
+        id: publication_boundary
+        run: |
+          set -euo pipefail
+          case "$DRY_RUN" in
+            true) echo "authorized=false" >> "$GITHUB_OUTPUT" ;;
+            false) echo "authorized=true" >> "$GITHUB_OUTPUT" ;;
+            *) exit 1 ;;
+          esac""":
+        raise ContractError("Stable authorization must follow validation and reject invalid dry_run")
+    reject(preflight, ("packages: write", "contents: write", "actions: write"), "stable preflight")
     gate = "if: github.run_attempt == '1' && inputs.dry_run == false && needs.validate.outputs.publication_authorized == 'true'"
     tag_job = active(bounded(stable, "  verify-release:\n", "  publish:\n", "stable tag job"))
     require(tag_job, ("needs: validate", "contents: write", "--mode verify-release"), "stable release verification")

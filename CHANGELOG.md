@@ -10,12 +10,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 <!-- remote-dev-upstream-refreshes -->
 
-- 2026-12-01 — mise 2026.11.16 → 2026.12.0.
-
 ### Renovate image refreshes
 
 <!-- remote-dev-renovate-runtime-refreshes:start -->
-- Ubuntu LTS base 26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db → 26.04@sha256:2431ef40ba297198424288808116592542a461063c4abe97e2bbe048582b8d49.
 <!-- remote-dev-renovate-ubuntu: datasource=docker depName=ubuntu versioning=ubuntu UBUNTU_VERSION=26.04 UBUNTU_DIGEST=sha256:2431ef40ba297198424288808116592542a461063c4abe97e2bbe048582b8d49 -->
 <!-- remote-dev-renovate-runtime-refreshes:end -->
 
@@ -31,7 +28,7 @@ This dated section prepares the v0.4.0 source cut, not a published Stable image.
 
 ### Changed
 
-- Owner-dispatched Stable publisher (#380/#389): validates the exact accepted Edge receipt and protected source tag, independently builds/scans a Stable candidate, verifies promoted digests and finalizes the Release. The historical publisher is retired; writes remain disabled until explicit authorization.
+- Owner-dispatched Stable publisher (#380/#389): validates the exact accepted Edge receipt and protected source tag, independently builds/scans a Stable candidate, verifies promoted digests and finalizes the Release. The historical publisher is retired. Publication is available only through a fresh, explicitly authorized owner dispatch after exact-source validation; dry run remains the default.
 - Admit reviewed Mise bootstrap lock format 5 (#404/#405), preserving exact Python artifact checks and committed project format 3. Keep the latest-binary compatibility probe scoped to relevant updater/lock changes (#403); ordinary CI still validates the pinned tools.
 - Synchronize bilingual README, user and installation manuals, release instructions, architecture and project status with the implemented behavior.
 
@@ -42,15 +39,21 @@ This dated section prepares the v0.4.0 source cut, not a published Stable image.
 
 ### Bundled upstream version changes included in v0.4.0
 
+- 2026-12-01 — mise 2026.11.16 → 2026.12.0.
+
 - 2026-11-30 — mise 2026.11.14 → 2026.11.16; Node.js 24.22.3 → 24.23.0.
 
 - 2026-11-26 — GitHub CLI 2.105.0 → 2.106.0; Context7 CLI (transient) 0.13.0 → 0.13.1.
 
 - 2026-11-24 — Codex CLI 0.171.0 → 0.172.0; mise 2026.11.12 → 2026.11.14; uv 0.13.9 → 0.13.10; Context7 CLI (transient) 0.12.2 → 0.13.0.
 
+### Ubuntu LTS base-image digest refresh
+
+- Ubuntu LTS base 26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db → 26.04@sha256:2431ef40ba297198424288808116592542a461063c4abe97e2bbe048582b8d49.
+
 ### Publication boundary
 
-Final exact-source Edge Build/CodeQL and TrueNAS acceptance, including relevant Exchange and role-private persistence checks, remain required (#366). Preserve the previous working digest. The manual pre-release Chromium review (#360) did not establish complete non-affectation; resolve the remaining applicability/risk decision before Stable authorization. No standalone browser update or automatic monitor is introduced. The Stable publisher is still validation-only; separate explicit write enablement, read-only validation, protected tag creation and authorized independent Stable publication are required (#380). The source-cut date is not a claim of publication or deployment.
+Final exact-source Edge Build/CodeQL and TrueNAS acceptance, including relevant Exchange and role-private persistence checks, remain required (#366). Preserve the previous working digest. The manual pre-release Chromium review (#360) did not establish complete non-affectation; resolve the remaining applicability/risk decision before Stable authorization. No standalone browser update or automatic monitor is introduced. The Stable workflow supports guarded owner publication; read-only validation, separate protected tag creation and explicit authorization of the independent Stable publication remain required (#380). The source-cut date is not a claim of publication or deployment.
 
 ## [0.3.1] - 2026-11-24
 

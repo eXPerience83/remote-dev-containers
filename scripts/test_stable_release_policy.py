@@ -86,6 +86,13 @@ class ContractTests(unittest.TestCase):
             ("      - name: Validate owner, current source, required CI and accepted Edge\n",
              "      - name: Validate owner, current source, required CI and accepted Edge\n        if: false\n"),
             ("      packages: read\n    outputs:", "      packages: read\n      issues: write\n    outputs:"),
+            ('true) echo "authorized=false"', 'true) echo "authorized=true"'),
+            ('false) echo "authorized=true"', 'false) echo "authorized=false"'),
+            ('*) exit 1 ;;', '*) echo "authorized=true" >> "$GITHUB_OUTPUT" ;;'),
+            ("      - name: Authorize explicit publication\n",
+             "      - name: Authorize explicit publication\n        if: always()\n"),
+            ("      - name: Validate repository configuration\n",
+             "      - name: Validate repository configuration\n        if: false\n"),
             ("python3 scripts/stable-release-policy.py --mode require-tag\n",
              "python3 scripts/stable-release-policy.py --mode require-tag || true\n"),
             ("STABLE_BASE_DIGEST: ${{ needs.publish.outputs.base_digest }}\n"

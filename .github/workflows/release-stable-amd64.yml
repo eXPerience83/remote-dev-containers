@@ -71,17 +71,15 @@ jobs:
         run: |
           bash scripts/validate-publication-source.sh stable
 
-      - name: Keep Stable writes disabled during transition
+      - name: Authorize explicit publication
         id: publication_boundary
-        # Keep all write jobs disabled until the administrative transition
-        # and the final exact-source release cut are explicitly approved.
         run: |
           set -euo pipefail
-          [[ "$DRY_RUN" == true ]] || {
-            echo "ERROR: Stable publication finalization is not enabled" >&2
-            exit 1
-          }
-          echo "authorized=false" >> "$GITHUB_OUTPUT"
+          case "$DRY_RUN" in
+            true) echo "authorized=false" >> "$GITHUB_OUTPUT" ;;
+            false) echo "authorized=true" >> "$GITHUB_OUTPUT" ;;
+            *) exit 1 ;;
+          esac
 
   verify-release:
     needs: validate
