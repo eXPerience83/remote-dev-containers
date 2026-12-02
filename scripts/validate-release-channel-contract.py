@@ -491,9 +491,9 @@ def require_stable_dry_run(trigger: str) -> None:
                                      "Stable dry_run input").splitlines() if line.strip()]
     if (len(lines) != 5 or lines[0] != "      dry_run:"
             or not lines[1].startswith("        description: ")
-            or set(lines[2:]) != {"        required: true", "        type: boolean",
-                                 "        default: true"}):
-        raise ContractError("Stable dry_run must be required boolean with default true")
+            or set(lines[2:]) != {"        required: false", "        type: boolean",
+                                 "        default: false"}):
+        raise ContractError("Stable dry_run must be optional boolean with default false")
 
 
 def require_job_gate(block: str, expected: str, label: str) -> None:
@@ -546,13 +546,16 @@ jobs:
     require(edge_reports, ("          name: edge-publication-reports-${{ github.run_attempt }}\n",),
             "attempt-specific Edge reports")
     stable_trigger = active(bounded(stable, "on:\n", "\npermissions:", "stable trigger"))
-    require(stable_trigger, ("workflow_dispatch:", "release_tag:", "release_sha:",
-                             "accepted_edge_digest:", "dry_run:"), "stable trigger")
+    require(stable_trigger, ("workflow_dispatch:", "dry_run:"), "stable trigger")
+    reject(stable_trigger, ("release_tag:", "release_sha:", "accepted_edge_digest:"), "automatic Stable identity")
     event_lines = [line for line in stable_trigger.splitlines()[1:] if line.strip()]
     if (not event_lines or event_lines[0] != "  workflow_dispatch:"
             or any(not line.startswith("    ") for line in event_lines[1:])):
         raise ContractError("stable trigger must contain only workflow_dispatch")
     require_stable_dry_run(stable_trigger)
+    require(stable, ('RELEASE_SHA: ${{ github.sha }}',
+                     'release_tag: ${{ steps.release_identity.outputs.release_tag }}',
+                     'edge_digest: ${{ steps.release_identity.outputs.edge_digest }}'), "automatic Stable identity")
     preflight = active(bounded(stable, "  validate:\n", "  verify-release:\n", "stable preflight"))
     require(preflight, ('contents: read', 'actions: read', 'packages: read', 'docker/login-action@', 'python3 scripts/stable-release-policy.py',
                         'bash scripts/validate-publication-source.sh stable',
@@ -561,9 +564,10 @@ jobs:
     if permissions.strip() != "permissions:\n      contents: read\n      actions: read\n      packages: read":
         raise ContractError("Stable validation must have exactly the three read permissions")
     reject(preflight.split("    steps:\n", 1)[0], ("\n    if:", "\n    continue-on-error:"), "stable validation job")
-    policy_step = bounded(preflight, "      - name: Validate owner, current source, required CI and accepted Edge\n",
+    policy_step = bounded(preflight, "      - name: Validate owner, current source, required CI and Edge\n",
                           "      - name: Validate repository configuration\n", "stable policy step")
-    if policy_step.rstrip() != """      - name: Validate owner, current source, required CI and accepted Edge
+    if policy_step.rstrip() != """      - name: Validate owner, current source, required CI and Edge
+        id: release_identity
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/stable-release-policy.py""":
@@ -591,6 +595,12 @@ jobs:
     tag_job = active(bounded(stable, "  verify-release:\n", "  publish:\n", "stable tag job"))
     require(tag_job, ("needs: validate", "contents: write", "--mode verify-release"), "stable release verification")
     require_job_gate(tag_job, gate, "stable release verification")
+    for job in ("  verify-release:\n", "  publish:\n", "  finalize:\n"):
+        block = bounded(stable, job, None, "Stable job")
+        require(block.split("    steps:\n", 1)[0], (
+            'RELEASE_TAG: ${{ needs.validate.outputs.release_tag }}',
+            'ACCEPTED_EDGE_DIGEST: ${{ needs.validate.outputs.edge_digest }}',
+        ), "resolved Stable identity")
     reject(tag_job, ("packages: write", "actions: write", "packages: read", "docker/login-action@", "docker/setup-buildx-action@"), "stable tag job")
     publisher = active(bounded(stable, "  publish:\n", "  finalize:\n", "stable publisher"))
     require_job_gate(publisher, gate, "stable publisher")

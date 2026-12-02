@@ -28,7 +28,7 @@ This dated section prepares the v0.4.0 source cut, not a published Stable image.
 
 ### Changed
 
-- Owner-dispatched Stable publisher (#380/#389): validates the exact accepted Edge receipt and protected source tag, independently builds/scans a Stable candidate, verifies promoted digests and finalizes the Release. The historical publisher is retired. Publication is available only through a fresh, explicitly authorized owner dispatch after exact-source validation; dry run remains the default.
+- Owner-dispatched Stable publisher (#380/#389): derives the version and current source, verifies the exact Edge receipt and creates or verifies the protected source tag, independently builds/scans a Stable candidate, verifies promoted digests and finalizes the Release. The historical publisher is retired. Publication is available only through a fresh, explicitly authorized owner dispatch after exact-source validation; optional dry run is unchecked by default.
 - Admit reviewed Mise bootstrap lock format 5 (#404/#405), preserving exact Python artifact checks and committed project format 3. Keep the latest-binary compatibility probe scoped to relevant updater/lock changes (#403); ordinary CI still validates the pinned tools.
 - Synchronize bilingual README, user and installation manuals, release instructions, architecture and project status with the implemented behavior.
 
@@ -53,7 +53,7 @@ This dated section prepares the v0.4.0 source cut, not a published Stable image.
 
 ### Publication boundary
 
-Final exact-source Edge Build/CodeQL and TrueNAS acceptance, including relevant Exchange and role-private persistence checks, remain required (#366). Preserve the previous working digest. The manual pre-release Chromium review (#360) did not establish complete non-affectation; resolve the remaining applicability/risk decision before Stable authorization. No standalone browser update or automatic monitor is introduced. The Stable workflow supports guarded owner publication; read-only validation, separate protected tag creation and explicit authorization of the independent Stable publication remain required (#380). The source-cut date is not a claim of publication or deployment.
+Final exact-source Edge Build/CodeQL and applicable TrueNAS acceptance, including relevant Exchange and role-private persistence checks, remain required (#366). Recorded functional acceptance may be reused for a reviewed publisher-only change with owner approval; the newly built digest is not thereby a tested deployment. Preserve the previous working digest. The manual pre-release Chromium review (#360) did not establish complete non-affectation; resolve the remaining applicability/risk decision before Stable authorization. No standalone browser update or automatic monitor is introduced. The Stable workflow supports guarded owner publication; read-only validation, automatic protected tag creation and explicit authorization of the independent Stable publication remain required (#380). The source-cut date is not a claim of publication or deployment.
 
 ## [0.3.1] - 2026-11-24
 
