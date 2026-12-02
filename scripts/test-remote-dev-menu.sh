@@ -313,6 +313,35 @@ printf '%s\n' \
   >> "$REMOTE_DEV_MENU_SHELL_ENVIRONMENT"
 LOGIN_SHELL
 
+cat > "$bin_dir/less" <<'LESS'
+#!/usr/bin/env bash
+set -euo pipefail
+[[ "$LESSSECURE" == 1 && -z "$LESSOPEN" && -z "$LESSCLOSE" ]]
+if (( $# )); then
+  printf 'License view: %s\n' "$2"
+else
+  cat
+fi
+LESS
+cat > "$bin_dir/remote-dev-notices" <<'NOTICES'
+#!/usr/bin/env bash
+set -euo pipefail
+case "$1" in
+  --inventory-json) printf '%s\n' '{"components":[{"name":"Fixture tool","version":"1.0","license":"MIT"}]}' ;;
+  --list) printf '%s\n' /usr/share/doc/remote-dev/LICENSE /usr/share/doc/remote-dev/third_party/components/fixture/LICENSE ;;
+  *) exit 2 ;;
+esac
+NOTICES
+cat > "$bin_dir/fzf" <<'FZF'
+#!/usr/bin/env bash
+set -euo pipefail
+[[ -z "$FZF_DEFAULT_OPTS" && -z "$FZF_DEFAULT_OPTS_FILE" ]]
+if [[ "${REMOTE_DEV_TEST_CANCEL_LICENSE:-0}" == 1 ]]; then
+  cat >/dev/null
+  exit 130
+fi
+sed -n '1p'
+FZF
 chmod 0755 "$bin_dir"/*
 
 if ! grep -Fxq 'runtime_lib=/usr/local/lib/remote-dev/remote-dev-runtime.sh' "$menu_source"; then
@@ -775,3 +804,22 @@ assert_file_lines "$shell_invocations" 'Legacy Shell exit 4'
 assert_hardening_count 0
 grep -Fxq '0) Exit this tmux session' "$output"
 echo 'Shell 0 Exit and 4 legacy alias: OK'
+
+# Licenses are read-only and use the same navigation in agent and recovery menus.
+for test_role in codex shell; do
+  run_menu __unset__ $'L\n1\n2\n3\n5\n0\n0\n' "$output" "$test_role"
+  grep -Fxq 'L) About & licenses...' "$output"
+  grep -Fxq '0) Exit this tmux session' "$output"
+  grep -Fxq 'License view: /usr/share/doc/remote-dev/LICENSE' "$output"
+  grep -Fxq 'Fixture tool — 1.0' "$output"
+  grep -Fxq 'License: MIT' "$output"
+  grep -Fxq 'License view: /usr/share/doc/remote-dev/third_party/components/fixture/LICENSE' "$output"
+  grep -Fxq 'License view: /usr/share/doc/remote-dev/third_party/optional-agents.md' "$output"
+  assert_hardening_count 0
+  REMOTE_DEV_TEST_CANCEL_LICENSE=1 run_menu __unset__ $'l\n3\n0\n0\n' "$output" "$test_role"
+  if grep -Fq 'License view:' "$output"; then
+    echo 'ERROR: cancelled license picker opened a file' >&2
+    exit 1
+  fi
+done
+echo 'Shared offline license menu, navigation and cancellation: OK'

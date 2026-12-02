@@ -165,11 +165,11 @@ def assert_agent_menu_contract() -> None:
         "3) show_projects_menu", "6) show_mcp_integrations_menu",
         "7) if run_github_login", "8) run_diagnostics",
         '9) if run_interactive_and_harden "Container shell" bash --login',
-        "0) exit 0",
+        "l|L) show_license_menu", "0) exit 0",
     ):
         if marker not in shared_dispatch:
             raise AssertionError(f"shared dispatch contract missing {marker}")
-    if "3|6|7|8|9|0) return 0" not in function("is_shared_agent_menu_choice"):
+    if "3|6|7|8|9|l|L|0) return 0" not in function("is_shared_agent_menu_choice"):
         raise AssertionError("shared recognition and dispatch disagree")
 
     if (
@@ -320,6 +320,17 @@ def assert_full_nested_menu_contract() -> None:
         3: "Run diagnostics", 0: "Exit this tmux session",
     } or "0|4)" not in shell:
         raise AssertionError("emergency Shell navigation must show 0 Exit with historic alias")
+    for name in ("print_shared_agent_menu_tail", "show_shell_menu"):
+        if "L) About & licenses..." not in function(name):
+            raise AssertionError(f"{name}: missing license entry")
+    if "l|L) show_license_menu" not in shell:
+        raise AssertionError("Shell license entry is not dispatched")
+    if options(function("show_license_menu")) != {
+        1: "Project license", 2: "Bundled tool inventory",
+        3: "Bundled license and notice files", 4: "Ubuntu package licenses",
+        5: "Optional tools and external services", 0: "Back",
+    }:
+        raise AssertionError("license menu navigation drifted")
     if "bash --login" not in shell or "run_github_login" not in shell:
         raise AssertionError("emergency Shell actions changed")
     integrations = function("show_mcp_integrations_menu")
@@ -463,7 +474,7 @@ def assert_shared_helper_invariants() -> None:
         "show_antigravity_approval_menu", "show_context7_menu",
         "show_antigravity_context7_menu", "show_mcp_integrations_menu",
         "show_shell_menu", "show_agent_menu", "show_agent_manage_menu",
-        "choose_project_name",
+        "choose_project_name", "show_license_menu",
     ):
         if not re.search(r"\blocal [^\n]*\bchoice=", function(name)):
             raise AssertionError(f"{name}: menu choice is not locally scoped")
