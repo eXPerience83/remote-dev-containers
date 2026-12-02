@@ -10,6 +10,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 <!-- remote-dev-upstream-refreshes -->
 
+- 2026-12-02 — Codex CLI 0.172.0 → 0.173.0; mise 2026.12.0 → 2026.12.1; uv 0.13.10 → 0.13.12; shfmt 3.14.1 → 3.15.0.
+
 ### Renovate image refreshes
 
 <!-- remote-dev-renovate-runtime-refreshes:start -->
