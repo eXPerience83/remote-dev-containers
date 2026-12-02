@@ -407,6 +407,7 @@ class FinalizationTests(unittest.TestCase):
         for changed in (dict(record, enforcement="disabled"), dict(record, target="branch"),
                         dict(record, rules=record["rules"][1:]),
                         dict(record, rules=record["rules"][:1]),
+                        dict(record, rules=record["rules"][:-1]),
                         dict(record, rules=record["rules"] + [{"type": "creation"}]),
                         dict(record, conditions={"ref_name": {"include": ["refs/tags/v*"], "exclude": ["refs/tags/v0.4.0"]}})):
             with self.assertRaises(policy.ReleasePolicyError):

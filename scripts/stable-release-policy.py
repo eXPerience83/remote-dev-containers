@@ -241,7 +241,7 @@ def validate_tag_ruleset(ruleset):
             }):
         raise ReleasePolicyError("Expected active repository release-tag ruleset is missing or changed")
     rules = {rule["type"] for rule in ruleset["rules"]}
-    if not {"update", "deletion"}.issubset(rules):
+    if not {"update", "deletion", "non_fast_forward"}.issubset(rules):
         raise ReleasePolicyError("Release-tag immutability protections are incomplete")
     if "creation" in rules:
         raise ReleasePolicyError("Allow new release tags in the tag ruleset (keep update/deletion restrictions)")
