@@ -91,7 +91,7 @@ Remote Dev is a single-user/homelab appliance, not a multi-tenant enterprise bou
 
 ## Release and update state
 
-The `v0.2.0` stable image was published after its accepted beta phase, followed by `v0.3.0`. Stable v0.3.1 was subsequently published (see #377). The planned v0.4.0 source cut will not itself move the published stable channel. Experimental Edge retains dated identities; only the authorized, successful guarded publisher for the reviewed exact SemVer tag matching `BASE_VERSION` may advance `stable`/`latest`, after the release gates in `docs/releases.md` are satisfied. The stable OCI index need not share Edge's digest and must contain the same AMD64 runtime manifest tested by the stable publisher.
+The `v0.2.0` stable image was published after its accepted beta phase, followed by `v0.3.0` and `v0.3.1` (see #377). Stable v0.4.0 is published (#366). The v0.4.1 maintenance source cut will not itself move the published stable channel. Experimental Edge retains dated identities; only the authorized, successful guarded publisher for the reviewed exact SemVer tag matching `BASE_VERSION` may advance `stable`/`latest`, after the release gates in `docs/releases.md` are satisfied. The stable OCI index need not share Edge's digest and must contain the same AMD64 runtime manifest tested by the stable publisher.
 
 Current channel semantics are:
 
