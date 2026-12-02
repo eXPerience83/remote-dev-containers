@@ -109,6 +109,26 @@ class ContractTests(unittest.TestCase):
 
 
 class DispatchTests(unittest.TestCase):
+    def test_optional_release_ref(self):
+        for ref in ("", SHA, SHA.upper()):
+            with patch.object(policy, "api") as read:
+                policy.validate_release_ref(ref, SHA)
+                read.assert_not_called()
+        for ref, endpoint in (
+            ("main", "commits/main"),
+            ("refs/heads/main", "commits/refs%2Fheads%2Fmain"),
+            ("refs/tags/reviewed", "commits/refs%2Ftags%2Freviewed"),
+        ):
+            with self.subTest(ref=ref), patch.object(policy, "api", return_value={"sha": SHA}) as read:
+                policy.validate_release_ref(ref, SHA)
+                read.assert_called_once_with(endpoint)
+        for ref in (OTHER, "abcd123", "refs/pull/1/head", "main~1", "main..other", "main\n", "-main"):
+            with self.subTest(ref=ref), self.assertRaises(policy.ReleasePolicyError):
+                policy.validate_release_ref(ref, SHA)
+        with patch.object(policy, "api", return_value={"sha": OTHER}):
+            with self.assertRaises(policy.ReleasePolicyError):
+                policy.validate_release_ref("old-branch", SHA)
+
     def test_exact_owner_dispatch_and_dry_run(self):
         for dry_run in ("true", "false"):
             with self.subTest(dry_run=dry_run):
