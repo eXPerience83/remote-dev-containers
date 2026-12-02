@@ -392,9 +392,6 @@ def finalize_release(tag, selected, base, runtime, accepted_edge):
         f"Review and publish the draft manually: https://github.com/{REPOSITORY}/releases"
     )
     print(message)
-    if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
-        with Path(summary).open("a", encoding="utf-8") as stream:
-            stream.write(message + "\n")
 
 
 def main(argv=None):
