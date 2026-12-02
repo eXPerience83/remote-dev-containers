@@ -48,13 +48,13 @@ class ContractTests(unittest.TestCase):
     def test_dry_run_default_is_actual_boolean_property(self):
         trigger = (
             'on:\n  workflow_dispatch:\n    inputs:\n      dry_run:\n'
-            '        description: "default: true"\n        required: true\n'
-            '        type: boolean\n        default: true\n'
+            '        description: "default: false"\n        required: false\n'
+            '        type: boolean\n        default: false\n'
         )
         contract.require_stable_dry_run(trigger)
-        for replacement in ('false', '"true"', 'true\n        default: false'):
+        for replacement in ('true', '"false"', 'false\n        default: true'):
             with self.subTest(replacement=replacement), self.assertRaises(contract.ContractError):
-                contract.require_stable_dry_run(trigger.replace("        default: true",
+                contract.require_stable_dry_run(trigger.replace("        default: false",
                                                                "        default: " + replacement))
 
 
@@ -83,8 +83,8 @@ class ContractTests(unittest.TestCase):
              f"    needs: [validate, verify-release]\n    {previous_gate}"),
             (f"    needs: [validate, publish]\n    {gate}",
              f"    needs: [validate, publish]\n    {previous_gate}"),
-            ("      - name: Validate owner, current source, required CI and accepted Edge\n",
-             "      - name: Validate owner, current source, required CI and accepted Edge\n        if: false\n"),
+            ("      - name: Validate owner, current source, required CI and Edge\n",
+             "      - name: Validate owner, current source, required CI and Edge\n        if: false\n"),
             ("      packages: read\n    outputs:", "      packages: read\n      issues: write\n    outputs:"),
             ('true) echo "authorized=false"', 'true) echo "authorized=true"'),
             ('false) echo "authorized=true"', 'false) echo "authorized=false"'),
@@ -398,15 +398,16 @@ class FinalizationTests(unittest.TestCase):
             with patch.object(policy, "api", return_value=refs):
                 self.assertEqual(policy.read_tag(self.tag, SHA), expected)
 
-    def test_tag_ruleset_requires_creation_and_immutability(self):
+    def test_tag_ruleset_allows_creation_and_requires_immutability(self):
         record = {"id": policy.TAG_RULESET, "target": "tag", "enforcement": "active",
                   "source_type": "Repository", "source": ENV["GITHUB_REPOSITORY"],
                   "conditions": {"ref_name": {"include": ["refs/tags/v*"], "exclude": []}},
-                  "rules": [{"type": name} for name in ("creation", "deletion", "update", "non_fast_forward")]}
+                  "rules": [{"type": name} for name in ("deletion", "update", "non_fast_forward")]}
         policy.validate_tag_ruleset(record)
         for changed in (dict(record, enforcement="disabled"), dict(record, target="branch"),
                         dict(record, rules=record["rules"][1:]),
-                        dict(record, rules=record["rules"][:-1]),
+                        dict(record, rules=record["rules"][:1]),
+                        dict(record, rules=record["rules"] + [{"type": "creation"}]),
                         dict(record, conditions={"ref_name": {"include": ["refs/tags/v*"], "exclude": ["refs/tags/v0.4.0"]}})):
             with self.assertRaises(policy.ReleasePolicyError):
                 policy.validate_tag_ruleset(changed)
@@ -518,7 +519,7 @@ class ReleaseFlowTests(unittest.TestCase):
         self.main_sha = SHA
         self.tag_exists = False
         self.release = None
-        self.creation_restricted = True
+        self.creation_restricted = False
         self.legacy_state = "disabled_manually"
         self.registry_mismatch = False
         self.current_edge_runtime = self.runtime
@@ -593,6 +594,11 @@ class ReleaseFlowTests(unittest.TestCase):
             self.assertEqual(method, "POST")
             payload = json.loads(kwargs["input"])
             self.posts.append((endpoint, payload))
+            if endpoint == "git/refs":
+                self.assertEqual(payload, {"ref": "refs/tags/" + self.tag, "sha": SHA})
+                self.assertFalse(self.tag_exists)
+                self.tag_exists = True
+                return json.dumps({"ref": payload["ref"], "object": {"type": "commit", "sha": SHA}})
             if endpoint == "releases":
                 self.release = dict(payload, id=42)
                 return json.dumps(self.release)
@@ -621,6 +627,9 @@ class ReleaseFlowTests(unittest.TestCase):
         env = dict(ENV, DRY_RUN="true" if dry_run else "false",
                    ACCEPTED_EDGE_DIGEST=self.runtime, STABLE_BASE_DIGEST=self.stable_base,
                    STABLE_RUNTIME_DIGEST=self.stable_runtime)
+        if mode == "validate":
+            env.pop("RELEASE_TAG")
+            env.pop("ACCEPTED_EDGE_DIGEST")
         with patch.dict(policy.os.environ, env, clear=True), \
              patch.object(policy.Path, "read_text", return_value=PINS), \
              patch.object(policy.subprocess, "check_output", side_effect=self.command), \
@@ -664,17 +673,21 @@ class ReleaseFlowTests(unittest.TestCase):
                 self.invoke(mode, dry_run=mode == "validate")
         self.assertEqual(self.posts, [])
 
-    def test_verify_release_stops_on_missing_tag_or_creation_protection(self):
-        self.creation_restricted = False
-        with self.assertRaisesRegex(policy.ReleasePolicyError, "creation and immutability"):
-            self.invoke("verify-release")
+    def test_verify_release_stops_on_creation_protection(self):
         self.creation_restricted = True
-        with self.assertRaisesRegex(policy.ReleasePolicyError, "Exact release tag must exist"):
+        with self.assertRaisesRegex(policy.ReleasePolicyError, "Allow new release tags"):
             self.invoke("verify-release")
         self.assertEqual(self.posts, [])
 
+    def test_verify_release_creates_missing_tag_once(self):
+        self.invoke("verify-release")
+        self.assertTrue(self.tag_exists)
+        self.assertEqual(self.posts, [("git/refs", {"ref": "refs/tags/" + self.tag, "sha": SHA})])
+        self.invoke("verify-release")
+        self.assertEqual(len(self.posts), 1)
+
     def test_tag_and_release_flow_and_duplicate_protection(self):
-        self.tag_exists = True  # created separately by the owner, never by Actions
+        self.tag_exists = True  # an identical tag may already exist
         self.invoke("verify-release")
         self.assertEqual(self.posts, [])
         self.assertEqual(self.alias_reads, [])

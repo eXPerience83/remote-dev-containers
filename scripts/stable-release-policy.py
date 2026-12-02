@@ -186,13 +186,17 @@ def read_registry_digest(image, selected):
 
 
 def verify_accepted_edge(selected, edge_run, accepted_digest):
-    if not re.fullmatch(DIGEST, accepted_digest):
-        raise ReleasePolicyError("Expected the owner-accepted immutable Edge runtime index digest")
-    base, runtime = validate_edge_receipt(read_edge_receipt(edge_run), selected, edge_run, accepted_digest)
+    receipt = read_edge_receipt(edge_run)
+    if accepted_digest is None:
+        accepted_digest = receipt.get("runtime_digest", "") if isinstance(receipt, dict) else ""
+    if not isinstance(accepted_digest, str) or not re.fullmatch(DIGEST, accepted_digest):
+        raise ReleasePolicyError("Expected the immutable Edge runtime index digest")
+    base, runtime = validate_edge_receipt(receipt, selected, edge_run, accepted_digest)
     if (read_registry_digest("remote-dev-base", selected) != base
             or read_registry_digest("remote-dev", selected) != runtime
             or read_registry_digest("remote-dev-base", selected) != base):
         raise ReleasePolicyError("Source-addressed Edge aliases differ from accepted promotion receipt")
+    return runtime
 
 
 def verify_required_workflows(selected, accepted_digest):
@@ -201,12 +205,13 @@ def verify_required_workflows(selected, accepted_digest):
     for workflow, run in runs.items():
         jobs = api(f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100", paginate=True)
         validate_jobs(jobs, workflow)
-    verify_accepted_edge(selected, runs[EDGE_WORKFLOW], accepted_digest)
+    runtime = verify_accepted_edge(selected, runs[EDGE_WORKFLOW], accepted_digest)
     # Detect a changed latest run or rerun while inspecting jobs and Edge receipt.
     fresh = validate_runs(api(f"actions/runs?head_sha={selected}&per_page=100", paginate=True), selected)
     if any((run["id"], run["run_attempt"]) != (fresh[workflow]["id"], fresh[workflow]["run_attempt"])
            for workflow, run in runs.items()):
         raise ReleasePolicyError("Required workflow evidence changed; dispatch again")
+    return runtime
 
 
 LEGACY_WORKFLOW = 318438492
@@ -236,8 +241,10 @@ def validate_tag_ruleset(ruleset):
             }):
         raise ReleasePolicyError("Expected active repository release-tag ruleset is missing or changed")
     rules = {rule["type"] for rule in ruleset["rules"]}
-    if not {"creation", "update", "deletion", "non_fast_forward"}.issubset(rules):
-        raise ReleasePolicyError("Release-tag creation and immutability protections are incomplete")
+    if not {"update", "deletion"}.issubset(rules):
+        raise ReleasePolicyError("Release-tag immutability protections are incomplete")
+    if "creation" in rules:
+        raise ReleasePolicyError("Allow new release tags in the tag ruleset (keep update/deletion restrictions)")
 
 
 def require_tag_ruleset():
@@ -291,6 +298,18 @@ def require_tag(tag, selected):
     require_current_main(selected)
 
 
+def prepare_tag(tag, selected):
+    """Create only an absent exact tag, after the draft-aware duplicate check."""
+    require_tag_ruleset()
+    require_current_main(selected)
+    if find_release(tag) is not None:
+        raise ReleasePolicyError("Release already exists; no duplicate publication")
+    if not read_tag(tag, selected):
+        require_current_main(selected)
+        write_api("git/refs", {"ref": f"refs/tags/{tag}", "sha": selected})
+    require_tag(tag, selected)
+
+
 def read_image_tag_digest(image, tag):
     raw = subprocess.check_output(
         ["docker", "buildx", "imagetools", "inspect",
@@ -320,7 +339,7 @@ def release_fields(tag, selected, base, runtime, accepted_edge):
     body = (
         f"Reviewed source: {selected}\n\n"
         f"[Changelog](https://github.com/{REPOSITORY}/blob/{selected}/CHANGELOG.md)\n\n"
-        f"- Accepted Edge runtime: {accepted_edge}\n"
+        f"- Verified Edge runtime: {accepted_edge}\n"
         f"- Stable base: ghcr.io/experience83/remote-dev-base@{base}\n"
         f"- Stable runtime: ghcr.io/experience83/remote-dev@{runtime}\n"
     )
@@ -375,31 +394,39 @@ def main(argv=None):
     response = api("git/ref/heads/main")
     if response["ref"] != "refs/heads/main" or response["object"]["type"] != "commit":
         raise ReleasePolicyError("Unexpected main ref response")
-    tag, selected = validate_dispatch(
-        os.environ, Path("versions.env").read_text(encoding="utf-8"),
-        response["object"]["sha"], checkout_sha
-    )
-    accepted_edge = os.environ.get("ACCEPTED_EDGE_DIGEST", "")
-    if not re.fullmatch(DIGEST, accepted_edge):
-        raise ReleasePolicyError("Expected the owner-accepted immutable Edge runtime index digest")
+    versions = Path("versions.env").read_text(encoding="utf-8")
+    env = dict(os.environ)
+    if args.mode == "validate":
+        pins = [line for line in versions.splitlines() if re.fullmatch("BASE_VERSION=" + VERSION, line)]
+        if len(pins) != 1:
+            raise ReleasePolicyError("Expected one canonical BASE_VERSION pin")
+        env["RELEASE_TAG"] = "v" + pins[0].split("=", 1)[1]
+    tag, selected = validate_dispatch(env, versions, response["object"]["sha"], checkout_sha)
+    accepted_edge = env.get("ACCEPTED_EDGE_DIGEST")
+    if args.mode != "validate" and not re.fullmatch(DIGEST, accepted_edge or ""):
+        raise ReleasePolicyError("Expected the verified immutable Edge runtime index digest")
     # Check live CI/Edge evidence at preflight and immediately before promotion,
     # not during Release finalization after successful publication.
     if args.mode in {"validate", "require-tag"}:
-        verify_required_workflows(selected, accepted_edge)
+        accepted_edge = verify_required_workflows(selected, accepted_edge)
         require_current_main(selected)
-        print(f"Stable dispatch identity, required workflows and accepted Edge verified: {tag} at {selected}")
+        print(f"Stable dispatch identity, required workflows and Edge verified: {tag} at {selected}")
     if args.mode == "validate":
         require_retired_publisher()
         require_tag_ruleset()
         require_fresh_release(tag, selected)
         require_current_main(selected)
-        print("Protected tag rules verified; owner must create the exact tag separately before publication")
+        print("Protected tag rules verified; a non-dry-run dispatch creates or verifies the exact tag")
         print("Read-only Stable release preflight passed for visible Releases; draft clearance remains pending")
+        if output := os.environ.get("GITHUB_OUTPUT"):
+            with Path(output).open("a", encoding="utf-8") as stream:
+                stream.write(f"release_tag={tag}\nedge_digest={accepted_edge}\n")
+        if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+            with Path(summary).open("a", encoding="utf-8") as stream:
+                stream.write(f"## Stable release\n\n- Tag: `{tag}`\n- Source: `{selected}`\n"
+                             f"- Verified Edge index: `{accepted_edge}`\n- Dry run: {env['DRY_RUN']}\n")
     elif args.mode == "verify-release":
-        require_tag(tag, selected)
-        if find_release(tag) is not None:
-            raise ReleasePolicyError("Release already exists; no duplicate publication")
-        require_current_main(selected)
+        prepare_tag(tag, selected)
     elif args.mode == "require-tag":
         require_retired_publisher()
         if find_release(tag) is not None:

@@ -3,23 +3,11 @@ name: Release Stable AMD64
 on:
   workflow_dispatch:
     inputs:
-      release_tag:
-        description: "Exact stable tag matching BASE_VERSION (vMAJOR.MINOR.PATCH)"
-        required: true
-        type: string
-      release_sha:
-        description: "Full reviewed current main SHA"
-        required: true
-        type: string
-      accepted_edge_digest:
-        description: "Owner-accepted Edge runtime OCI index digest (sha256:...)"
-        required: true
-        type: string
       dry_run:
-        description: "Read-only validation; do not create tags, images or releases"
-        required: true
+        description: "Validate only; do not create tags, publish images or releases"
+        required: false
         type: boolean
-        default: true
+        default: false
 
 permissions: {}
 
@@ -28,9 +16,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  RELEASE_TAG: ${{ inputs.release_tag }}
-  RELEASE_SHA: ${{ inputs.release_sha }}
-  ACCEPTED_EDGE_DIGEST: ${{ inputs.accepted_edge_digest }}
+  RELEASE_SHA: ${{ github.sha }}
   DRY_RUN: ${{ inputs.dry_run }}
 
 jobs:
@@ -43,6 +29,8 @@ jobs:
       packages: read
     outputs:
       publication_authorized: ${{ steps.publication_boundary.outputs.authorized }}
+      release_tag: ${{ steps.release_identity.outputs.release_tag }}
+      edge_digest: ${{ steps.release_identity.outputs.edge_digest }}
     steps:
       - name: Require trusted manual dispatch
         run: |
@@ -62,7 +50,8 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Validate owner, current source, required CI and accepted Edge
+      - name: Validate owner, current source, required CI and Edge
+        id: release_identity
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/stable-release-policy.py
@@ -84,18 +73,20 @@ jobs:
   verify-release:
     needs: validate
     if: github.run_attempt == '1' && inputs.dry_run == false && needs.validate.outputs.publication_authorized == 'true'
+    env:
+      RELEASE_TAG: ${{ needs.validate.outputs.release_tag }}
+      ACCEPTED_EDGE_DIGEST: ${{ needs.validate.outputs.edge_digest }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
-      # Draft releases are invisible to a read-only token. No ref or Release
-      # writes are performed by this verification job.
+      # Check drafts before creating the exact immutable release tag.
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Verify pre-existing protected tag and release state
+      - name: Check release state and create or verify protected tag
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/stable-release-policy.py --mode verify-release
@@ -103,6 +94,9 @@ jobs:
   publish:
     needs: [validate, verify-release]
     if: github.run_attempt == '1' && inputs.dry_run == false && needs.validate.outputs.publication_authorized == 'true'
+    env:
+      RELEASE_TAG: ${{ needs.validate.outputs.release_tag }}
+      ACCEPTED_EDGE_DIGEST: ${{ needs.validate.outputs.edge_digest }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     permissions:
@@ -190,7 +184,7 @@ jobs:
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
-            org.opencontainers.image.version=${{ inputs.release_tag }}
+            org.opencontainers.image.version=${{ needs.validate.outputs.release_tag }}
             io.github.experience83.remote-dev.channel=stable
           provenance: mode=max
           sbom: true
@@ -220,13 +214,13 @@ jobs:
             CODEX_RELEASE_TAG=${{ steps.versions.outputs.codex_tag }}
             CODEX_AMD64_SHA256=${{ steps.versions.outputs.codex_amd64_sha256 }}
             CODEX_ARM64_SHA256=${{ steps.versions.outputs.codex_arm64_sha256 }}
-            PROJECT_VERSION=${{ inputs.release_tag }}
+            PROJECT_VERSION=${{ needs.validate.outputs.release_tag }}
             PROJECT_CHANNEL=stable
             SOURCE_REVISION=${{ github.sha }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
-            org.opencontainers.image.version=${{ inputs.release_tag }}
+            org.opencontainers.image.version=${{ needs.validate.outputs.release_tag }}
             io.github.experience83.remote-dev.channel=stable
           provenance: mode=max
           sbom: true
@@ -251,7 +245,7 @@ jobs:
           BASE_MANIFEST_REF: ${{ steps.base_manifest.outputs.ref }}
           REMOTE_DEV_DIGEST: ${{ steps.runtime.outputs.digest }}
           REMOTE_DEV_MANIFEST_REF: ${{ steps.runtime_manifest.outputs.ref }}
-          PROJECT_VERSION: ${{ inputs.release_tag }}
+          PROJECT_VERSION: ${{ needs.validate.outputs.release_tag }}
         run: |
           set -euo pipefail
           bash scripts/validate-edge-publication-candidate.sh \
@@ -400,6 +394,9 @@ jobs:
   finalize:
     needs: [validate, publish]
     if: github.run_attempt == '1' && inputs.dry_run == false && needs.validate.outputs.publication_authorized == 'true'
+    env:
+      RELEASE_TAG: ${{ needs.validate.outputs.release_tag }}
+      ACCEPTED_EDGE_DIGEST: ${{ needs.validate.outputs.edge_digest }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
