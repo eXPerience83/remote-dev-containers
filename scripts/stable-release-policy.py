@@ -14,6 +14,7 @@ import subprocess
 import sys
 import time
 import zipfile
+from urllib.parse import quote
 
 REPOSITORY = "experience83/remote-dev-containers"
 OWNER_ID = "16572400"
@@ -25,6 +26,30 @@ VERSION = r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
 
 class ReleasePolicyError(ValueError):
     """The requested release identity is not authorized."""
+
+
+def validate_release_ref(ref, selected):
+    """Optional explicit ref must identify the already trusted current-main commit."""
+    if not ref:
+        return
+    if re.fullmatch(r"[0-9a-fA-F]{40}", ref):
+        resolved = ref.lower()
+    else:
+        # Accept ordinary branch/tag names, including explicit namespaces.
+        # Do not interpret revision expressions or arbitrary API paths.
+        if ref.startswith("refs/") and not ref.startswith(("refs/heads/", "refs/tags/")):
+            raise ReleasePolicyError("Unsupported release_ref namespace")
+        if re.fullmatch(r"[0-9a-fA-F]{4,39}", ref):
+            raise ReleasePolicyError("Use a full commit SHA for release_ref")
+        name = ref.removeprefix("refs/heads/").removeprefix("refs/tags/")
+        if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_./-]*", name):
+            raise ReleasePolicyError("Invalid release_ref")
+        if subprocess.run(["git", "check-ref-format", "refs/heads/" + name],
+                          capture_output=True, timeout=15).returncode != 0:
+            raise ReleasePolicyError("Invalid release_ref")
+        resolved = api("commits/" + quote(ref, safe="")).get("sha")
+    if resolved != selected:
+        raise ReleasePolicyError("release_ref must resolve to the current reviewed main commit")
 
 
 def validate_dispatch(env, versions, current_main, checkout_sha):
@@ -415,6 +440,8 @@ def main(argv=None):
             raise ReleasePolicyError("Expected one canonical BASE_VERSION pin")
         env["RELEASE_TAG"] = "v" + pins[0].split("=", 1)[1]
     tag, selected = validate_dispatch(env, versions, response["object"]["sha"], checkout_sha)
+    if args.mode == "validate":
+        validate_release_ref(env.get("RELEASE_REF", ""), selected)
     accepted_edge = env.get("ACCEPTED_EDGE_DIGEST")
     if args.mode != "validate" and not re.fullmatch(DIGEST, accepted_edge or ""):
         raise ReleasePolicyError("Expected the verified immutable Edge runtime index digest")

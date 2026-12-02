@@ -170,7 +170,8 @@ the `main` branch:
 
 | Input | Value |
 | --- | --- |
-| `dry_run` | Unchecked: publish after all gates pass. Checked: read-only validation only. |
+| `release_ref` | Optional branch, tag or full commit SHA resolving to current reviewed `main`. Leave empty for current `main`. |
+| `dry_run` | Unchecked: promote Stable images and prepare the draft after all gates pass. Checked: read-only validation only. |
 
 The workflow derives the tag from `BASE_VERSION`, the source from the current `main`
 dispatch and the Edge index from its verified promotion receipt. It records those

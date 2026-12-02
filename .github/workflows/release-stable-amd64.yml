@@ -3,8 +3,12 @@ name: Release Stable AMD64
 on:
   workflow_dispatch:
     inputs:
+      release_ref:
+        description: "Branch, tag, or full commit SHA resolving to current main. Leave empty for the current main commit."
+        required: false
+        type: string
       dry_run:
-        description: "Validate only; do not create tags, publish images or releases"
+        description: "Validate only; do not create a tag, publish images or create a draft."
         required: false
         type: boolean
         default: false
@@ -54,6 +58,7 @@ jobs:
         id: release_identity
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_REF: ${{ inputs.release_ref }}
         run: python3 scripts/stable-release-policy.py
 
       - name: Validate repository configuration

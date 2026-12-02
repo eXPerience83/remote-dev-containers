@@ -16,6 +16,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 <!-- remote-dev-renovate-ubuntu: datasource=docker depName=ubuntu versioning=ubuntu UBUNTU_VERSION=26.04 UBUNTU_DIGEST=sha256:2431ef40ba297198424288808116592542a461063c4abe97e2bbe048582b8d49 -->
 <!-- remote-dev-renovate-runtime-refreshes:end -->
 
+## [0.4.1] - 2026-12-02
+
+### Fixed
+
+- Align Stable release preparation with Pollen Levels and DKNCloud-HASS: optional `release_ref` (defaults to current main), optional `dry_run` (unchecked), automatic version/tag and verified Edge identity, and a GitHub Release draft for manual publication (#413, #414, #380). The selected ref must identify current reviewed main.
+- Verify the created draft by its exact release ID with bounded read-only retry; never retry publication or change an already published release.
+
+### Release scope
+
+Maintenance patch to validate the corrected publisher end to end. No bundled dependency, runtime functionality, persistent-data layout or support-scope changes. Stable images are promoted by the owner-dispatched workflow; GitHub Release publication is manual. Exact-source CI and Edge evidence and applicable operator acceptance still apply.
+
 ## [0.4.0] - 2026-12-01
 
 ### Release scope — AMD64, single user, private network

@@ -170,7 +170,8 @@ Run workflow**, en la rama `main`:
 
 | Entrada | Valor |
 | --- | --- |
-| `dry_run` | Desmarcado: publicar tras superar los controles. Marcado: solo validación en lectura. |
+| `release_ref` | Rama, tag o SHA completo opcional que resuelva al `main` actual revisado. Vacío: `main` actual. |
+| `dry_run` | Desmarcado: promocionar las imágenes Stable y preparar el borrador tras superar los controles. Marcado: solo validación en lectura. |
 
 El workflow obtiene automáticamente el tag de `BASE_VERSION`, el SHA del lanzamiento
 sobre `main` y el índice Edge del comprobante de promoción verificado. Registra los

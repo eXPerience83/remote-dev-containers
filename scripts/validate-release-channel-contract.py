@@ -546,7 +546,7 @@ jobs:
     require(edge_reports, ("          name: edge-publication-reports-${{ github.run_attempt }}\n",),
             "attempt-specific Edge reports")
     stable_trigger = active(bounded(stable, "on:\n", "\npermissions:", "stable trigger"))
-    require(stable_trigger, ("workflow_dispatch:", "dry_run:"), "stable trigger")
+    require(stable_trigger, ("workflow_dispatch:", "release_ref:\n", "        required: false\n        type: string\n", "dry_run:"), "stable trigger")
     reject(stable_trigger, ("release_tag:", "release_sha:", "accepted_edge_digest:"), "automatic Stable identity")
     event_lines = [line for line in stable_trigger.splitlines()[1:] if line.strip()]
     if (not event_lines or event_lines[0] != "  workflow_dispatch:"
@@ -570,6 +570,7 @@ jobs:
         id: release_identity
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_REF: ${{ inputs.release_ref }}
         run: python3 scripts/stable-release-policy.py""":
         raise ContractError("Stable policy step must run and propagate failure")
     config_step = bounded(preflight, "      - name: Validate repository configuration\n",
