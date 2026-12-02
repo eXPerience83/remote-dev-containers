@@ -217,9 +217,16 @@ def validate_artifact(
     tool: str, version: str, platform: str, artifact: dict[str, Any]
 ) -> str | None:
     """Validate one artifact and return its cross-platform build identifier."""
+    expected_keys = ARTIFACT_KEYS[tool]
+    # Mise can lock shfmt's GitHub release checksum via mise-versions without
+    # downloading the asset. This marker is metadata, not signed provenance.
+    if tool == "shfmt" and "checksum_source" in artifact:
+        if artifact["checksum_source"] != "mise-versions":
+            fail(f"mise.lock shfmt checksum_source for {platform} must be mise-versions")
+        expected_keys = expected_keys | {"checksum_source"}
     require_exact_keys(
         artifact,
-        ARTIFACT_KEYS[tool],
+        expected_keys,
         f"mise.lock tools.{tool}.{platform}",
     )
     checksum = expect_string(artifact, "checksum", f"mise.lock tools.{tool}.{platform}")

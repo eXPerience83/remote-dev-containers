@@ -86,6 +86,17 @@ def replace_in_table(
     path.write_text(content[:start] + updated + content[end:], encoding="utf-8")
 
 
+def set_shfmt_checksum_source(path: Path, platform: str, literal: str | None) -> None:
+    """Set or remove the optional field even after a real upstream refresh."""
+    header = f'[tools.shfmt."platforms.{platform}"]'
+    lock = tomllib.loads(path.read_text(encoding="utf-8"))
+    artifact = lock["tools"]["shfmt"][0][f"platforms.{platform}"]
+    if "checksum_source" in artifact:
+        replace_in_table(path, header, r"^checksum_source = [^\n]+\n?", "")
+    if literal is not None:
+        append_to_table(path, header, f"checksum_source = {literal}\n")
+
+
 def change_python_x64_build_date(path: Path) -> None:
     """Keep the Python URL valid while making its x64 build date inconsistent."""
     content = path.read_text(encoding="utf-8")
@@ -183,6 +194,48 @@ def main() -> int:
     if baseline.returncode != 0:
         raise AssertionError(f"baseline validation failed:\n{baseline.stderr}")
     print("OK accept committed mise inputs")
+
+    # Test both legacy and marked checksums against the real two-platform lock.
+    with tempfile.TemporaryDirectory(prefix="mise-lock-test-") as temp_dir:
+        fixture_root = Path(temp_dir)
+        copied_fixture(source_root, fixture_root)
+        lock_path = fixture_root / "mise.lock"
+        for literal in (None, '"mise-versions"'):
+            for platform in ("linux-x64", "linux-arm64"):
+                set_shfmt_checksum_source(lock_path, platform, literal)
+            result = run_validator(validator, fixture_root)
+            if result.returncode != 0:
+                raise AssertionError(f"shfmt checksum source {literal}: {result.stderr}")
+    print("OK accept shfmt checksums with and without mise-versions metadata")
+
+    for literal in ('"unreviewed"', 'true'):
+        expect_failure(
+            source_root, validator, f"invalid shfmt checksum source {literal}",
+            lambda root, literal=literal: set_shfmt_checksum_source(
+                root / "mise.lock", "linux-x64", literal),
+            "mise.lock shfmt checksum_source for linux-x64 must be mise-versions",
+        )
+
+    def marked_shfmt_with_bad_checksum(root: Path) -> None:
+        path = root / "mise.lock"
+        set_shfmt_checksum_source(path, "linux-arm64", '"mise-versions"')
+        replace_in_table(
+            path, '[tools.shfmt."platforms.linux-arm64"]',
+            r'^checksum = "[^"]+"$', 'checksum = "sha256:INVALID"',
+        )
+
+    expect_failure(
+        source_root, validator, "marked shfmt with invalid SHA-256",
+        marked_shfmt_with_bad_checksum,
+        "mise.lock shfmt checksum for linux-arm64 must be an exact lowercase SHA-256",
+    )
+    expect_failure(
+        source_root, validator, "unexpected checksum source on attested tool",
+        lambda root: append_to_table(
+            root / "mise.lock", '[tools.uv."platforms.linux-x64"]',
+            'checksum_source = "mise-versions"\n'),
+        "mise.lock tools.uv.linux-x64 keys must be exactly",
+    )
 
     # Derive the currently reviewed secondary version and its exact artifact
     # from this fixture's committed inputs; future 3.15 patches remain testable.
