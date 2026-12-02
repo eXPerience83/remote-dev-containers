@@ -1042,12 +1042,13 @@ fi
 
 # Reuse the image's existing notices and interactive tools; no network or writes.
 license_pager() {
-  LESSSECURE=1 LESSSECURE_ALLOW= LESS= LESSOPEN= LESSCLOSE= less "$@"
+  LESSSECURE=1 LESSSECURE_ALLOW= LESS= LESSOPEN= LESSCLOSE= LESSHISTFILE=- less "$@"
 }
 
 select_license_file() {
-  local selected=""
-  if selected="$(FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE= fzf --no-multi --prompt='License file> ')"; then
+  local files="" selected=""
+  files="$(cat)"
+  if selected="$(FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE= fzf --no-multi --prompt='License file> ' <<< "$files")"; then
     license_pager -- "$selected"
   fi
 }
@@ -1071,7 +1072,7 @@ MENU
       1) license_pager -- "$notice_root/LICENSE" || pause_for_menu ;;
       2)
         REMOTE_DEV_NOTICE_ROOT="$notice_root" remote-dev-notices --inventory-json \
-          | jq -r '.components[] | "\(.name) — \(.version)\nLicense: \(.license)\n"' \
+          | jq -r '.components[] | "\(.name) — \(.version)\nLicense: \(.license)\nSource: \(.source)\n" + ([.notices[]?.reviewed_from // empty] | unique | join("\n")) + "\n"' \
           | license_pager || pause_for_menu
         ;;
       3)

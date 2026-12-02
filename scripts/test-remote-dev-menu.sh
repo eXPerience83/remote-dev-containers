@@ -327,7 +327,7 @@ cat > "$bin_dir/remote-dev-notices" <<'NOTICES'
 #!/usr/bin/env bash
 set -euo pipefail
 case "$1" in
-  --inventory-json) printf '%s\n' '{"components":[{"name":"Fixture tool","version":"1.0","license":"MIT"}]}' ;;
+  --inventory-json) printf '%s\n' '{"components":[{"name":"Fixture tool","version":"1.0","license":"MIT","source":"https://example.invalid/tool","notices":[{"reviewed_from":"https://example.invalid/tool/v1.0/LICENSE"}]}]}' ;;
   --list) printf '%s\n' /usr/share/doc/remote-dev/LICENSE /usr/share/doc/remote-dev/third_party/components/fixture/LICENSE ;;
   *) exit 2 ;;
 esac
@@ -807,12 +807,14 @@ echo 'Shell 0 Exit and 4 legacy alias: OK'
 
 # Licenses are read-only and use the same navigation in agent and recovery menus.
 for test_role in codex shell; do
-  run_menu __unset__ $'L\n1\n2\n3\n5\n0\n0\n' "$output" "$test_role"
+  run_menu __unset__ $'L\n1\n2\n3\n4\n5\n0\n0\n' "$output" "$test_role"
   grep -Fxq 'L) About & licenses...' "$output"
   grep -Fxq '0) Exit this tmux session' "$output"
   grep -Fxq 'License view: /usr/share/doc/remote-dev/LICENSE' "$output"
   grep -Fxq 'Fixture tool — 1.0' "$output"
   grep -Fxq 'License: MIT' "$output"
+  grep -Fxq 'https://example.invalid/tool/v1.0/LICENSE' "$output"
+  grep -Eq '^License view: /usr/share/(common-licenses/|doc/[^/]+/copyright$)' "$output"
   grep -Fxq 'License view: /usr/share/doc/remote-dev/third_party/components/fixture/LICENSE' "$output"
   grep -Fxq 'License view: /usr/share/doc/remote-dev/third_party/optional-agents.md' "$output"
   assert_hardening_count 0
