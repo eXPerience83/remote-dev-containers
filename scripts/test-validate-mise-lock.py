@@ -86,6 +86,17 @@ def replace_in_table(
     path.write_text(content[:start] + updated + content[end:], encoding="utf-8")
 
 
+def set_shfmt_checksum_source(path: Path, platform: str, literal: str | None) -> None:
+    """Set or remove the optional field even after a real upstream refresh."""
+    header = f'[tools.shfmt."platforms.{platform}"]'
+    lock = tomllib.loads(path.read_text(encoding="utf-8"))
+    artifact = lock["tools"]["shfmt"][0][f"platforms.{platform}"]
+    if "checksum_source" in artifact:
+        replace_in_table(path, header, r"^checksum_source = [^\n]+\n?", "")
+    if literal is not None:
+        append_to_table(path, header, f"checksum_source = {literal}\n")
+
+
 def change_python_x64_build_date(path: Path) -> None:
     """Keep the Python URL valid while making its x64 build date inconsistent."""
     content = path.read_text(encoding="utf-8")
@@ -183,6 +194,297 @@ def main() -> int:
     if baseline.returncode != 0:
         raise AssertionError(f"baseline validation failed:\n{baseline.stderr}")
     print("OK accept committed mise inputs")
+
+    # The committed lock can contain either legacy or marked shfmt checksums.
+    # Exercise both forms with the real two-platform lock and unchanged hashes.
+    with tempfile.TemporaryDirectory(prefix="mise-lock-test-") as temp_dir:
+        fixture_root = Path(temp_dir)
+        copied_fixture(source_root, fixture_root)
+        lock_path = fixture_root / "mise.lock"
+        for literal in (None, '"mise-versions"'):
+            for platform in ("linux-x64", "linux-arm64"):
+                set_shfmt_checksum_source(lock_path, platform, literal)
+            result = run_validator(validator, fixture_root)
+            if result.returncode != 0:
+                raise AssertionError(f"shfmt checksum source {literal}: {result.stderr}")
+    print("OK accept shfmt checksums with and without mise-versions metadata")
+
+    for literal in ('"unreviewed"', 'true'):
+        expect_failure(
+            source_root, validator, f"invalid shfmt checksum source {literal}",
+            lambda root, literal=literal: set_shfmt_checksum_source(
+                root / "mise.lock", "linux-x64", literal),
+            "mise.lock shfmt checksum_source for linux-x64 must be mise-versions",
+        )
+    def marked_shfmt_with_bad_checksum(root: Path) -> None:
+        path = root / "mise.lock"
+        set_shfmt_checksum_source(path, "linux-arm64", '"mise-versions"')
+        replace_in_table(path, '[tools.shfmt."platforms.linux-arm64"]',
+                         r'^checksum = "[^"]+" the currently reviewed secondary version and its exact artifact
+    # from this fixture's committed inputs; future 3.15 patches remain testable.
+    pins = (source_root / "versions.env").read_text(encoding="utf-8")
+    version_match = re.search(r"(?m)^PYTHON_315_VERSION=(3\.15\.[0-9]+)$", pins)
+    if version_match is None:
+        raise AssertionError("expected an exact reviewed Python 3.15 maintenance pin")
+    python315 = version_match.group(1)
+    python315_parts = python315.split(".")
+    next_python315 = f"3.15.{int(python315_parts[2]) + 1}"
+    with (source_root / "mise.lock").open("rb") as handle:
+        reviewed_lock = tomllib.load(handle)
+    python_entries = reviewed_lock["tools"]["python"]
+    if len(python_entries) != 2 or python_entries[1]["version"] != python315:
+        raise AssertionError("expected second locked Python entry to match versions.env")
+    python315_url = python_entries[1]["platforms.linux-x64"]["url"]
+    if not python315_url.startswith(
+        "https://github.com/astral-sh/python-build-standalone/releases/download/"
+    ):
+        raise AssertionError("expected reviewed Python 3.15 x64 artifact origin")
+
+    expect_failure(
+        source_root,
+        validator,
+        "unexpected mise.toml section",
+        lambda root: append_text(root / "mise.toml", '\n[env]\nUNEXPECTED = "1"\n'),
+        "mise.toml top-level keys must be exactly",
+    )
+    expect_failure(
+        source_root,
+        validator,
+        "unexpected mise setting",
+        lambda root: replace_once(
+            root / "mise.toml",
+            "lockfile = true\n",
+            "lockfile = true\nexperimental = true\n",
+        ),
+        "mise.toml settings keys must be exactly",
+    )
+    expect_failure(
+        source_root,
+        validator,
+        "runtime version drift",
+        lambda root: replace_regex_once(
+            root / "mise.toml",
+            r'^python = \[[^\n]+\]$',
+            'python = ["0.0.0", "3.15.0"]',
+        ),
+        "does not match versions.env",
+    )
+    expect_failure(
+        source_root,
+        validator,
+        "second Python version drift",
+        lambda root: replace_once(
+            root / "mise.lock",
+            f'version = "{python315}"',
+            f'version = "{next_python315}"',
+        ),
+        "does not match versions.env",
+    )
+    expect_failure(
+        source_root,
+        validator,
+        "Python 3.15 wrong asset origin",
+        lambda root: replace_once(
+            root / "mise.lock",
+            python315_url,
+            "https://example.invalid/python.tar.gz",
+        ),
+        "mise.lock python URL for linux-x64 is unexpected",
+    )
+    expect_failure(
+        source_root,
+        validator,
+        "unexpected lockfile section",
+        lambda root: append_text(root / "mise.lock", '\n[metadata]\nlabel = "unexpected"\n'),
+        "mise.lock top-level keys must be exactly",
+    )
+    expect_failure(
+        source_root,
+        validator,
+        "extra platform scalar",
+        lambda root: replace_regex_once(
+            root / "mise.lock",
+            r'^(backend = "core:node")$',
+            r'\1\n"platforms.linux-x64-musl" = "malformed"',
+        ),
+        "mise.lock tools.node keys must be exactly",
+    )
+    expect_failure(
+        source_root,
+        validator,
+        "required platform scalar",
+        lambda root: replace_table_with_scalar(
+            root / "mise.lock",
+            '[tools.node."platforms.linux-arm64"]',
+            '[tools.node."platforms.linux-x64"]',
+            '"platforms.linux-arm64" = "malformed"',
+        ),
+        "no valid node artifact mapping for linux-arm64",
+    )
+    expect_failure(
+        source_root,
+        validator,
+        "unexpected artifact field",
+        lambda root: append_to_table(
+            root / "mise.lock",
+            '[tools.node."platforms.linux-arm64"]',
+            "size = 1\n",
+        ),
+        "mise.lock tools.node.linux-arm64 keys must be exactly",
+    )
+    expect_failure(
+        source_root,
+        validator,
+        "untrusted uv API URL",
+        lambda root: replace_in_table(
+            root / "mise.lock",
+            '[tools.uv."platforms.linux-arm64"]',
+            r'^url_api = "https://api\.github\.com/repos/astral-sh/uv/releases/assets/[0-9]+"$',
+            'url_api = "https://example.invalid/releases/assets/1"',
+        ),
+        "mise.lock uv API URL for linux-arm64 is unexpected",
+    )
+    expect_failure(
+        source_root,
+        validator,
+        "historical musl uv ARM64 artifact",
+        lambda root: replace_in_table(
+            root / "mise.lock",
+            '[tools.uv."platforms.linux-arm64"]',
+            r"-unknown-linux-gnu\.tar\.gz",
+            "-unknown-linux-musl.tar.gz",
+        ),
+        "mise.lock uv URL for linux-arm64 is unexpected",
+    )
+    expect_failure(
+        source_root,
+        validator,
+        "historical musl uv x64 artifact",
+        lambda root: replace_in_table(
+            root / "mise.lock",
+            '[tools.uv."platforms.linux-x64"]',
+            r"-unknown-linux-gnu\.tar\.gz",
+            "-unknown-linux-musl.tar.gz",
+        ),
+        "mise.lock uv URL for linux-x64 is unexpected",
+    )
+    expect_failure(
+        source_root,
+        validator,
+        "arbitrary uv artifact URL",
+        lambda root: replace_in_table(
+            root / "mise.lock",
+            '[tools.uv."platforms.linux-x64"]',
+            r'^url = "[^"]+"$',
+            'url = "https://example.invalid/uv.tar.gz"',
+        ),
+        "mise.lock uv URL for linux-x64 is unexpected",
+    )
+    expect_failure(
+        source_root,
+        validator,
+        "invalid uv checksum",
+        lambda root: replace_in_table(
+            root / "mise.lock",
+            '[tools.uv."platforms.linux-arm64"]',
+            r'^checksum = "[^"]+"$',
+            'checksum = "sha256:INVALID"',
+        ),
+        "mise.lock uv checksum for linux-arm64 must be an exact lowercase SHA-256",
+    )
+    expect_failure(
+        source_root,
+        validator,
+        "unexpected uv backend",
+        lambda root: replace_regex_once(
+            root / "mise.lock",
+            r'^(backend = "aqua:astral-sh/uv")$',
+            'backend = "aqua:example/uv"',
+        ),
+        "mise.lock uv backend",
+    )
+    expect_failure(
+        source_root,
+        validator,
+        "missing uv provenance",
+        lambda root: replace_in_table(
+            root / "mise.lock",
+            '[tools.uv."platforms.linux-x64"]',
+            r'^provenance = "github-attestations"\n?',
+            "",
+        ),
+        "mise.lock tools.uv.linux-x64 keys must be exactly",
+    )
+    expect_failure(
+        source_root,
+        validator,
+        "unexpected uv provenance",
+        lambda root: replace_in_table(
+            root / "mise.lock",
+            '[tools.uv."platforms.linux-arm64"]',
+            r'^provenance = "github-attestations"$',
+            'provenance = "slsa"',
+        ),
+        "mise.lock uv artifact for linux-arm64 must require GitHub artifact attestations",
+    )
+    expect_failure(
+        source_root,
+        validator,
+        "missing provenance",
+        lambda root: replace_regex_once(
+            root / "mise.lock", r'^provenance = "github-attestations"\n', ""
+        ),
+        "mise.lock tools.actionlint.linux-arm64 keys must be exactly",
+    )
+    expect_failure(
+        source_root,
+        validator,
+        "mixed Python build dates",
+        lambda root: change_python_x64_build_date(root / "mise.lock"),
+        "must use one cross-platform build date",
+    )
+    expect_failure(
+        source_root,
+        validator,
+        "duplicate uv asset API URL",
+        lambda root: duplicate_uv_asset_api_url(root / "mise.lock"),
+        "must use distinct GitHub release asset API URLs",
+    )
+
+    for tool, backend in (("yq", "aqua:mikefarah/yq"), ("shfmt", "aqua:mvdan/sh"),
+                          ("actionlint", "aqua:rhysd/actionlint"), ("pytest", "pypi:pytest"),
+                          ("pre-commit", "pypi:pre-commit"), ("ruff", "pypi:ruff")):
+        expect_failure(source_root, validator, f"{tool} backend substitution",
+            lambda root, backend=backend: replace_once(root / "mise.lock", f'backend = "{backend}"', 'backend = "asdf:unreviewed"'),
+            "backend" if not backend.startswith("pypi:") else "must pin")
+    lock_data = tomllib.loads((source_root / "mise.lock").read_text())
+    ref = lock_data["tools"]["pypi:pytest"][0]["uv"]["path"]
+    expect_failure(source_root, validator, "graph tampering",
+        lambda root: append_text(root / ref / "uv.lock", "# tampered\n"), "digest mismatch")
+    expect_failure(source_root, validator, "project sidecar tampering",
+        lambda root: replace_once(root / ref / "pyproject.toml", "pytest==", "unreviewed=="), "unexpected sidecar project")
+    expect_failure(source_root, validator, "missing graph",
+        lambda root: (root / ref / "uv.lock").unlink(), "missing or unsafe")
+    print("All mise lock validation tests passed.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+, 'checksum = "sha256:INVALID"')
+
+    expect_failure(
+        source_root, validator, "marked shfmt with invalid SHA-256",
+        marked_shfmt_with_bad_checksum,
+        "mise.lock shfmt checksum for linux-arm64 must be an exact lowercase SHA-256",
+    )
+    expect_failure(
+        source_root, validator, "unexpected checksum source on attested tool",
+        lambda root: append_to_table(
+            root / "mise.lock", '[tools.uv."platforms.linux-x64"]',
+            'checksum_source = "mise-versions"\n'),
+        "mise.lock tools.uv.linux-x64 keys must be exactly",
+    )
 
     # Derive the currently reviewed secondary version and its exact artifact
     # from this fixture's committed inputs; future 3.15 patches remain testable.
