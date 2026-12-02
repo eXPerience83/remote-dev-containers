@@ -210,8 +210,10 @@ de contenidos;
 construcción, análisis y promoción protegida de Stable en un job con escritura
 de paquetes; y un job separado
 de finalización con escritura de contenidos que relee de forma independiente
-los seis alias antes de crear la GitHub Release determinista y verifica
-después la release y su condición latest. No se prevén tokens adicionales
+los seis alias antes de crear y verificar el borrador exacto de GitHub Release.
+Como en Pollen Levels, revisa el borrador en GitHub Releases y pulsa Publish release
+manualmente. Los alias Stable de GHCR ya se han promocionado en el workflow
+autorizado; publicar el borrador no vuelve a moverlos. No se prevén tokens adicionales
 de larga duración ni una GitHub App propia. Justo después de la guarda de
 promoción registral se revalidan el origen y tag exactos y las evidencias
 vigentes de CI/Edge antes de escribir el primer alias. No es un bloqueo
@@ -278,8 +280,9 @@ escritores pausados; revisar el job de publicación original correcto, su
 origen/tag, digest Edge aceptado, diario de promoción y los seis alias vivos.
 Si coinciden con el candidato exacto escaneado, comprobar primero si existe
 una GitHub Release para el tag protegido. Si falta, el propietario puede
-autorizar por separado su creación manual; si existe, verificar su origen,
-digests registrados y condición latest, y autorizar solo las correcciones
+autorizar por separado la creación manual del borrador; si existe, verificar su origen
+y digests registrados. Un borrador debe seguir como tal hasta que lo publique el
+propietario; no sobrescribir una release publicada. Autorizar solo las correcciones
 necesarias. Si falta evidencia o difiere un alias, reconciliar manualmente;
 no crear ni editar primero la Release.
 
@@ -353,7 +356,7 @@ Antes del lanzamiento que crea el tag Git estable, comprueba la evidencia CI/Edg
 1. Construir los candidatos independientes de base y runtime stable; vincular los digests del índice OCI y los manifiestos AMD64 exactos al SHA, versión y canal del código etiquetado; ejecutar smoke de arranque, autenticación y aislamiento sobre ese candidato.
 2. Validar avisos y ambos SPDX, incluida la evidencia suplementaria del paquete/archivos Chromium, y los dos informes Trivy vinculados al candidato con cobertura de paquetes Ubuntu y lenguajes. Rechazar hallazgos `CRITICAL` corregibles.
 3. Ejecutar la guarda de inmutabilidad de tags SemVer y avance monótono de stable; después, promocionar y releer todos los alias de base/runtime. Comprobar que el índice OCI promocionado contiene el manifiesto AMD64 exacto ya probado. Las escrituras registrales no son atómicas: un job fallido puede haber movido algunos alias y exigir reconciliación humana por digest inmutable.
-4. Releer de forma independiente los seis alias, crear la GitHub Release exacta y verificar su identidad y condición latest. Si existe el tag sin release completada o la promoción fue parcial, reconciliar los digests registrados antes de otro intento; no reconstruir, sobrescribir ni relanzar el publicador histórico a ciegas.
+4. Releer de forma independiente los seis alias, crear y verificar el borrador exacto de GitHub Release y, después, revisarlo y publicarlo manualmente en GitHub Releases; verificar la release publicada y su condición latest. Si existe el tag sin release completada o la promoción fue parcial, reconciliar los digests registrados antes de otro intento; no reconstruir, sobrescribir ni relanzar el publicador histórico a ciegas.
 5. Comprobar la imagen estable resultante en TrueNAS conforme a la aceptación del operador antes de dar la release por completada.
 
 El trabajo opcional/futuro #181/#170/#124/#95/#159/#71/#112/#121/#148/#151 no se convierte automáticamente en bloqueo estable salvo que #31 o su issue correspondiente identifique una dependencia concreta para la release.

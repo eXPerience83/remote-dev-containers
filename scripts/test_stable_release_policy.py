@@ -480,23 +480,24 @@ class FinalizationTests(unittest.TestCase):
                 with self.assertRaises(policy.ReleasePolicyError):
                     policy.verify_stable_aliases(self.tag, self.base, self.runtime)
 
-    def test_release_existing_or_created_must_match_and_be_latest(self):
+    def test_release_existing_or_created_must_match_and_remain_draft(self):
         for existing in (None, self.record):
             with patch.object(policy, "require_tag"), \
                  patch.object(policy, "require_current_main"), \
                  patch.object(policy, "verify_stable_aliases"), \
                  patch.object(policy, "find_release", return_value=existing), \
                  patch.object(policy, "write_api", return_value=self.record) as write, \
-                 patch.object(policy, "api", side_effect=[self.record, {"id": 123}]) as read:
+                 patch.object(policy, "api", return_value=self.record) as read:
                 policy.finalize_release(self.tag, SHA, self.base, self.runtime, self.edge)
                 self.assertEqual(write.call_count, 0 if existing else 1)
-                self.assertEqual(read.call_args_list, [call("releases/123"), call("releases/latest")])
+                self.assertEqual(read.call_args_list, [call("releases/123")])
 
     def test_release_readback_lag_never_repeats_creation(self):
         for responses, succeeds in (
-            ([None, self.record, {"id": 1}, self.record, {"id": 123}], True),
+            ([None, self.record], True),
             ([None, None, None], False),
-            ([policy.subprocess.CalledProcessError(1, ["gh"]), self.record, {"id": 123}], True),
+            ([policy.subprocess.CalledProcessError(1, ["gh"]), self.record], True),
+            ([dict(self.record, draft=False)] * 3, False),
         ):
             with self.subTest(succeeds=succeeds, responses=responses), \
                  patch.object(policy, "require_tag"), \
@@ -524,7 +525,7 @@ class FinalizationTests(unittest.TestCase):
             write.assert_not_called()
         with patch.object(policy, "require_tag"), \
              patch.object(policy, "verify_stable_aliases"), \
-             patch.object(policy, "find_release", return_value=dict(self.record, draft=True)), \
+             patch.object(policy, "find_release", return_value=dict(self.record, draft=False)), \
              patch.object(policy, "write_api") as write:
             with self.assertRaises(policy.ReleasePolicyError):
                 policy.finalize_release(self.tag, SHA, self.base, self.runtime, self.edge)
@@ -600,7 +601,7 @@ class ReleaseFlowTests(unittest.TestCase):
             return [{"total_count": 0, "workflow_runs": []}]
         if endpoint == "releases?per_page=100":
             return [[self.release] if self.release else []]
-        if endpoint in {"releases/42", "releases/latest"}:
+        if endpoint == "releases/42":
             return self.release
         self.fail(f"unexpected fixture GET: {endpoint}")
 
@@ -721,7 +722,8 @@ class ReleaseFlowTests(unittest.TestCase):
         self.assertEqual([endpoint for endpoint, _ in self.posts], ["releases"])
         self.assert_exact_aliases()
         self.assertEqual(len(self.alias_reads), 6)
-        self.assertEqual(self.release["make_latest"], "true")
+        self.assertIs(self.release["draft"], True)
+        self.assertNotIn("make_latest", self.release)
         self.invoke("finalize")
         self.assertEqual(len(self.posts), 1)
         with self.assertRaisesRegex(policy.ReleasePolicyError, "Release already exists"):

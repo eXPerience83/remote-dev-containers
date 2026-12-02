@@ -204,8 +204,10 @@ is: read-only validation; draft-aware duplicate Release check and creation or
 verification of the exact lightweight tag in the existing contents-write job;
 independent Stable image build,
 scan and guarded promotion in a packages-write job; then a separate contents-write finalization job that independently reads
-all six aliases before creating the deterministic GitHub Release and verifies
-the release and latest designation afterward. No additional long-lived token
+all six aliases before creating and verifying the exact GitHub Release draft.
+As in Pollen Levels, review the draft in GitHub Releases and click Publish release
+manually. GHCR Stable aliases are already promoted by the authorized workflow;
+publishing the GitHub draft does not move them again. No additional long-lived token
 or GitHub App is intended. Immediately after the registry promotion guard, the
 publisher rechecks the exact source, tag and current CI/Edge evidence before
 the first alias write. This is not an atomic lock on main and GHCR: the owner
@@ -269,8 +271,9 @@ paused; inspect the original successful publish job, its source/tag and
 accepted Edge digest, promotion journal and all six live alias digests.
 If they match the exact scanned candidate, inspect the existing GitHub Release
 for the protected tag first. If absent, the owner may separately authorize
-manual creation; if present, verify its source, recorded digests and latest
-designation, and authorize correction only if needed. If any evidence is
+manual draft creation; if present, verify its source and recorded digests. A draft
+must remain a draft until the owner publishes it; a published release must not
+be overwritten. Authorize correction only if needed. If any evidence is
 missing or an alias differs, reconcile manually; do not create or edit a
 Release first.
 
@@ -344,7 +347,7 @@ Before the owner dispatch creates the **Git stable-version tag**, verify the exa
 1. Build the separate stable base and runtime candidates and bind the index and exact runnable AMD64 manifest digests to the tagged source SHA, channel and version; run startup, authentication and isolation smoke tests on that candidate.
 2. Verify notices and both SPDX documents, including supplemental Chromium package/file provenance, and validate both candidate-bound Trivy image reports with Ubuntu and language-package scan coverage. Reject fixable `CRITICAL` findings.
 3. Run the immutable SemVer tag/monotonic-stable promotion guard, then promote and read back all base/runtime registry aliases. Verify that the promoted OCI index contains the exact tested AMD64 child. Registry updates are non-atomic: a failed job can have moved some aliases, requiring human reconciliation by immutable digest.
-4. Independently reread all six aliases, create the exact GitHub Release and verify its identity and latest designation. If a tag exists without a completed release or promotion was partial, reconcile the recorded digests before a new attempt; never blindly rebuild, overwrite or rerun the historical publisher.
+4. Independently reread all six aliases, create and verify the exact GitHub Release draft, then review and publish it manually in GitHub Releases; verify the published release and latest designation. If a tag exists without a completed release or promotion was partial, reconcile the recorded digests before a new attempt; never blindly rebuild, overwrite or rerun the historical publisher.
 5. Test the resulting stable image on TrueNAS under the operator's acceptance plan before declaring the release complete.
 
 Optional/future #181/#170/#124/#95/#159/#71/#112/#121/#148/#151 work is not automatically a stable blocker unless #31 or the corresponding issue identifies a concrete dependency for the release claim.

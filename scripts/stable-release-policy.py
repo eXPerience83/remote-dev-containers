@@ -344,7 +344,7 @@ def release_fields(tag, selected, base, runtime, accepted_edge):
         f"- Stable base: ghcr.io/experience83/remote-dev-base@{base}\n"
         f"- Stable runtime: ghcr.io/experience83/remote-dev@{runtime}\n"
     )
-    return {"tag_name": tag, "name": tag, "body": body, "draft": False, "prerelease": False}
+    return {"tag_name": tag, "name": tag, "body": body, "draft": True, "prerelease": False}
 
 
 def find_release(tag):
@@ -371,7 +371,7 @@ def finalize_release(tag, selected, base, runtime, accepted_edge):
     verify_stable_aliases(tag, base, runtime)
     if existing is None:
         require_current_main(selected)
-        existing = write_api("releases", {**expected, "target_commitish": selected, "make_latest": "true"})
+        existing = write_api("releases", {**expected, "target_commitish": selected})
     verify_release_record(existing, expected)
     # GitHub's read endpoints can lag behind a successful creation. Retry
     # only readback, never creation or registry promotion.
@@ -379,14 +379,22 @@ def finalize_release(tag, selected, base, runtime, accepted_edge):
         try:
             actual = api(f"releases/{existing['id']}")
             verify_release_record(actual, expected)
-            if actual["id"] != existing["id"] or api("releases/latest").get("id") != existing["id"]:
-                raise ReleasePolicyError("Exact GitHub Release is not latest; manual reconciliation required")
+            if actual["id"] != existing["id"]:
+                raise ReleasePolicyError("GitHub draft Release identity differs; manual reconciliation required")
             break
         except (ReleasePolicyError, subprocess.CalledProcessError):
             if attempt == 2:
                 raise
             time.sleep(2)
     require_current_main(selected)
+    message = (
+        f"Draft {tag} verified. Stable images are already available in GHCR. "
+        f"Review and publish the draft manually: https://github.com/{REPOSITORY}/releases"
+    )
+    print(message)
+    if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with Path(summary).open("a", encoding="utf-8") as stream:
+            stream.write(message + "\n")
 
 
 def main(argv=None):
