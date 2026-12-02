@@ -6,15 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-### Added
-
-- Shared offline `L) About & licenses...` menu for Codex, Antigravity and Shell, reusing installed notices and preserving numeric shortcuts (#418).
-
 ### Automated upstream refreshes
 
 <!-- remote-dev-upstream-refreshes -->
-
-- 2026-12-02 — Codex CLI 0.172.0 → 0.173.0; mise 2026.12.0 → 2026.12.1; uv 0.13.10 → 0.13.12; shfmt 3.14.1 → 3.15.0.
 
 ### Renovate image refreshes
 
@@ -22,16 +16,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 <!-- remote-dev-renovate-ubuntu: datasource=docker depName=ubuntu versioning=ubuntu UBUNTU_VERSION=26.04 UBUNTU_DIGEST=sha256:2431ef40ba297198424288808116592542a461063c4abe97e2bbe048582b8d49 -->
 <!-- remote-dev-renovate-runtime-refreshes:end -->
 
-## [0.4.1] - 2026-12-02
+## [0.4.2] - 2026-12-02
+
+### Added
+
+- Shared offline `L) About & licenses...` menu for Codex, Antigravity and Shell, reusing installed notices and preserving numeric shortcuts (#418/#419).
+
+### Changed
+
+- Codex CLI 0.172.0 → 0.173.0; mise 2026.12.0 → 2026.12.1; uv 0.13.10 → 0.13.12; shfmt 3.14.1 → 3.15.0 (#417).
 
 ### Fixed
 
 - Align Stable release preparation with Pollen Levels and DKNCloud-HASS: optional `release_ref` (defaults to current main), optional `dry_run` (unchecked), automatic version/tag and verified Edge identity, and a GitHub Release draft for manual publication (#413, #414, #380). The selected ref must identify current reviewed main.
 - Verify the created draft by its exact release ID with bounded read-only retry; never retry publication or change an already published release.
+- Admit the documented shfmt checksum provenance marker without weakening locked artifact verification (#416).
 
 ### Release scope
 
-Maintenance patch to validate the corrected publisher end to end. No bundled dependency, runtime functionality, persistent-data layout or support-scope changes. Stable images are promoted by the owner-dispatched workflow; GitHub Release publication is manual. Exact-source CI and Edge evidence and applicable operator acceptance still apply.
+Supersedes the unpublished v0.4.1 source cut; the preceding published Stable is v0.4.0. No changes to persistent-data layout or support scope. This is source preparation only: exact-source CI and Edge, applicable TrueNAS acceptance, distribution review (#53), and fresh owner authorization are required before Stable promotion. The GitHub Release is prepared as a draft for manual publication.
 
 ## [0.4.0] - 2026-12-01
 
