@@ -16,7 +16,7 @@ dev -> edge -> stable = latest
 
 These concepts stay separate from human-readable build identity and immutable provenance. Stable v0.2.0 was first published on 2026-11-05, followed by v0.3.0 on 2026-11-22 (accepted scope and evidence: #346). Stable v0.3.1 was published on 2026-11-24 as the maintenance/security patch tracked in #377. Source preparation alone does **not** publish an image or move `stable`/`latest`. Edge retains its dated build identity.
 
-For new stable releases, use the owner-dispatched Release Stable AMD64 workflow described below, with the exact reviewed version matching `versions.env`. The #380 publisher is integrated and validation-only until writes are explicitly enabled. The historical workflow was retired in place and the administrative inventory was reviewed in [#380](https://github.com/eXPerience83/remote-dev-containers/issues/380); preserve and recheck those controls before publication. Before creating a release tag, verify the effective `v*` tag creation/update/deletion rules and every authorized GHCR writer; do not rerun obsolete publishers. Until authorized publication, preserve the last stable OCI indexes. Promotion is non-atomic: a partial failure requires inventory and reconciliation of all six aliases. Use `edge`/`edge-amd64` only for experimental testing.
+For new stable releases, use the owner-dispatched Release Stable AMD64 workflow described below, with the exact reviewed version matching `versions.env`. The #380 publisher supports explicit owner-authorized publication after the read-only preflight and acceptance gates; dry run remains the default. The historical workflow was retired in place and the administrative inventory was reviewed in [#380](https://github.com/eXPerience83/remote-dev-containers/issues/380); preserve and recheck those controls before publication. Before creating a release tag, verify the effective `v*` tag creation/update/deletion rules and every authorized GHCR writer; do not rerun obsolete publishers. Until authorized publication, preserve the last stable OCI indexes. Promotion is non-atomic: a partial failure requires inventory and reconciliation of all six aliases. Use `edge`/`edge-amd64` only for experimental testing.
 
 ## Identity layers
 
@@ -159,8 +159,10 @@ SHA, but they build separate candidates with their own version and channel.
 
 ### Owner-dispatched release workflow (#380)
 
-**Transition status: validation-only.** The new workflow cannot yet
-push candidates or publish GitHub Releases. Non-dry-run dispatches fail explicitly.
+**Publication is opt-in.** The administrative transition is recorded in #380.
+Dry run remains the default and cannot push candidates or create releases.
+Only after final exact-source Edge acceptance, residual-risk disposition and
+explicit owner authorization may a fresh non-dry-run dispatch publish Stable.
 Do not use the historical tag publisher as a workaround.
 
 Once the workflow is on trusted `main` and the release cut has passed the
@@ -172,7 +174,7 @@ the `main` branch:
 | `release_tag` | Exact stable version, e.g. `v0.4.0` for `BASE_VERSION=0.4.0` (without `v`) |
 | `release_sha` | Full reviewed current main commit SHA (40 lowercase hexadecimal characters) |
 | `accepted_edge_digest` | Exact OCI runtime **index** digest accepted on TrueNAS, `sha256:…` |
-| `dry_run` | Keep enabled for read-only validation; disable only for a separately authorized stable cut after the transition gate is cleared |
+| `dry_run` | Keep enabled for read-only validation; disable only for a separately authorized stable cut after the acceptance and administrative gates are cleared |
 
 The owner must record genuine deployment acceptance separately; a supplied
 digest does not prove TrueNAS testing. The latest successful exact-main Build,
@@ -198,8 +200,8 @@ reruns and stale main SHAs are rejected.
 
 After the administrative transition and final Edge acceptance, the owner creates
 the exact protected lightweight Git tag on current main separately, then manually
-dispatches the publisher. The workflow does not create Git tags. Its intended
-write sequence (currently disabled) is: read-only validation; readback of the
+dispatches the publisher. The workflow does not create Git tags. Its guarded
+write sequence is: read-only validation; readback of the
 pre-existing tag and duplicate Release check in a separate job with contents-write
 permission solely to see drafts (no writes); independent Stable image build,
 scan and guarded promotion in a packages-write job; then a separate contents-write finalization job that independently reads

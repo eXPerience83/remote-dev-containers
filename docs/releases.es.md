@@ -16,7 +16,7 @@ dev -> edge -> stable = latest
 
 Estos conceptos permanecen separados de la identidad legible del build y de la procedencia inmutable. La primera estable v0.2.0 se publicó el 5/11/2026, seguida de v0.3.0 el 22/11/2026 (alcance y aceptación en #346). La estable v0.3.1 se publicó el 24/11/2026 como actualización de mantenimiento y seguridad seguida en #377. Preparar el código **no** publica una imagen ni mueve `stable`/`latest`. Edge conserva su identidad fechada.
 
-Para nuevas estables, utiliza el workflow Release Stable AMD64 descrito más abajo, lanzado por el propietario con la versión exacta revisada que coincida con `versions.env`. El publicador #380 está integrado y solo permite validar hasta habilitar expresamente las escrituras. El workflow histórico está retirado en su ruta original y se ha revisado el inventario administrativo en [#380](https://github.com/eXPerience83/remote-dev-containers/issues/380); conserva y vuelve a comprobar esos controles antes de publicar. Antes de crear un tag de release, verifica las reglas efectivas de creación/modificación/borrado de tags `v*` y todos los escritores GHCR autorizados; no relances publicadores obsoletos. Hasta la publicación autorizada, conserva los últimos índices OCI estables. La promoción no es atómica: un fallo parcial exige inventariar y reconciliar los seis alias. Utiliza `edge`/`edge-amd64` solo para pruebas experimentales.
+Para nuevas estables, utiliza el workflow Release Stable AMD64 descrito más abajo, lanzado por el propietario con la versión exacta revisada que coincida con `versions.env`. El publicador #380 permite publicar con autorización expresa del propietario tras los controles de solo lectura y aceptación; dry run sigue siendo la opción predeterminada. El workflow histórico está retirado en su ruta original y se ha revisado el inventario administrativo en [#380](https://github.com/eXPerience83/remote-dev-containers/issues/380); conserva y vuelve a comprobar esos controles antes de publicar. Antes de crear un tag de release, verifica las reglas efectivas de creación/modificación/borrado de tags `v*` y todos los escritores GHCR autorizados; no relances publicadores obsoletos. Hasta la publicación autorizada, conserva los últimos índices OCI estables. La promoción no es atómica: un fallo parcial exige inventariar y reconciliar los seis alias. Utiliza `edge`/`edge-amd64` solo para pruebas experimentales.
 
 ## Capas de identidad
 
@@ -159,9 +159,12 @@ compartir un SHA, pero construyen candidatos distintos con su versión y canal.
 
 ### Workflow de release lanzado por el propietario (#380)
 
-**Estado de transición: solo validación.** El nuevo workflow todavía no puede
-subir candidatos ni publicar GitHub Releases. No crea tags Git. Las ejecuciones sin
-dry run fallan explícitamente. No utilices el publicador histórico para sortearlo.
+**Publicación explícita.** La transición administrativa está registrada en #380.
+Dry run sigue siendo la opción predeterminada y no puede subir candidatos ni
+crear releases. Solo después de aceptar la Edge del código exacto, resolver
+los riesgos residuales y obtener autorización expresa del propietario puede
+publicarse Stable mediante una nueva ejecución sin dry run.
+El workflow no crea tags Git. No utilices el publicador histórico para sortearlo.
 
 Cuando el workflow esté en `main` de confianza y el corte de release haya
 superado el checklist inferior, utiliza **Actions → Release Stable AMD64 →
@@ -172,7 +175,7 @@ Run workflow**, en la rama `main`:
 | `release_tag` | Versión estable exacta, p. ej. `v0.4.0` para `BASE_VERSION=0.4.0` (sin `v`) |
 | `release_sha` | SHA completo del commit actual revisado de main (40 caracteres hexadecimales en minúscula) |
 | `accepted_edge_digest` | Digest exacto del **índice** OCI runtime aceptado en TrueNAS, `sha256:…` |
-| `dry_run` | Mantener activado para validar en solo lectura; desactivar únicamente para un corte estable autorizado por separado tras resolver la transición |
+| `dry_run` | Mantener activado para validar en solo lectura; desactivar únicamente para un corte estable autorizado por separado tras superar los controles de aceptación y administrativos |
 
 El propietario debe registrar la aceptación real del despliegue por separado;
 indicar un digest no demuestra pruebas en TrueNAS. Las últimas ejecuciones
@@ -202,7 +205,7 @@ workflow y SHA de main obsoletos.
 Tras la transición administrativa y la aceptación final de Edge, el propietario
 crea por separado el tag Git ligero exacto y protegido sobre el main actual y
 lanza manualmente el publicador. El workflow no crea tags Git. Su secuencia
-prevista (actualmente deshabilitada) es: validación en solo lectura; relectura
+protegida es: validación en solo lectura; relectura
 del tag existente y comprobación de releases duplicadas en un job separado con
 permiso de escritura de contenidos únicamente para ver borradores (sin escrituras);
 construcción, análisis y promoción protegida de Stable en un job con escritura

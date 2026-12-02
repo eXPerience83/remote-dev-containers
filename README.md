@@ -70,7 +70,7 @@ The launcher **is not** an authentication gateway: Codex and Antigravity protect
 | `stable` / `stable-amd64` / `latest` | Published stable aliases. Stable promotion requires an authorized, independently tested release. |
 | `vMAJOR.MINOR.PATCH` | Versioned stable release after the exact-tag publisher and acceptance gates complete. |
 
-A **source version**, an Edge build label, the **OCI index digest**, and its AMD64 child digest are different identifiers. A new source version does not automatically publish Stable. [See current published releases](https://github.com/eXPerience83/remote-dev-containers/releases) and the [release procedure](docs/releases.md) for actual status. The historical publisher has been retired and its administrative controls reviewed in [#380](https://github.com/eXPerience83/remote-dev-containers/issues/380). The new manual publisher is validation-only until writes are explicitly enabled; never rerun the retired workflow.
+A **source version**, an Edge build label, the **OCI index digest**, and its AMD64 child digest are different identifiers. A new source version does not automatically publish Stable. [See current published releases](https://github.com/eXPerience83/remote-dev-containers/releases) and the [release procedure](docs/releases.md) for actual status. The historical publisher has been retired and its administrative controls reviewed in [#380](https://github.com/eXPerience83/remote-dev-containers/issues/380). The manual publisher defaults to read-only validation; only a fresh, explicitly authorized owner dispatch after exact-source acceptance can publish Stable. Never rerun the retired workflow.
 
 ## Privacy and safety
 
