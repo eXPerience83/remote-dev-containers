@@ -1,6 +1,6 @@
 # Project status
 
-> **Current release state (2026-12-02):** [Stable v0.4.0](https://github.com/eXPerience83/remote-dev-containers/releases/tag/v0.4.0) is published for AMD64/single-user/private-network use (#366); deployment verification remains separate. The v0.4.1 maintenance source cut aligns the release form and draft preparation with the other projects (#380, #413, #414); no runtime or dependency changes other than version identity. Publication requires fresh exact-source CI/Edge, applicable acceptance and an explicit owner dispatch. The workflow promotes Stable images, creates/verifies the tag and prepares a draft for manual GitHub publication. Previously recorded browser risk and distribution-review limitations (#360, #53) are unchanged. [v0.5.0 (#367)](https://github.com/eXPerience83/remote-dev-containers/issues/367) remains the frontend/mobile phase. Historical snapshots below are not current status.
+> **Current release state (2026-12-02):** [Stable v0.4.0](https://github.com/eXPerience83/remote-dev-containers/releases/tag/v0.4.0) is published for AMD64/single-user/private-network use (#366); deployment verification remains separate. The v0.4.2 source cut supersedes unpublished v0.4.1 and combines publisher alignment (#380/#413/#414), the grouped upstream updater correction and runtime refresh (#416/#417), and offline license access (#418/#419). Publication requires fresh exact-source CI/Edge, applicable acceptance and an explicit owner dispatch. The workflow promotes Stable images, creates/verifies the tag and prepares a draft for manual GitHub publication. Previously recorded browser risk and distribution-review limitations (#360, #53) are unchanged. [v0.5.0 (#367)](https://github.com/eXPerience83/remote-dev-containers/issues/367) remains the frontend/mobile phase. Historical snapshots below are not current status.
 
 ## Locked foundations
 
@@ -91,7 +91,7 @@ Remote Dev is a single-user/homelab appliance, not a multi-tenant enterprise bou
 
 ## Release and update state
 
-The `v0.2.0` stable image was published after its accepted beta phase, followed by `v0.3.0` and `v0.3.1` (see #377). Stable v0.4.0 is published (#366). The v0.4.1 maintenance source cut will not itself move the published stable channel. Experimental Edge retains dated identities; only the authorized, successful guarded publisher for the reviewed exact SemVer tag matching `BASE_VERSION` may advance `stable`/`latest`, after the release gates in `docs/releases.md` are satisfied. The stable OCI index need not share Edge's digest and must contain the same AMD64 runtime manifest tested by the stable publisher.
+The `v0.2.0` stable image was published after its accepted beta phase, followed by `v0.3.0` and `v0.3.1` (see #377). Stable v0.4.0 is published (#366). The v0.4.2 source cut will not itself move the published stable channel. Experimental Edge retains dated identities; only the authorized, successful guarded publisher for the reviewed exact SemVer tag matching `BASE_VERSION` may advance `stable`/`latest`, after the release gates in `docs/releases.md` are satisfied. The stable OCI index need not share Edge's digest and must contain the same AMD64 runtime manifest tested by the stable publisher.
 
 Current channel semantics are:
 
