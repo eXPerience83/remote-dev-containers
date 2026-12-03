@@ -201,8 +201,8 @@ fi
 echo 'Oversized numeric project choices are rejected before arithmetic conversion: OK'
 
 # If the project collection becomes invalid immediately after a confirmed
-# deletion, the deletion itself may have succeeded but its refresh must remain
-# an action failure. Never print a normal success message from stale menu state.
+# deletion, report the completed deletion separately from the failed refresh.
+# The overall action must still fail; never hide an invalid workspace.
 delete_refresh_output="$workdir/delete-refresh-output"
 invalidate_marker="$workdir/workspace-invalidated"
 set +e
@@ -232,9 +232,7 @@ set -e
   exit 1
 }
 grep -Fq 'WORKSPACE contains a symlinked path component' "$delete_refresh_output"
-if grep -Fxq 'Deleted project: second-project' "$delete_refresh_output"; then
-  echo 'ERROR: post-delete refresh failure was reported as an ordinary successful deletion action' >&2
-  exit 1
-fi
+grep -Fxq 'Deleted project: second-project' "$delete_refresh_output"
+grep -Fq 'Refresh project selection exited with status 2' "$delete_refresh_output"
 
 echo 'Post-delete project refresh failures remain visible to the menu: OK'
