@@ -10,7 +10,7 @@ Scope: issue #357, follow-up to the **actual TrueNAS Edge screenshots** showing 
 | Main 2 Resume/Continue | `run-codex resume` | `run-antigravity --continue` | Same return/hardening contract; different native CLI semantics |
 | Main 3 Projects → 1 Select → project picker | Shared collection validation | Same implementation; role-private workspace | Picker shows **0 Back**; old N+1 alias is accepted; selected project returns to main |
 | Main 3 → 2 Create | Shared project-safe create helper | Same | Read project name; on success select it and return to main; failures stay in Projects |
-| Main 3 → 3 Delete → project picker | Shared project boundary and deletion | Same | Confirm by typing the **exact project name**, including whitespace-sensitive matching; spaces/tabs, incorrect names and EOF cannot delete anything. Return to Projects after success |
+| Main 3 → 3 Delete → project picker | Shared project boundary and deletion | Same | Confirm by typing the **exact project name**, including whitespace-sensitive matching; spaces/tabs, incorrect names and EOF cannot delete anything. Immediate activity notice, elapsed time and distinct outcome; Ctrl+C may leave partial deletion. Return to Projects after success or interruption |
 | Main 3 → 0 Back | No mutation | Same | Return to main; old Projects 4 alias accepted invisibly |
 | Main 4 Approval → 1 Configured | One-launch override cleared | Same | No persistent write; returns to main |
 | Main 4 → 2 Autonomous | One-launch override | Same | No persistent write; returns to main |

@@ -80,7 +80,7 @@ Project discovery is intentionally non-recursive:
 
 **Create project** creates one empty direct child of `/workspace`. It does not run `git init`, clone a repository or contact a remote service.
 
-**Delete project** is destructive. Remote Dev shows the path and requires the exact project name before recursively deleting that directory. Commit, push or back up anything that must be retained first. Deleting a project does not delete Codex authentication or saved session history from `CODEX_HOME`. Large projects containing dependency trees can take time to remove. The current menu waits for deletion to finish; it does not report percentage progress. Do not start a second deletion or recreate the container simply because the menu has not returned.
+**Delete project** is destructive. Remote Dev shows the path and requires the exact project name before recursively deleting that directory. Commit, push or back up anything that must be retained first. Deleting a project does not delete Codex authentication or saved session history from `CODEX_HOME`. Large projects containing dependency trees can take time to remove. The menu immediately shows that validation and deletion are in progress and reports elapsed time and the outcome when the operation returns. It does not estimate percentage progress. Ctrl+C may leave a partially deleted project and storage I/O can delay interruption. Do not start a second deletion or recreate the container simply because the menu has not returned.
 
 Project names are limited to 1–128 ASCII characters: letters/digits plus `.`, `_` and `-`, beginning with a letter or digit. Traversal, slashes, leading-dot names and symlink project entries are rejected.
 

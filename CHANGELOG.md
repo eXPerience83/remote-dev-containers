@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- Show immediate activity, elapsed time and success/failure/interruption feedback during synchronous project deletion in both agent menus (#406).
+
 ### Automated upstream refreshes
 
 <!-- remote-dev-upstream-refreshes -->

@@ -359,6 +359,7 @@ delete_project_action() {
   local resolved=""
   local action_status=0
   local choose_status=0
+  local started=0 interrupted=0
 
   choose_project_name "Delete project" || choose_status=$?
   if (( choose_status != 0 )); then
@@ -376,18 +377,39 @@ This permanently removes the entire project directory and all of its contents.
 Type the exact project name to confirm: $project_choice_name
 DELETE_WARNING
   IFS= read -r -p "> " confirmation || return 1
-  if remote_dev_delete_project "$workspace" "$project_choice_name" "$confirmation"; then
+  if [[ "$confirmation" == "$project_choice_name" ]]; then
+    printf '\nValidating and deleting project: %s\n' "$project_choice_name"
+    echo "Large projects may take several minutes. Please do not start another deletion."
+    echo "Ctrl+C may leave a partially deleted project; storage I/O can delay interruption."
+  fi
+  started=$SECONDS
+  # The foreground subshell keeps the existing runtime checks and synchronous
+  # rm together. Catch terminal SIGINT only while that operation is running.
+  trap 'interrupted=1' INT
+  ( remote_dev_delete_project "$workspace" "$project_choice_name" "$confirmation" ) || action_status=$?
+  trap - INT
+  if (( interrupted || action_status == 130 )); then
+    action_status=130
+    echo "Deletion interrupted: $project_choice_name. The project may be partially deleted." >&2
+  elif (( action_status == 0 )); then
     if [[ "$active_project_name" == "$project_choice_name" ]]; then
       active_project_name=""
       active_project_path=""
     fi
+    echo
+    echo "Deleted project: $project_choice_name"
     refresh_project_selection || action_status=$?
-    if (( action_status == 0 )); then
-      echo
-      echo "Deleted project: $project_choice_name"
+    if (( action_status != 0 )); then
+      report_action_failure "Refresh project selection" "$action_status"
     fi
   else
-    action_status=$?
+    report_action_failure "Delete project" "$action_status"
+    if [[ "$confirmation" == "$project_choice_name" ]]; then
+      echo "Deletion did not complete successfully. Check the project before retrying." >&2
+    fi
+  fi
+  if [[ "$confirmation" == "$project_choice_name" ]]; then
+    printf 'Elapsed time: %s seconds\n' "$((SECONDS - started))"
   fi
   pause_for_menu "Press Enter to return to the Projects menu..."
   return "$action_status"

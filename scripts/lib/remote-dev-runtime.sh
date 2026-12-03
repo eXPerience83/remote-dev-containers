@@ -588,8 +588,15 @@ remote_dev_delete_project() {
   # A separate-device mount change can be caught by rm; same-device bind
   # mounts require mountinfo inspection. Host-side concurrent remounting is
   # still outside the atomicity guarantees of this shell operation.
-  if ! rm -rf --one-file-system -- "$project"; then
+  local rm_status=0
+  rm -rf --one-file-system -- "$project" || rm_status=$?
+  if (( rm_status != 0 )); then
     remote_dev_runtime_error "failed to delete project: $name"
+    # Preserve the signal outcome for the menu; retain the ordinary failure
+    # status used by existing callers.
+    if (( rm_status == 130 )); then
+      return 130
+    fi
     return 1
   fi
 
