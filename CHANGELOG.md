@@ -6,24 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-### Fixed
-
-- Show immediate activity, elapsed time and success/failure/interruption feedback during synchronous project deletion in both agent menus (#406).
-
 ### Automated upstream refreshes
 
 <!-- remote-dev-upstream-refreshes -->
 
-- 2026-12-03 — mise 2026.12.1 → 2026.12.2.
-
 ### Renovate image refreshes
 
 <!-- remote-dev-renovate-runtime-refreshes:start -->
-- Ubuntu LTS base 26.04@sha256:2431ef40ba297198424288808116592542a461063c4abe97e2bbe048582b8d49 → 26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd.
 <!-- remote-dev-renovate-ubuntu: datasource=docker depName=ubuntu versioning=ubuntu UBUNTU_VERSION=26.04 UBUNTU_DIGEST=sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd -->
 <!-- remote-dev-renovate-runtime-refreshes:end -->
 
-## [0.4.2] - 2026-12-02
+## [0.4.2] - 2026-12-03
 
 ### Added
 
@@ -31,13 +24,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- Codex CLI 0.172.0 → 0.173.0; mise 2026.12.0 → 2026.12.1; uv 0.13.10 → 0.13.12; shfmt 3.14.1 → 3.15.0 (#417).
+- Codex CLI 0.172.0 → 0.173.0; mise 2026.12.0 → 2026.12.2; uv 0.13.10 → 0.13.12; shfmt 3.14.1 → 3.15.0 (#417/#422).
+- Ubuntu LTS base 26.04@sha256:2431ef40ba297198424288808116592542a461063c4abe97e2bbe048582b8d49 → 26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd (#421).
 
 ### Fixed
 
 - Align Stable release preparation with Pollen Levels and DKNCloud-HASS: optional `release_ref` (defaults to current main), optional `dry_run` (unchecked), automatic version/tag and verified Edge identity, and a GitHub Release draft for manual publication (#413, #414, #380). The selected ref must identify current reviewed main.
 - Verify the created draft by its exact release ID with bounded read-only retry; never retry publication or change an already published release.
 - Admit the documented shfmt checksum provenance marker without weakening locked artifact verification (#416).
+- Show immediate activity, elapsed time and success/failure/interruption feedback during synchronous project deletion in both agent menus (#406/#423).
 
 ### Release scope
 
