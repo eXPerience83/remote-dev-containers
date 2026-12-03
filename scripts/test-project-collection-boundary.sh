@@ -167,6 +167,11 @@ done
   assert_fails_with 1 "failed to delete project" remote_dev_delete_project "$delete_workspace" alpha alpha
 )
 [[ -d "$delete_workspace/alpha" ]] || fail "failed rm unexpectedly removed project"
+(
+  rm() { return 130; }
+  assert_fails_with 130 "failed to delete project" remote_dev_delete_project "$delete_workspace" alpha alpha
+)
+[[ -d "$delete_workspace/alpha" ]] || fail "interrupted rm unexpectedly removed project"
 
 # Optional live bind-mount regression in a disposable, *private* mount namespace.
 # If the CI runner lacks user namespaces, the deterministic parser fixtures

@@ -111,6 +111,15 @@ remote_dev_create_project() {
 remote_dev_delete_project() {
   [[ "$2" == "$3" ]] || return 2
   remote_dev_project_path "$1" "$2" >/dev/null || return 2
+  grep -Fq "Validating and deleting project: $2" "$REMOTE_DEV_TEST_DELETE_OUTPUT" || return 99
+  case "${REMOTE_DEV_TEST_DELETE_MODE:-}" in
+    fail) return 1 ;;
+    interrupt)
+      rm -f -- "$1/$2/safety-canary"
+      kill -s INT "$BASHPID"
+      return 130
+      ;;
+  esac
   rm -rf -- "$1/$2"
 }
 RUNTIME
@@ -416,6 +425,8 @@ run_menu() {
     PATH="$bin_dir:$PATH"
     WORKSPACE="$workdir/workspace"
     REMOTE_DEV_TEST_ROLE="$test_role"
+    REMOTE_DEV_TEST_DELETE_OUTPUT="$output_file"
+    REMOTE_DEV_TEST_DELETE_MODE="${REMOTE_DEV_TEST_DELETE_MODE:-}"
     REMOTE_DEV_MENU_INVOCATIONS="$invocations"
     REMOTE_DEV_MENU_RUNTIME_INVOCATIONS="$runtime_invocations"
     REMOTE_DEV_MENU_CONTEXT7_INVOCATIONS="$context7_invocations"
@@ -690,6 +701,7 @@ run_menu __unset__ $'3\n3\n1\nnew-project\n\n4\n0\n' "$output"
 assert_file_lines "$invocations" 'project deletion navigation'
 [[ ! -e "$new_project_path" ]]
 grep -Fxq 'Deleted project: new-project' "$output"
+grep -Eq '^Elapsed time: [0-9]+ seconds$' "$output"
 if (( $(grep -Fxc 'Remote Dev — Projects' "$output") < 2 )); then
   echo 'ERROR: successful deletion did not remain in the Projects menu' >&2
   exit 1
@@ -717,6 +729,21 @@ run_menu __unset__ $'3\n3\n1\n' "$output"
   echo 'ERROR: Codex deleted project after EOF during confirmation' >&2
   exit 1
 }
+# Simulate a failed deletion and SIGINT in the foreground deletion subshell.
+REMOTE_DEV_TEST_DELETE_MODE=fail run_menu __unset__ $'3\n3\n1\nnew-project\n\n4\n0\n' "$output"
+[[ -f "$new_project_path/safety-canary" ]]
+grep -Fq 'Delete project exited with status 1' "$output"
+grep -Eq '^Elapsed time: [0-9]+ seconds$' "$output"
+! grep -Fq 'Deleted project: new-project' "$output"
+REMOTE_DEV_TEST_DELETE_MODE=interrupt run_menu __unset__ $'3\n3\n1\nnew-project\n\n4\n0\n' "$output"
+[[ -d "$new_project_path" && ! -e "$new_project_path/safety-canary" ]]
+grep -Fq 'Deletion interrupted: new-project. The project may be partially deleted.' "$output"
+grep -Eq '^Elapsed time: [0-9]+ seconds$' "$output"
+! grep -Fq 'Deleted project: new-project' "$output"
+if (( $(grep -Fxc 'Remote Dev — Projects' "$output") < 2 )); then
+  echo 'ERROR: interruption did not return to the Projects menu' >&2
+  exit 1
+fi
 # Restore the original fixture layout for the subsequent project-picker tests.
 rm -rf -- "$new_project_path"
 echo 'Codex project deletion exact-name, whitespace and EOF protections: OK'
