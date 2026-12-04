@@ -4,13 +4,19 @@
 
 [English version](antigravity-remote-terminal-policy.md)
 
-## Decisión y alcance
+## Revisión vigente de la política del proveedor — 04-12-2026
+
+**Revisión de la política del proveedor (04-12-2026, #53):** el [apartado 6 de los términos adicionales](https://antigravity.google/terms) y la [FAQ oficial](https://antigravity.google/docs/faq) vigentes permiten interfaces de terceros y el uso headless, como herramienta o subagente, mediante interfaces soportadas del runtime oficial sin modificar. Prohíben usar directamente credenciales o derechos de acceso fuera de ese runtime, modificarlo o eludirlo, convertirlo en un backend de inferencia externo o compartir/revender derechos de acceso individuales. Esta redacción sustituye la restricción amplia de interfaces de terceros en planes de consumo registrada en la revisión histórica del 14-11-2026. Remote Dev mantiene su alcance más limitado: un único usuario instala expresamente el CLI oficial y utiliza su TUI interactiva en un terminal privado `ttyd`/`tmux`, con credenciales aisladas y sin redistribuir el binario propietario. Las condiciones actuales respaldan más directamente esa arquitectura, pero no certifican nuestro producto concreto ni autorizan redistribuir `agy`. No se amplía el alcance de integración ni se modifican el runtime o sus salvaguardas. La elegibilidad, las condiciones aplicables y la privacidad se revisan por separado; un incumplimiento puede causar suspensión del acceso a Antigravity. 
+
+La auditoría y decisión de noviembre se conservan a continuación como **evidencia histórica**, no como descripción de la restricción actual ni del estado vigente de los bloqueos de publicación. El alcance del proyecto aprobado por el responsable no cambia. Los apartados 3 y 5 actuales de Google describen la recopilación y tratamiento de interacciones; desactivar la telemetría no elimina todo tratamiento necesario para prestar el servicio. Pueden aplicar condiciones específicas de la cuenta o empresa. Esta revisión no es un dictamen jurídico ni modifica la fecha de revisión del inventario de componentes redistribuidos.
+
+## Decisión y alcance (base histórica del 14-11-2026)
 
 Se mantiene **el CLI oficial interactivo `agy`**, instalado a petición del usuario en el servicio aislado de Antigravity y utilizado mediante un terminal remoto privado. Sin redistribución, sin cliente alternativo del servicio y sin utilizar una cuenta de Antigravity para alimentar a Codex, Claude, OpenClaw u otro agente. Continúan vigentes la activación experimental, la separación de credenciales y los controles de integridad.
 
 Esta decisión **no** avala crear un proxy de modelos, reenviar automáticamente prompts mediante `agy -p` desde otros agentes, rotar cuentas personales ni ofrecer acceso público/multiusuario.
 
-## Evidencias oficiales y límites
+## Evidencias oficiales y límites revisados el 14-11-2026
 
 | Fuente | Qué acredita | Qué NO acredita |
 | --- | --- | --- |
@@ -66,4 +72,4 @@ Los issues [#97](https://github.com/eXPerience83/remote-dev-containers/issues/97
 - Continuar la revisión periódica en [#53](https://github.com/eXPerience83/remote-dev-containers/issues/53), que **permanece abierto**. Los bloqueos independientes [#95](https://github.com/eXPerience83/remote-dev-containers/issues/95) (persistencia tras recreación) y [#320](https://github.com/eXPerience83/remote-dev-containers/issues/320) (seguridad Chromium) siguen pendientes. Este análisis no aprueba por sí solo `stable v0.3.0`.
 - El campo `third_party/inventory.json.reviewed_on` registra revisión humana de los **componentes redistribuidos en imágenes** y no se modifica solo por esta decisión sobre uso del proveedor opcional.
 
-**Posible consulta futura a Google:** preguntar específicamente si mostrar la interfaz interactiva oficial de `agy`, instalado por el usuario, mediante un terminal privado `ttyd/tmux` con menú de inicio/reanudación y enlace OAuth local, se equipara al SSH soportado. No presentar como obtenida una autorización que no existe.
+**Propuesta histórica de consulta opcional a Google (14-11-2026):** preguntar específicamente si mostrar la interfaz interactiva oficial de `agy`, instalado por el usuario, mediante un terminal privado `ttyd/tmux` con menú de inicio/reanudación y enlace OAuth local, se equipara al SSH soportado. No presentar como obtenida una autorización que no existe.
