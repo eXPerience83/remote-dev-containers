@@ -10,6 +10,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 <!-- remote-dev-upstream-refreshes -->
 
+- 2026-12-04 — Codex CLI 0.173.0 → 0.174.0; GitHub CLI 2.106.0 → 2.106.1.
+
 ### Renovate image refreshes
 
 <!-- remote-dev-renovate-runtime-refreshes:start -->
