@@ -119,6 +119,7 @@ jobs:
           python3 scripts/test-browser-config.py
           python3 scripts/test-browser-sandbox.py
           python3 scripts/test_chromium_sbom_evidence.py
+          python3 scripts/test_ubuntu_source_index.py
           python3 scripts/validate-playwright-lock.py
           python3 scripts/test-validate-playwright-lock.py
           python3 scripts/test_playwright_upstream.py
@@ -316,6 +317,12 @@ jobs:
           "$RUNNER_TEMP/remote-dev-spdx-validator/bin/pyspdxtools" -i sbom-base.spdx.json
           "$RUNNER_TEMP/remote-dev-spdx-validator/bin/pyspdxtools" -i sbom-remote-dev.spdx.json
 
+      - name: Derive Ubuntu source locators from validated SPDX
+        run: |
+          set -euo pipefail
+          python3 scripts/ubuntu-source-index.py sbom-base.spdx.json ubuntu-sources-base.json
+          python3 scripts/ubuntu-source-index.py sbom-remote-dev.spdx.json ubuntu-sources-remote-dev.json
+
       - name: Scan base image for critical vulnerabilities
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -394,6 +401,8 @@ jobs:
           path: |
             sbom-base.spdx.json
             sbom-remote-dev.spdx.json
+            ubuntu-sources-base.json
+            ubuntu-sources-remote-dev.json
             chromium-evidence-base.json
             chromium-evidence-remote-dev.json
             trivy-base.json
