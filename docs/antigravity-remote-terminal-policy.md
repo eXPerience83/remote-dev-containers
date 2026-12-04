@@ -4,13 +4,19 @@
 
 [Versión española](antigravity-remote-terminal-policy.es.md)
 
-## Decision and exact scope
+## Current provider-policy review — 2026-12-04
+
+**Provider-policy re-review (2026-12-04, #53):** The current [Antigravity Additional Terms §6](https://antigravity.google/terms) and [FAQ](https://antigravity.google/docs/faq) permit third-party interfaces and headless/tool/subagent use through the unmodified official runtime's supported interfaces. They prohibit using service credentials or entitlements directly outside that runtime, modifying or bypassing it, repurposing it as a raw model proxy for an external agent loop or inference backend, or pooling/reselling individual entitlements. This supersedes the broad consumer-wrapper restriction recorded in the historical 2026-11-14 review. Remote Dev retains its narrower existing support: a single user explicitly installs the official CLI and operates its interactive TUI in a private `ttyd`/`tmux` terminal, with isolated vendor credentials and no proprietary binary redistribution. The current wording supports that architecture more directly; it is not individual certification of Remote Dev or permission to redistribute `agy`. No new integrations, runtime changes or policy relaxation are authorized. Account eligibility, applicable provider terms and privacy obligations remain separate; violations may lead to suspension of Antigravity access.
+
+The November audit and owner decision below are retained as **historical evidence**, not a description of today's provider restriction or current status of the release gates. The owner-approved product scope remains unchanged. Google's current §3/§5 also describe collection and processing of interactions; turning off telemetry does not stop all processing needed to operate the service. Separate enterprise/account terms may apply. This review is not a legal opinion and does not change the distributed-image inventory's review date.
+
+## Decision and exact scope (2026-11-14 historical baseline)
 
 Keep the **official interactive `agy` TUI** available in the isolated Antigravity role, with explicit opt-in, private user-initiated installation, and unchanged security, vendor-account and non-affiliation boundaries. This does **not** certify the environment as an officially Google-approved third-party application; the broad Antigravity additional terms remain applicable.
 
 The supported Remote Dev pattern is a **single-user, privately accessed remote terminal** in which the account holder interacts with Google's own CLI. It must not be broadened by inference to using consumer Antigravity OAuth as a model backend for Codex, Claude, OpenClaw or other third-party agents, multiplexing accounts for third parties, automating consumer account rotation, or exposing a public shared model gateway.
 
-## Source hierarchy — what the provider actually says
+## Source hierarchy — evidence as reviewed on 2026-11-14
 
 | Source | Direct evidence | Limitation |
 | --- | --- | --- |
@@ -67,6 +73,6 @@ A normal browser terminal may nonetheless see/display prompts in terminal I/O: p
 - Re-review in [#53](https://github.com/eXPerience83/remote-dev-containers/issues/53) if the upstream terms/FAQ/installer/auth model materially changes, new terminal infrastructure alters the data flow, or Google clarifies the exact use. #53 stays open as standing maintenance. No blanket stable-release approval: [#95](https://github.com/eXPerience83/remote-dev-containers/issues/95) and [#320](https://github.com/eXPerience83/remote-dev-containers/issues/320) retain their technical gates.
 - The `reviewed_on` field in `third_party/inventory.json` refers to human review of **distributed image components**. Do not advance it merely because the owner decided this **optional-provider use policy**.
 
-## Provider clarification (optional; not a shipping requirement of this decision)
+## Historical optional provider-clarification proposal (2026-11-14)
 
 Ask Google specifically whether a **single-user, private `ttyd`/`tmux` terminal displaying the official interactive TUI of a separately user-installed `agy` process** is treated like SSH access or like the prohibited third-party agent wrapping. State that launch menus and a local OAuth-URL popup exist. Do not imply Google has answered this precise question.
