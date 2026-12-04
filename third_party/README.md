@@ -56,6 +56,22 @@ CI compares distributed tool version keys in `versions.env` with the declarative
 
 Generated SPDX SBOM files are uploaded with CI artifacts as a supplementary omission check. Because Trivy does not identify the raw Playwright-provisioned Chromium executable as a package, `scripts/chromium-sbom-evidence.py` validates both built images and records an additional, explicitly labeled Chromium Headless Shell package and executable identity in each SPDX, with the browser version, source URL, pinned archive SHA-256 and the installed binary and full notice SHA-256. The evidence is also published separately as `chromium-evidence-*.json`. This is inventory/provenance metadata, **not** a vulnerability scan of Chromium and not proof that no browser CVEs exist. The exact ZIP's complete `LICENSE.headless_shell` is copied into `runtime/chromium/`, included in the inventory and protected by a negative notice test. Generated SPDX inventories do not replace upstream notices or the human review in #53.
 
+## Ubuntu source access
+
+Treat Ubuntu's official base and APT packages as a platform for maintenance; each package retains its own terms. Keep the existing package copyright files and common licenses. [Microsoft's Linux legal metadata instructions](https://github.com/microsoft/containerregistry/blob/main/legal/Linux-Legal-Metadata.md) illustrate how to use native package metadata rather than maintain another manual inventory.
+
+The existing Build/Edge/Stable workflows derive `ubuntu-sources-base.json` and `ubuntu-sources-remote-dev.json` from their validated SPDX reports, using only Python's standard library. Each contains the image identity reported by the SPDX, its SHA-256, exact Ubuntu source names and versions, the related binary SPDX IDs and version-specific Launchpad source release locators. Different versions remain distinct; missing source identity fails visibly. This is an offline lookup index, not a list of verified downloads or a legal approval. The `source_access_verified` field is always false.
+
+To reproduce it from a downloaded report:
+
+```sh
+python3 scripts/ubuntu-source-index.py sbom-publish-remote-dev.spdx.json ubuntu-sources-remote-dev.json
+```
+
+For actual redistribution, use the exact image's index and [Ubuntu source retrieval guidance](https://ubuntu.com/project/docs/contributors/setup/get-the-source-of-a-package/) (APT source indexes, Launchpad and [Ubuntu Snapshot Service](https://snapshot.ubuntu.com/)) to locate the complete corresponding sources and verify their availability and applicable terms. An inherited version may have disappeared from the live archive or from the build-date snapshot. The final image's installed-package SPDX does not establish coverage of every inherited layer or non-APT component. Resolve missing versions, applicable source/relinking obligations and retention before distributing the relevant binary; use a separately retained source copy only where needed. GPLv3 section 6(d) allows third-party source servers with equivalent access and clear directions, but the distributor remains responsible; GPLv2 conditions differ ([GNU FAQ](https://www.gnu.org/licenses/gpl-faq.html)). Do not claim that a link, a successful HTTP request or an index alone is sufficient.
+
+Keep exact published-image SPDX reports, source locators and digest mapping available alongside release information, not solely expiring Actions artifacts. The owner must establish the applicable public source-access mechanism before promotion; the Stable workflow rebuilds images and promotes tags before preparing a draft, so a prior Edge index or a private draft alone cannot satisfy that gate. Use the actual Stable reports when attaching evidence to its release. This change only generates evidence in existing reports; it does not change promotion or release permissions, automatically publish assets, download source archives, or close #426/#53. The [Canonical IP policy](https://canonical.com/legal/intellectual-property-policy) remains separate from individual package licenses.
+
 ## Distribution boundaries
 
 The base image contains Ubuntu packages, GitHub CLI, ttyd, mise, Python, Node.js, npm, uv, the isolated Ruff/pytest/pre-commit CLI environments, Mike Farah yq, shfmt and actionlint. The final image adds OpenAI Codex CLI.

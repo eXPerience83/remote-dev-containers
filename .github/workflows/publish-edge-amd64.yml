@@ -237,6 +237,12 @@ jobs:
           "$RUNNER_TEMP/remote-dev-spdx-validator/bin/pyspdxtools" -i sbom-publish-base.spdx.json
           "$RUNNER_TEMP/remote-dev-spdx-validator/bin/pyspdxtools" -i sbom-publish-remote-dev.spdx.json
 
+      - name: Derive Ubuntu source locators from validated SPDX
+        run: |
+          set -euo pipefail
+          python3 scripts/ubuntu-source-index.py sbom-publish-base.spdx.json ubuntu-sources-base.json
+          python3 scripts/ubuntu-source-index.py sbom-publish-remote-dev.spdx.json ubuntu-sources-remote-dev.json
+
       - name: Scan exact edge base candidate for critical vulnerabilities
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -271,6 +277,8 @@ jobs:
           path: |
             sbom-publish-base.spdx.json
             sbom-publish-remote-dev.spdx.json
+            ubuntu-sources-base.json
+            ubuntu-sources-remote-dev.json
             chromium-evidence-publish-base.json
             chromium-evidence-publish-remote-dev.json
             trivy-publish-base.json
