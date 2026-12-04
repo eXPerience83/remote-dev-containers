@@ -144,7 +144,7 @@
     },
     {
       "id": "mise",
-      "version": "2026.12.2",
+      "version": "2026.12.3",
       "packaging": "raw-binary",
       "repository_notices": [
         {
@@ -156,16 +156,16 @@
       "architecture_legal_sets_equal": true,
       "architectures": {
         "amd64": {
-          "asset_url": "https://github.com/jdx/mise/releases/download/v2026.12.2/mise-v2026.12.2-linux-x64",
-          "asset_sha256": "dac16fb5eb713f043378f016d1c0b62119e19023e6a469e56504f0f10cb1bab5",
-          "asset_size": 202664528,
+          "asset_url": "https://github.com/jdx/mise/releases/download/v2026.12.3/mise-v2026.12.3-linux-x64",
+          "asset_sha256": "81d651c94870c76e34958b41ddf9b8ff5fa7aec0bd0a496b2c141c1d1cb75640",
+          "asset_size": 205400608,
           "archive_member_count": null,
           "legal_members": []
         },
         "arm64": {
-          "asset_url": "https://github.com/jdx/mise/releases/download/v2026.12.2/mise-v2026.12.2-linux-arm64",
-          "asset_sha256": "66c361edebb8c9d348db2772b6d585fbe1d8aaf28bf35786773a5fbe012420f7",
-          "asset_size": 174334720,
+          "asset_url": "https://github.com/jdx/mise/releases/download/v2026.12.3/mise-v2026.12.3-linux-arm64",
+          "asset_sha256": "6bb0706a6a4b227ea8e8994b160e7ee9659ebc5c2d1105c5eb28f9300fa5cdec",
+          "asset_size": 174752800,
           "archive_member_count": null,
           "legal_members": []
         }
@@ -173,7 +173,7 @@
     },
     {
       "id": "uv",
-      "version": "0.13.12",
+      "version": "0.13.13",
       "packaging": "tar.gz",
       "repository_notices": [
         {
@@ -183,23 +183,23 @@
         },
         {
           "path": "third_party/components/uv/LICENSE-MIT",
-          "sha256": "860e3d7a86b84e6a7012c7a635fc64df475cebc6cce34dfeb73a5982ec58176c",
-          "size": 1077
+          "sha256": "1cc45f0d9906624c92d834f7890c75f1f6fc6e5216743a8a26cb089dd0ca72b3",
+          "size": 1108
         }
       ],
       "architecture_legal_sets_equal": true,
       "architectures": {
         "amd64": {
-          "asset_url": "https://github.com/astral-sh/uv/releases/download/0.13.12/uv-x86_64-unknown-linux-gnu.tar.gz",
-          "asset_sha256": "0bc2e0afabc7791518b20545e54bc5dec8c401b4063ce4b5060133a73210f8ee",
-          "asset_size": 17324785,
+          "asset_url": "https://github.com/astral-sh/uv/releases/download/0.13.13/uv-x86_64-unknown-linux-gnu.tar.gz",
+          "asset_sha256": "f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9",
+          "asset_size": 17316400,
           "archive_member_count": 3,
           "legal_members": []
         },
         "arm64": {
-          "asset_url": "https://github.com/astral-sh/uv/releases/download/0.13.12/uv-aarch64-unknown-linux-gnu.tar.gz",
-          "asset_sha256": "33566e9a9736a658745e843cae59e9d749c46b370ec1a96394a1bbae4cfc64bc",
-          "asset_size": 16358414,
+          "asset_url": "https://github.com/astral-sh/uv/releases/download/0.13.13/uv-aarch64-unknown-linux-gnu.tar.gz",
+          "asset_sha256": "0fde2c32458c8679c6abfd391a99a3c313527d777859ac2331aa9882bff0aa9e",
+          "asset_size": 16264870,
           "archive_member_count": 3,
           "legal_members": []
         }
