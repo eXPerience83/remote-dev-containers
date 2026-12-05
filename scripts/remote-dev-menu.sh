@@ -1087,6 +1087,7 @@ About & licenses
 3) Bundled license and notice files
 4) Ubuntu package licenses
 5) Optional tools and external services
+6) Source code access and downloads
 0) Back
 MENU
     read -r -p "> " choice || return 0
@@ -1109,6 +1110,7 @@ MENU
         } | LC_ALL=C sort | select_license_file || pause_for_menu
         ;;
       5) license_pager -- "$notice_root/third_party/optional-agents.md" || pause_for_menu ;;
+      6) license_pager -- "$notice_root/third_party/README.md" || pause_for_menu ;;
       0) return 0 ;;
       *) sleep 1 ;;
     esac
