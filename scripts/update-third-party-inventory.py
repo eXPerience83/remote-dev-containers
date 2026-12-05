@@ -165,8 +165,20 @@ def playwright_archive_inventory(
     return chromium, version
 
 
+def check_ttyd_native_notices(inventory: dict[str, Any], versions: dict[str, str]) -> None:
+    """Require explicit native dependency notice review for a new ttyd release."""
+    version = versions.get("TTYD_VERSION")
+    if version is None:
+        return
+    records = [c for c in inventory["components"]
+               if isinstance(c, dict) and c.get("id") == "ttyd-native-dependencies"]
+    if len(records) != 1 or records[0].get("version") != version:
+        fail(f"ttyd {version} native dependency notices require manual review")
+
+
 def check_inventory(root: Path, inventory: dict[str, Any], versions: dict[str, str]) -> None:
     """Check version alignment and repository-document source contracts."""
+    check_ttyd_native_notices(inventory, versions)
     seen_keys: set[str] = set()
     for component in inventory["components"]:
         if not isinstance(component, dict):
@@ -218,6 +230,7 @@ def check_inventory(root: Path, inventory: dict[str, Any], versions: dict[str, s
 
 def update_inventory(root: Path, inventory: dict[str, Any], versions: dict[str, str]) -> bool:
     """Refresh changed versions and their repository-preserved legal documents."""
+    check_ttyd_native_notices(inventory, versions)
     changed = False
     cli_manifest = root / "third_party/components/python-clis/manifest.json"
     if cli_manifest.exists():
