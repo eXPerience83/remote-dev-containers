@@ -44,6 +44,8 @@ For a version update to a **distributed image component**, the same pull request
 5. pass `scripts/validate-third-party-inventory.sh` and the component-specific notice validators;
 6. build both images and pass `remote-dev-notices --check`.
 
+When a Python standalone artifact changes, review its exact release and build identity, Berkeley DB/CPython source references and any changed linked-module or patch requirements in the same dependency-update PR. Reuse the existing artifact manifest and notice review; archive only missing required sources and update the directions before distributing that version. A version match alone does not establish an unchanged build.
+
 Explicit non-distributed review metadata is maintained separately from that image-inventory contract. Changing such a pin still requires the owning legal/privacy/supply-chain review and focused tests, but must not create a fake distributed-component inventory entry.
 
 Renovate owns standard dependency references that it understands directly, such as Dockerfile frontend images, the Ubuntu base image and pinned GitHub Actions. The custom upstream workflow owns Codex, GitHub CLI, ttyd, mise, Python, Node.js, npm, uv and the six PR2 validation CLIs because those updates also require architecture-specific digests, runtime-lock regeneration and legal-inventory synchronization. It also owns detection/proposal of reviewed metadata for optional Context7 CLI and, once #83 is complete, Antigravity review evidence without turning either optional agent into image content. Each dependency has one automation owner.
@@ -55,6 +57,23 @@ Changed legal text and changed packaging evidence are never accepted silently: t
 CI compares distributed tool version keys in `versions.env` with the declarative image inventory. Explicitly documented non-distributed review metadata such as `CONTEXT7_CLI_VERSION` and `CONTEXT7_CLI_SRI_SHA512` is excluded from that equality check and validated by its owning feature tests. A new **distributed** pinned tool still requires an explicit inventory entry; the validator does not implement a general-purpose Docker or shell parser.
 
 Generated SPDX SBOM files are uploaded with CI artifacts as a supplementary omission check. Because Trivy does not identify the raw Playwright-provisioned Chromium executable as a package, `scripts/chromium-sbom-evidence.py` validates both built images and records an additional, explicitly labeled Chromium Headless Shell package and executable identity in each SPDX, with the browser version, source URL, pinned archive SHA-256 and the installed binary and full notice SHA-256. The evidence is also published separately as `chromium-evidence-*.json`. This is inventory/provenance metadata, **not** a vulnerability scan of Chromium and not proof that no browser CVEs exist. The exact ZIP's complete `LICENSE.headless_shell` is copied into `runtime/chromium/`, included in the inventory and protected by a negative notice test. Generated SPDX inventories do not replace upstream notices or the human review in #53.
+
+## Obtaining third-party source files
+
+The public [third-party source archive](https://github.com/eXPerience83/third-party-sources/releases) provides original source files and checksum manifests without a GitHub account or fee. The links below refer to specific source sets, not to all versions of every image. These instructions are also available offline through the shared About & licenses menu or the command `remote-dev-notices`.
+
+- **Ubuntu:** download the archive and checksum files from the [208-package Ubuntu source set](https://github.com/eXPerience83/third-party-sources/releases/tag/ubuntu-2406eb4b31c6). Compare the actual image's installed source package/version pairs with `source-pairs.tsv` and consult the [shared Ubuntu catalog](https://github.com/eXPerience83/third-party-sources/blob/main/catalog.json) for additional sets. The exact installed pairs can be obtained offline with:
+
+  ```sh
+  dpkg-query -W -f='${db:Status-Status}\t${source:Package}\t${source:Version}\n' \
+    | awk -F '\t' '$1 == "installed" {print $2 "\t" $3}' \
+    | LC_ALL=C sort -u
+  ```
+
+  Download the archive and `SHA256SUMS` into one directory and run `sha256sum -c SHA256SUMS`. After extraction, verify the individual source files with the included `SOURCE-SHA256SUMS`.
+- **Python and Berkeley DB:** for the Astral standalone build release 20261026, download CPython 3.14.10, CPython 3.15.2, Berkeley DB 6.0.19 and the exact Astral build recipe/patch tree from [Python and Berkeley DB sources](https://github.com/eXPerience83/third-party-sources/releases/tag/python-build-standalone-20261026). Download all five assets and run `sha256sum -c SHA256SUMS`. The [version-specific source manifest](https://github.com/eXPerience83/third-party-sources/blob/main/manifests/python-build-standalone-20261026.json) records the source identities and the upstream build commit. Compare the image's Python versions (`remote-dev-notices --versions`) and its bundled `components/python-build-standalone/manifest.json` and `components/python-build-standalone-315/manifest.json` release identities with that manifest. The bundled Berkeley DB Sleepycat license clause 3 requires source-access information for the DB software and accompanying software that uses it. This archive supplies the identified original sources and build recipe for that set; other linked-module or historical obligations may require additional files.
+
+If a shipped version or build identity is not represented, or a required source is missing or inaccessible, contact the maintainer through [source-access issue #426](https://github.com/eXPerience83/remote-dev-containers/issues/426). Do not substitute a newer source version. The published sets are verified for public retrieval, not a certification of complete corresponding-source coverage of all images. Applicable equivalent-access, relinking and retention requirements remain separate.
 
 ## Ubuntu source access
 

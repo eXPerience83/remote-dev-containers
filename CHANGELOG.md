@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Add an offline source-access guide to the existing About & licenses menu, with version-specific Ubuntu, Python and Berkeley DB archive links and checksum verification instructions (#426).
+
 ### Automated upstream refreshes
 
 <!-- remote-dev-upstream-refreshes -->

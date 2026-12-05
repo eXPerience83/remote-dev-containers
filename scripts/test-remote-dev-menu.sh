@@ -834,7 +834,7 @@ echo 'Shell 0 Exit and 4 legacy alias: OK'
 
 # Licenses are read-only and use the same navigation in agent and recovery menus.
 for test_role in codex shell; do
-  run_menu __unset__ $'L\n1\n2\n3\n4\n5\n0\n0\n' "$output" "$test_role"
+  run_menu __unset__ $'L\n1\n2\n3\n4\n5\n6\n0\n0\n' "$output" "$test_role"
   grep -Fxq 'L) About & licenses...' "$output"
   grep -Fxq '0) Exit this tmux session' "$output"
   grep -Fxq 'License view: /usr/share/doc/remote-dev/LICENSE' "$output"
@@ -844,6 +844,8 @@ for test_role in codex shell; do
   grep -Eq '^License view: /usr/share/(common-licenses/|doc/[^/]+/copyright$)' "$output"
   grep -Fxq 'License view: /usr/share/doc/remote-dev/third_party/components/fixture/LICENSE' "$output"
   grep -Fxq 'License view: /usr/share/doc/remote-dev/third_party/optional-agents.md' "$output"
+  grep -Fxq '6) Source code access and downloads' "$output"
+  grep -Fxq 'License view: /usr/share/doc/remote-dev/third_party/README.md' "$output"
   assert_hardening_count 0
   REMOTE_DEV_TEST_CANCEL_LICENSE=1 run_menu __unset__ $'l\n3\n0\n0\n' "$output" "$test_role"
   if grep -Fq 'License view:' "$output"; then

@@ -328,7 +328,8 @@ def assert_full_nested_menu_contract() -> None:
     if options(function("show_license_menu")) != {
         1: "Project license", 2: "Bundled tool inventory",
         3: "Bundled license and notice files", 4: "Ubuntu package licenses",
-        5: "Optional tools and external services", 0: "Back",
+        5: "Optional tools and external services",
+        6: "Source code access and downloads", 0: "Back",
     }:
         raise AssertionError("license menu navigation drifted")
     if "bash --login" not in shell or "run_github_login" not in shell:

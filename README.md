@@ -90,4 +90,4 @@ A **source version**, an Edge build label, the **OCI index digest**, and its AMD
 | Releases and project status | [Release guide](docs/releases.md) · [Changelog](CHANGELOG.md) · [Project status](PROJECT_STATUS.md) · [Roadmap](docs/roadmap.md) |
 | Help improve the project | [Contributing](CONTRIBUTING.md) · [Report an issue](https://github.com/eXPerience83/remote-dev-containers/issues) · [Security policy](SECURITY.md) |
 
-Project code is licensed under [Apache-2.0](LICENSE); bundled third-party tools and optional vendor software have their **own** licenses, notices and terms. See [`NOTICE`](NOTICE) and [`third_party/`](third_party/).
+Project code is licensed under [Apache-2.0](LICENSE); bundled third-party tools and optional vendor software have their **own** licenses, notices and terms. See [`NOTICE`](NOTICE) and [`third_party/`](third_party/). See also the [source-access guide](third_party/README.md#obtaining-third-party-source-files) for exact archived versions and checksum instructions. In a running image, use `remote-dev-notices` or `L) About & licenses...` → `6) Source code access and downloads`.
