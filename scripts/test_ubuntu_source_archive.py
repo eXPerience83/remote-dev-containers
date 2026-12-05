@@ -1,4 +1,5 @@
 import hashlib
+from http.client import IncompleteRead
 import importlib.util
 import json
 from pathlib import Path
@@ -59,6 +60,23 @@ class ArchiveTests(unittest.TestCase):
                 report = module.compare({("bash", "1.0")}, fetch)
                 self.assertEqual(report["status"], "unknown")
                 self.assertEqual(report["matched_pairs"], 0)
+
+    def test_interrupted_metadata_read(self):
+        raw = b"bash\t1.0\n"
+        fetch = retrieve([entry("broken", raw), entry("good", raw)], {"good": raw})
+
+        for interrupted in (module.CATALOG, f"{module.RELEASES}/broken/source-pairs.tsv"):
+            def interrupted_fetch(url, *, head=False):
+                if url == interrupted:
+                    raise IncompleteRead(b"partial")
+                return fetch(url, head=head)
+
+            with self.subTest(url=interrupted):
+                report = module.compare({("bash", "1.0")}, interrupted_fetch)
+                self.assertEqual(report["status"], "unknown")
+                self.assertEqual(report["unavailable_sets_or_catalog"], 1)
+                self.assertEqual(report["checked_release_tags"], [] if interrupted == module.CATALOG else ["good"])
+                self.assertFalse(report["source_access_verified"])
 
     def test_bad_manifest(self):
         for raw in (b"", b"../bash\t1.0\n", b"bash\t1.0\nbash\t1.0\n"):
