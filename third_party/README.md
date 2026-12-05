@@ -44,6 +44,8 @@ For a version update to a **distributed image component**, the same pull request
 5. pass `scripts/validate-third-party-inventory.sh` and the component-specific notice validators;
 6. build both images and pass `remote-dev-notices --check`.
 
+The ttyd Linux release binaries use the upstream static native dependency recipe. The [native dependency notices](components/ttyd/NATIVE-NOTICES.txt) preserve the exact recipe-selected library versions and original license texts, separately from ttyd's own MIT license and the OSC52 client. A changed `TTYD_VERSION` requires manual review of the upstream build recipe, dependency notices and the `ttyd-native-dependencies` inventory version before the existing updater proceeds. Do not mechanically replace the ttyd version in the dependency notice provenance. The musl toolchain/compiler runtime attribution and complete linked dependency closure remain under #426 review.
+
 When a Python standalone artifact changes, review its exact release and build identity, Berkeley DB/CPython source references and any changed linked-module or patch requirements in the same dependency-update PR. Reuse the existing artifact manifest and notice review; archive only missing required sources and update the directions before distributing that version. A version match alone does not establish an unchanged build.
 
 Explicit non-distributed review metadata is maintained separately from that image-inventory contract. Changing such a pin still requires the owning legal/privacy/supply-chain review and focused tests, but must not create a fake distributed-component inventory entry.
