@@ -120,6 +120,7 @@ jobs:
           python3 scripts/test-browser-sandbox.py
           python3 scripts/test_chromium_sbom_evidence.py
           python3 scripts/test_ubuntu_source_index.py
+          python3 scripts/test_ubuntu_source_archive.py
           python3 scripts/validate-playwright-lock.py
           python3 scripts/test-validate-playwright-lock.py
           python3 scripts/test_playwright_upstream.py
@@ -326,6 +327,7 @@ jobs:
             --entrypoint /usr/bin/dpkg-query remote-dev:local -W -f='${db:Status-Status}\t${source:Package}\t${source:Version}\n' > "$RUNNER_TEMP/ubuntu-dpkg-remote-dev.tsv"
           python3 scripts/ubuntu-source-index.py sbom-base.spdx.json ubuntu-sources-base.json --dpkg "$RUNNER_TEMP/ubuntu-dpkg-base.tsv"
           python3 scripts/ubuntu-source-index.py sbom-remote-dev.spdx.json ubuntu-sources-remote-dev.json --dpkg "$RUNNER_TEMP/ubuntu-dpkg-remote-dev.tsv"
+          python3 scripts/check-ubuntu-source-archive.py ubuntu-sources-base.json ubuntu-sources-remote-dev.json --output ubuntu-source-archive-comparison.json
 
       - name: Scan base image for critical vulnerabilities
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -407,6 +409,7 @@ jobs:
             sbom-remote-dev.spdx.json
             ubuntu-sources-base.json
             ubuntu-sources-remote-dev.json
+            ubuntu-source-archive-comparison.json
             chromium-evidence-base.json
             chromium-evidence-remote-dev.json
             trivy-base.json
