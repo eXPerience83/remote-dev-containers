@@ -1,0 +1,70 @@
+import hashlib
+import importlib.util
+import json
+from pathlib import Path
+import unittest
+
+spec = importlib.util.spec_from_file_location("archive", Path(__file__).with_name("check-ubuntu-source-archive.py"))
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+
+
+def entry(tag, raw, **changes):
+    row = {"distribution": "ubuntu", "scope": "installed-source-pairs", "state": "published",
+           "public_download_verified_on": "2026-12-05", "release_tag": tag, "archive": "sources.tar",
+           "manifest_sha256": hashlib.sha256(raw).hexdigest()}
+    row.update(changes)
+    return row
+
+
+def retrieve(entries, manifests, *, unavailable=()):
+    def fetch(url, *, head=False):
+        if url == module.CATALOG:
+            return json.dumps({"schema_version": 1, "sets": entries}).encode()
+        tag = url.split("/")[-2]
+        if tag in unavailable:
+            raise OSError("unavailable")
+        return None if head else manifests[tag]
+    return fetch
+
+
+class ArchiveTests(unittest.TestCase):
+    def test_match_and_delta(self):
+        raw = b"bash\t1.0\n"
+        fetch = retrieve([entry("one", raw)], {"one": raw})
+        self.assertEqual(module.compare({("bash", "1.0")}, fetch)["status"], "matched")
+        report = module.compare({("bash", "1.0"), ("bash", "2.0")}, fetch)
+        self.assertEqual(report["status"], "unmatched")
+        self.assertEqual(report["unmatched_pairs"], [["bash", "2.0"]])
+        self.assertFalse(report["source_access_verified"])
+
+    def test_union_and_draft_wrong_distribution(self):
+        old, new = b"bash\t1.0\n", b"bash\t2.0\n"
+        other = b"bash\t3.0\n"
+        rows = [entry("old", old), entry("new", new), entry("draft", other, state="staged"),
+                entry("debian", other, distribution="debian")]
+        report = module.compare({("bash", "1.0"), ("bash", "2.0"), ("bash", "3.0")},
+                                retrieve(rows, {"old": old, "new": new}))
+        self.assertEqual(report["matched_pairs"], 2)
+        self.assertEqual(report["unmatched_pairs"], [["bash", "3.0"]])
+        self.assertEqual(report["checked_release_tags"], ["new", "old"])
+
+    def test_unavailable_and_bad_hash(self):
+        raw = b"bash\t1.0\n"
+        for fetch in (retrieve([entry("one", raw)], {}, unavailable=("one",)),
+                      retrieve([entry("one", raw)], {"one": b"wrong"}),
+                      retrieve([entry("one", raw, state="staged")], {}),
+                      lambda url: b"{}"):
+            with self.subTest(fetch=fetch):
+                report = module.compare({("bash", "1.0")}, fetch)
+                self.assertEqual(report["status"], "unknown")
+                self.assertEqual(report["matched_pairs"], 0)
+
+    def test_bad_manifest(self):
+        for raw in (b"", b"../bash\t1.0\n", b"bash\t1.0\nbash\t1.0\n"):
+            with self.subTest(raw=raw), self.assertRaises(ValueError):
+                module.parse_pairs(raw)
+
+
+if __name__ == "__main__":
+    unittest.main()
