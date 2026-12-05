@@ -2,6 +2,7 @@
 """Advisory comparison of installed Ubuntu source identities with public archives."""
 import argparse
 import hashlib
+from http.client import HTTPException
 import json
 from pathlib import Path
 import re
@@ -56,12 +57,12 @@ def compare(required, retrieve=fetch):
                     raise ValueError("Source manifest hash mismatch")
                 pairs = parse_pairs(raw)
                 retrieve(f"{base}/{archive}", head=True)
-            except (OSError, ValueError, KeyError, TypeError):
+            except (OSError, HTTPException, ValueError, KeyError, TypeError):
                 unavailable += 1
                 continue
             available.update(pairs)
             checked.append(tag)
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+    except (OSError, HTTPException, ValueError, KeyError, TypeError, AttributeError):
         unavailable += 1
     unmatched = required - available
     status = "unknown" if unavailable or not checked else ("unmatched" if unmatched else "matched")
