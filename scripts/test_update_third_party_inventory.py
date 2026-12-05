@@ -154,6 +154,22 @@ class UpdaterContractTests(unittest.TestCase):
                 self.updater.check_inventory,
                 root, result, {"PLAYWRIGHT_MCP_VERSION": version})
 
+    def test_ttyd_native_notices_require_matching_release(self) -> None:
+        record = {"id": "ttyd-native-dependencies", "version": "1.7.7"}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            versions = {"TTYD_VERSION": "1.7.7"}
+            inventory = {"components": [record]}
+            self.updater.check_inventory(root, inventory, versions)
+            self.assertFalse(self.updater.update_inventory(root, inventory, versions))
+            for invalid in ({"components": []}, inventory):
+                pins = {"TTYD_VERSION": "1.7.8"}
+                with mock.patch.object(self.updater, "download_notice") as fetch:
+                    self.assert_rejected(self.updater.check_inventory, root, invalid, pins)
+                    self.assert_rejected(self.updater.update_inventory, root, invalid, pins)
+                    fetch.assert_not_called()
+            self.assertFalse((root / "third_party").exists())
+
     def test_update_rejects_duplicate_keys_before_downloads(self) -> None:
         inventory = {
             "components": [
