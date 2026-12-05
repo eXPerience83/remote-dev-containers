@@ -2,10 +2,10 @@
 """Read-only Chromium security triage signals, never a vulnerability verdict."""
 from __future__ import annotations
 
+import http.client
 import json
 import re
 import sys
-import urllib.error
 import urllib.request
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -99,7 +99,8 @@ def recent_kev(data: dict, today: date) -> tuple[list[tuple[str, str]], str]:
 
 def main() -> int:
     today = datetime.now(timezone.utc).date()
-    errors = (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError)
+    errors = (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError,
+              http.client.HTTPException)
     print("### Chromium security triage (advisory only)")
     print("No version comparison, KEV match, or absence of matches establishes affected/fixed status.")
     try:
