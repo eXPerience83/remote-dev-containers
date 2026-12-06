@@ -312,6 +312,8 @@ def main() -> int:
     mode.add_argument("--install-external", action="store_true",
                       help="explicit install into dedicated writable browser storage")
     args = parser.parse_args()
+    _check(args.record_integrity or args.verify or args.install_external,
+           "select explicit build inspection, verification or external installation")
     _check(os.geteuid() == 0, "root installation or verification required")
     os.umask(0o022)
     _check(platform.machine().lower() == ARCH_MACHINE[args.arch],
@@ -334,6 +336,7 @@ def main() -> int:
     if args.record_integrity:
         _check(not INTEGRITY.exists() and not INTEGRITY.is_symlink(),
                "immutable receipt already exists")
+        _check(not any(root.iterdir()), "build inspection requires empty browser root")
     with locked_external_root(root) if args.install_external else nullcontext():
         if args.install_external:
             # Even direct CLI invocation gets a minimal environment. Root is
@@ -355,6 +358,18 @@ def main() -> int:
             json.dump(record, stream, sort_keys=True, indent=2)
             stream.write("\n")
         INTEGRITY.chmod(0o444)
+        notice = Path("/usr/share/doc/remote-dev/third_party/optional/chromium/LICENSE.headless_shell")
+        source = (target / entry["executable"]).parent / "LICENSE.headless_shell"
+        _check(source.is_file() and source.stat().st_size >= 100_000,
+               "missing complete browser notice")
+        notice.parent.mkdir(parents=True, exist_ok=True)
+        with notice.open("xb") as stream, source.open("rb") as original:
+            shutil.copyfileobj(original, stream)
+        notice.chmod(0o444)
+        # Same Docker RUN as download/extraction, before a layer can be committed.
+        # The receipt retains exact file identity for subsequent user installation.
+        shutil.rmtree(target)
+        _check(not any(root.iterdir()), "browser payload remains after build inspection")
     return 0
 
 

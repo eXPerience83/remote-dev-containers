@@ -8,6 +8,8 @@ Node/Chromium. No ports or project mounts are added.
 from __future__ import annotations
 
 import ctypes
+import json
+import re
 import os
 import select
 import time
@@ -26,6 +28,7 @@ IMAGE_NODE = "/usr/local/lib/remote-dev/node"
 MCP_ENTRY = "/opt/remote-dev/playwright/node_modules/@playwright/mcp/cli.js"
 MCP_CONFIG = "/usr/share/remote-dev/playwright-mcp.json"
 BROWSER_ASSETS = "/opt/remote-dev/playwright-browsers"
+BROWSER_MANIFEST = "/usr/share/remote-dev/browser-archives.json"
 TMP_ROOT = "/run"
 LL_CREATE, LL_ADD, LL_RESTRICT = 444, 445, 446  # x86_64 and aarch64
 LL_VERSION, LL_PATH_RULE = 1, 1
@@ -89,6 +92,22 @@ def valid_scratch(scratch: str) -> bool:
     return stat.S_ISDIR(entry.st_mode) and entry.st_uid == UID
 
 
+def selected_browser_root() -> str:
+    """Only the image-pinned revision receives read/execute grants."""
+    arch = {"x86_64": "amd64", "aarch64": "arm64"}.get(os.uname().machine)
+    try:
+        manifest = json.loads(Path(BROWSER_MANIFEST).read_text())
+        revision = manifest["archives"][arch]["chromium-headless-shell"]["revision"]
+        if not isinstance(revision, str) or not re.fullmatch(r"[0-9]{1,12}", revision):
+            raise IsolationError("invalid pinned browser revision")
+        target = os.path.join(BROWSER_ASSETS, "chromium_headless_shell-" + revision)
+        if os.path.realpath(target) != target or not os.path.isdir(target):
+            raise IsolationError("unsafe pinned browser directory")
+        return target
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise IsolationError("invalid pinned browser manifest") from exc
+
+
 def rules(node: str, scratch: str) -> list[tuple[str, int]]:
     target = os.path.realpath(node)
     if (not target.startswith("/opt/remote-dev/mise/installs/node/")
@@ -111,7 +130,8 @@ def rules(node: str, scratch: str) -> list[tuple[str, int]]:
         ("/proc/loadavg", READ), ("/proc/version", READ),
         (os.path.dirname(target), READ_EXEC),
         ("/opt/remote-dev/playwright", READ_EXEC),
-        (BROWSER_ASSETS, READ_EXEC),
+        (BROWSER_ASSETS, READDIR),
+        (selected_browser_root(), READ_EXEC),
         ("/dev/null", DEVICE), ("/dev/zero", DEVICE),
         ("/dev/random", DEVICE), ("/dev/urandom", DEVICE),
         ("/dev/shm", WRITE_DIR), (scratch, WRITE_DIR),
@@ -342,7 +362,7 @@ def verify_browser_assets() -> None:
         close_fds=True, timeout=60, check=False,
     )
     if result.returncode:
-        print("ERROR: installed browser missing or damaged; verify or reinstall the reviewed browser.",
+        print("ERROR: installed browser missing or damaged; use MCP integrations > Playwright / Chromium to verify or install.",
               file=sys.stderr)
         raise IsolationError("installed browser integrity check failed")
 

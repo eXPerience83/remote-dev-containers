@@ -229,10 +229,10 @@ RUN test "$(stat -c '%a' "$MISE_SYSTEM_CONFIG_DIR")" = 755 \
       done \
     && rm -rf "${MISE_CACHE_DIR:?}"/*
 
-# Bake a deterministic headless browser into the common image. Ubuntu's
-# chromium-browser APT package delegates to Snap and is unsuitable here.
-# The official Playwright installer resolves browser assets for TARGETARCH and
-# installs the matching native libraries. Never download at agent runtime.
+# Ship Playwright and native libraries, but no browser executable or archive.
+# The verified ZIP is inspected only during this single build step; its
+# receipt and complete license survive, not the extracted executable.
+# The operator installs the matching browser explicitly into external storage.
 RUN install -d -m 0755 /opt/remote-dev/playwright "$PLAYWRIGHT_BROWSERS_PATH" \
     && install -d -m 0755 /usr/share/remote-dev
 COPY --chown=0:0 --chmod=0444 config/playwright-package.json /opt/remote-dev/playwright/package.json
@@ -248,6 +248,7 @@ RUN test "$(node -p 'require("/opt/remote-dev/playwright/package.json").dependen
       chromium-headless-shell \
     && /usr/local/lib/remote-dev/python -I \
       /usr/local/bin/install-verified-playwright-browser --arch "$TARGETARCH" --record-integrity \
+    && test -z "$(find "$PLAYWRIGHT_BROWSERS_PATH" -mindepth 1 -print -quit)" \
     && test -x /opt/remote-dev/playwright/node_modules/.bin/playwright-mcp \
     && ln -s /opt/remote-dev/playwright/node_modules/.bin/playwright /usr/local/bin/playwright \
     && playwright --version \
@@ -268,10 +269,8 @@ COPY --chmod=0444 LICENSE /usr/share/doc/remote-dev/LICENSE
 COPY third_party/ /usr/share/doc/remote-dev/third_party/
 COPY scripts/copy-runtime-notices.sh /usr/local/bin/copy-runtime-notices
 COPY scripts/remote-dev-notices.sh /usr/local/bin/remote-dev-notices
-# Preserve license notices from the exact SHA-256-verified Chromium archive.
-# The updater only proposes metadata; its discovery step does not execute
-# newly downloaded Playwright binaries. The image build validates pinned
-# runtime metadata and retains the browser's full LICENSE.headless_shell.
+# The optional Chromium license and receipt were preserved during the
+# verified archive inspection; no browser bytes are copied into this layer.
 RUN --mount=type=bind,source=scripts/print-locked-runtime-artifacts.py,target=/tmp/print-locked-runtime-artifacts.py,ro \
     test "$(stat -c '%u:%g %a' /usr/share/doc/remote-dev)" = '0:0 755' \
     && locked_runtime_manifest="$(python /tmp/print-locked-runtime-artifacts.py /etc/mise/mise.lock "${TARGETARCH}")" \

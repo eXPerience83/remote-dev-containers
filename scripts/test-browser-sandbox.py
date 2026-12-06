@@ -68,8 +68,12 @@ class BrowserIsolationContract(unittest.TestCase):
 
     def test_filesystem_allowlist_never_grants_workspace_or_agent_state(self):
         node = "/opt/remote-dev/mise/installs/node/24.22.2/bin/node"
-        with mock.patch.object(sandbox, "valid_scratch", return_value=True):
+        selected = sandbox.BROWSER_ASSETS + "/chromium_headless_shell-1255"
+        with (mock.patch.object(sandbox, "valid_scratch", return_value=True),
+              mock.patch.object(sandbox, "selected_browser_root", return_value=selected)):
             rules = sandbox.rules(node, "/run/remote-dev-browser-fixture")
+        self.assertEqual(dict(rules)[sandbox.BROWSER_ASSETS], sandbox.READDIR)
+        self.assertEqual(dict(rules)[selected], sandbox.READ_EXEC)
         allowed = [entry[0] for entry in rules]
         self.assertIn("/opt/remote-dev/playwright", allowed)
         self.assertIn("/opt/remote-dev/playwright-browsers", allowed)
@@ -85,6 +89,37 @@ class BrowserIsolationContract(unittest.TestCase):
                              path.startswith("/workspace/") for path in allowed))
         self.assertFalse(sandbox.READ_ONLY & sandbox.WRITE)
         self.assertFalse(sandbox.WRITE_DIR & sandbox.EXEC)
+
+    def test_selected_browser_is_pinned_and_rejects_symlink(self):
+        import json
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "assets"
+            root.mkdir()
+            manifest = Path(tmp) / "manifest.json"
+            archives = {
+                "amd64": {"chromium-headless-shell": {"revision": "1255"}},
+                "arm64": {"chromium-headless-shell": {"revision": "1256"}},
+            }
+            manifest.write_text(json.dumps({"archives": archives}))
+            with (mock.patch.object(sandbox, "BROWSER_ASSETS", str(root)),
+                  mock.patch.object(sandbox, "BROWSER_MANIFEST", str(manifest))):
+                for arch in archives:
+                    revision = archives[arch]["chromium-headless-shell"]["revision"]
+                    (root / f"chromium_headless_shell-{revision}").mkdir()
+                for machine, arch in (("x86_64", "amd64"), ("aarch64", "arm64")):
+                    with self.subTest(machine=machine), mock.patch.object(
+                            sandbox.os, "uname", return_value=mock.Mock(machine=machine)):
+                        entry = archives[arch]["chromium-headless-shell"]
+                        target = root / f"chromium_headless_shell-{entry['revision']}"
+                        self.assertEqual(sandbox.selected_browser_root(), str(target))
+                        target.rmdir()
+                        target.symlink_to(Path(tmp), target_is_directory=True)
+                        with self.assertRaises(sandbox.IsolationError):
+                            sandbox.selected_browser_root()
+                        entry["revision"] = "../outside"
+                        manifest.write_text(json.dumps({"archives": archives}))
+                        with self.assertRaises(sandbox.IsolationError):
+                            sandbox.selected_browser_root()
 
     def test_rejects_untrusted_paths(self):
         with mock.patch.object(sandbox, "valid_scratch", return_value=True):

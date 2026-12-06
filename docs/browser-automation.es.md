@@ -1,8 +1,11 @@
 # Navegador común para todos los agentes
 
-Remote Dev incluye Playwright MCP con versión fijada y Chromium headless shell
-en la imagen base. No necesita Snap, socket de Docker, nuevos puertos,
-credenciales durante la compilación ni descargas al arrancar.
+La nueva Edge experimental fija las versiones de Playwright MCP y Playwright Core
+e instala las bibliotecas nativas desde los repositorios de Ubuntu durante la
+compilación. Chromium Headless Shell es opcional y se instala explícitamente
+desde el menú.
+Stable v0.4.0 sigue incluyendo el navegador. No se requieren Snap, socket
+Docker, nuevos puertos ni descargas al arrancar.
 
 Al iniciar una sesión real, Remote Dev **añade únicamente si falta** el
 servidor MCP `playwright` a la configuración privada:
@@ -27,12 +30,10 @@ la herramienta común con `playwright --version`.
 
 ## Instalación externa y persistencia
 
-**Migración experimental del PR #439:** no es el comportamiento de la
-estable v0.4.0 ni de los builds Edge publicados antes de esta migración.
-Esos builds todavía incluyen Chromium sin los nuevos montajes canónicos
-del navegador. El Compose propuesto monta un directorio dedicado de cada rol en
-`/opt/remote-dev/playwright-browsers`, ocultando la copia incluida. Antes de
-recrear un despliegue existente, conserva su imagen y configuración anteriores,
+**Migración experimental tras #439:** la estable v0.4.0 y las Edge anteriores
+siguen incluyendo Chromium. El nuevo Compose monta un directorio dedicado por
+rol en `/opt/remote-dev/playwright-browsers`, inicialmente vacío si es nuevo.
+Antes de recrear un despliegue existente, conserva su imagen y configuración anteriores,
 ejecuta `scripts/init-data-layout.py` y `scripts/preflight-data-layout.py`
 sobre la raíz del host (con `--include-antigravity` si procede), y en TrueNAS
 ejecuta también `scripts/truenas-acl-audit.py`.
@@ -56,6 +57,20 @@ montaje. El piloto desechable en TrueNAS confirmó este comportamiento y
 la recuperación de la misma versión; siguen pendientes el despliegue migrado
 completo y el rollback entre versiones. No se debe cambiar la configuración
 de producción hasta superar la aceptación de esta migración.
+
+### Actualizaciones y recuperación
+
+Cada imagen fija la revisión de Chromium compatible con su Playwright.
+Al actualizar, instala esa revisión desde el mismo menú; las anteriores se
+conservan sin seleccionarlas automáticamente. Landlock permite leer/ejecutar
+solo la revisión fijada. No existe un selector de versiones ni gestor de
+rollback adicional. Para revertir, conserva y vuelve a la imagen anterior
+por digest y su Compose compatible; reutiliza la revisión anterior solo si
+sigue siendo segura y pasa su recibo de integridad. Una revisión dañada se
+rechaza; con el agente detenido, el administrador puede mover únicamente esa
+revisión fuera del montaje y volver a instalarla desde el menú. No borres
+recursivamente el directorio de estado. El rollback entre dos revisiones
+reales sigue pendiente de prueba; no se promete compatibilidad arbitraria.
 
 ## Seguridad
 
@@ -101,13 +116,13 @@ rechazo por integridad, recuperación de la misma versión y pruebas MCP y
 guardian de ambos roles. Esto no equivale a la aceptación del despliegue
 Compose migrado completo, rollback entre versiones ni imagen sin navegador.
 
-Los binarios viven en `/opt/remote-dev/playwright-browsers` y no se instalan
+Los binarios opcionales viven en el montaje `/opt/remote-dev/playwright-browsers` y no se instalan
 en `/tmp` ni se descargan al arrancar.
 
 ## Validación
 
 1. Ejecutar `python scripts/test-browser-config.py`.
-2. Compilar la imagen y verificar que Chromium se instala sin Snap.
+2. Compilar y comprobar que las capas base y final no contienen Chromium. El piloto de CI instala explícitamente la revisión en un volumen desechable y comprueba ausencia, integridad y aislamiento sin usar una cuenta de agente. La prueba de puesta en cuarentena y reinstalación requiere almacenamiento del host.
 3. Abrir sesiones de Codex y AGY y comprobar que su MCP navega exclusivamente por una página
    de prueba controlada en loopback (`127.0.0.1` o `::1`), sin descargas ni acceso a otros equipos LAN.
 4. Confirmar que se conservan los MCP personales, credenciales y configuraciones

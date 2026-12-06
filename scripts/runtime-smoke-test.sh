@@ -6,11 +6,15 @@ name="remote-dev-smoke-${RANDOM}-$$"
 launcher_name="${name}-launcher"
 guard_name="${name}-guard"
 log_file="$(mktemp)"
+download_guard=""
 launcher_secret='synthetic-launcher-secret'
 
 cleanup() {
   docker rm -f "$name" "$launcher_name" "$guard_name" >/dev/null 2>&1 || true
   rm -f "$log_file"
+  if [[ -n "$download_guard" ]]; then
+    rm -f "$download_guard"
+  fi
 }
 trap cleanup EXIT
 trap 'exit 130' INT
@@ -75,8 +79,24 @@ fi
 
 echo "Secure startup guard: OK"
 
+# Exercise the real entrypoint offline. The test-only replacement of the
+# canonical archive downloader records attempted downloads before failing, so
+# a suppressed download error cannot make the startup check pass.
+download_guard="$(mktemp)"
+cat > "$download_guard" <<'PY'
+from pathlib import Path
+
+
+def download_archive(url, destination, component):
+    Path("/run/remote-dev-unexpected-browser-download").touch()
+    raise ValueError("unexpected Chromium download during startup")
+PY
+chmod 0444 "$download_guard"
+
 docker run -d \
   --name "$name" \
+  --network none \
+  --mount "type=bind,source=$download_guard,target=/usr/local/bin/playwright_archive_download.py,readonly" \
   --security-opt no-new-privileges:true \
   --env ALLOW_INSECURE_WEB=1 \
   --env WEB_CHECK_ORIGIN=0 \
@@ -87,87 +107,15 @@ for _ in $(seq 1 30); do
   if docker exec "$name" curl -fsS http://127.0.0.1:7681/ >/dev/null 2>&1; then
     docker exec "$name" pgrep -x ttyd >/dev/null
     docker exec "$name" remote-dev-healthcheck
-    # Check the immutable receipt using exactly the supervisor's clean
-    # environment before the first browser launch. Keep the verifier's own
-    # diagnostic visible in disposable CI, not in agent protocol stdout.
-    verify_browser_integrity() {
-      docker exec "$name" /usr/bin/env -i PATH=/usr/bin:/bin \
-        PLAYWRIGHT_BROWSERS_PATH=/opt/remote-dev/playwright-browsers \
-        /usr/local/lib/remote-dev/python -I -B \
-        /usr/local/bin/install-verified-playwright-browser --arch \
-        "$(docker exec "$name" dpkg --print-architecture)" --verify
-    }
-    # Exercise the production supervisor with a real headless launch via MCP.
-    # A direct root launch in a writable image can mutate the installed tree;
-    # that path is not the supported agent runtime. Keep exact verification
-    # before and after the real isolated browser session instead.
-    echo "Browser integrity before isolated launch"
-    verify_browser_integrity
-    docker exec "$name" node /usr/local/lib/remote-dev/browser-mcp-smoke.mjs
-    echo "Browser integrity after isolated launch"
-    verify_browser_integrity
-    # Verify filesystem denial, clean env, UID/caps and inherited FDs using
-    # a real sandboxed Node process with only synthetic secrets.
-    docker exec "$name" /usr/local/lib/remote-dev/python -I \
-      /usr/local/lib/remote-dev/browser-sandbox-runtime-probe.py
-
-    # TrueNAS-like least-privilege permissions and noexec /run.
-    # AGY's own live session acceptance is separately required.
-    docker run --rm \
-      --cap-drop ALL \
-      --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER \
-      --cap-add KILL --cap-add SETGID --cap-add SETUID \
-      --security-opt no-new-privileges:true \
-      --read-only \
-      --tmpfs /tmp:rw,noexec,nosuid,nodev,size=512m,mode=1777 \
-      --tmpfs /run:rw,noexec,nosuid,nodev,size=64m,mode=755 \
-      --shm-size 256m \
-      --env REMOTE_DEV_ROLE=antigravity \
-      --entrypoint /usr/bin/tini \
-      "$image" -- /usr/local/lib/remote-dev/node /usr/local/lib/remote-dev/browser-mcp-smoke.mjs
-
-    # Repeat the negative security test under the AGY-like /run noexec layout.
-    docker run --rm \
-      --cap-drop ALL \
-      --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER \
-      --cap-add KILL --cap-add SETGID --cap-add SETUID \
-      --security-opt no-new-privileges:true \
-      --read-only \
-      --tmpfs /tmp:rw,noexec,nosuid,nodev,size=512m,mode=1777 \
-      --tmpfs /run:rw,noexec,nosuid,nodev,size=64m,mode=755 \
-      --shm-size 256m \
-      --env REMOTE_DEV_ROLE=antigravity \
-      --entrypoint /usr/bin/tini \
-      "$image" -- /usr/local/lib/remote-dev/python -I /usr/local/lib/remote-dev/browser-sandbox-runtime-probe.py
-
-
-    # A disposable writable overlay simulates external browser corruption.
-    # The actual MCP supervisor must reject it before Node/Chromium starts.
-    docker run --rm --network none --cap-drop ALL \
-      --security-opt no-new-privileges:true \
-      --env REMOTE_DEV_ROLE=codex --entrypoint /bin/sh "$image" -ec '
-        arch=$(dpkg --print-architecture)
-        verifier=/usr/local/bin/install-verified-playwright-browser
-        python=/usr/local/lib/remote-dev/python
-        "$python" -I -B "$verifier" --arch "$arch" --verify
-        revision=$(jq -er --arg a "$arch" ".archives[\$a][\"chromium-headless-shell\"].revision" /usr/share/remote-dev/browser-archives.json)
-        executable=$(jq -er --arg a "$arch" ".archives[\$a][\"chromium-headless-shell\"].executable" /usr/share/remote-dev/browser-archives.json)
-        bin="/opt/remote-dev/playwright-browsers/chromium_headless_shell-$revision/$executable"
-        printf "\nsynthetic corruption\n" >> "$(dirname "$bin")/LICENSE.headless_shell"
-        if "$python" -I -B "$verifier" --arch "$arch" --verify; then
-          echo "ERROR: damaged browser passed integrity verification" >&2
-          exit 1
-        fi
-        if timeout 20s /usr/local/bin/remote-dev-playwright-mcp </dev/null > /tmp/mcp-result 2>&1; then
-          echo "ERROR: damaged browser was admitted" >&2
-          exit 1
-        else
-          test "$?" -eq 1
-        fi
-        grep -F "ERROR: isolated browser MCP unavailable (IsolationError)" /tmp/mcp-result
-        grep -F "ERROR: installed browser missing or damaged" /tmp/mcp-result
-        echo "Damaged browser launch refused: PASS"
-      '
+    # The disposable pilot separately exercises explicit installation and both roles.
+    docker exec "$name" sh -ec '
+      test ! -e /run/remote-dev-unexpected-browser-download
+      root=/opt/remote-dev/playwright-browsers
+      test -d "$root"
+      entries=$(find "$root" -mindepth 1 -print -quit)
+      test -z "$entries"
+    '
+    bash "$(dirname "${BASH_SOURCE[0]}")/test-external-browser-pilot.sh" "$image"
 
     if docker exec "$name" sh -c 'command -v bwrap >/dev/null 2>&1'; then
       echo "ERROR: the system Bubblewrap executable is present in the default outer-isolation image" >&2

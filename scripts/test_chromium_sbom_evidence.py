@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
-"""Offline tests for Chromium SPDX supplemental identity and provenance."""
+"""Offline tests for optional Chromium evidence and layer absence."""
 from __future__ import annotations
 
 import copy
+import gzip
+import hashlib
+import io
 import importlib.util
 import json
 from pathlib import Path
+import re
 import tempfile
+import tarfile
 import unittest
 from unittest import mock
 
@@ -21,19 +26,16 @@ PINNED = json.loads((ROOT / "config/playwright-browser-archives.json").read_text
 
 def evidence(arch: str = "amd64") -> dict:
     entry = PINNED["archives"][arch]["chromium-headless-shell"]
-    executable = ("/opt/remote-dev/playwright-browsers/chromium_headless_shell-" +
-                  entry["revision"] + "/" + entry["executable"])
+    executable = entry["executable"]
+    license_file = str(Path(executable).parent / "LICENSE.headless_shell")
     return {
         "arch": arch, "manifest": copy.deepcopy(PINNED),
         "image_id": "sha256:" + "c" * 64,
-        "executable": executable,
-        "executable_sha256": "a" * 64,
-        "executable_sha1": "d" * 40,
-        "license_file": executable.rsplit("/", 1)[0] + "/LICENSE.headless_shell",
-        "license_sha256": "b" * 64,
-        "installed_notice": mod.NOTICE,
+        "receipt": {"schema_version": 1, "architecture": arch,
+                    "archive": copy.deepcopy(entry),
+                    "tree": {executable: {"sha256": "a" * 64, "mode": 0o755},
+                             license_file: {"sha256": "b" * 64, "mode": 0o644}}},
         "notice_sha256": "b" * 64,
-        "notice_sha1": "e" * 40,
     }
 
 
@@ -63,132 +65,147 @@ def sbom(image: str = IMAGE) -> dict:
                                "relationshipType": "DESCRIBES"}]}
 
 
+def tar_bytes(entries: list[tuple[str, bytes | None]]) -> bytes:
+    stream = io.BytesIO()
+    with tarfile.open(fileobj=stream, mode="w") as archive:
+        for name, payload in entries:
+            member = tarfile.TarInfo(name)
+            if payload is None:
+                member.type = tarfile.DIRTYPE
+                archive.addfile(member)
+            else:
+                member.size = len(payload)
+                archive.addfile(member, io.BytesIO(payload))
+    return stream.getvalue()
+
+
+def saved_image(path: Path, layers: list[bytes], *, compressed: bool = False,
+                declared_diff_ids: list[str] | None = None):
+    diff_ids = (declared_diff_ids if declared_diff_ids is not None else
+                ["sha256:" + hashlib.sha256(layer).hexdigest() for layer in layers])
+    config = json.dumps({"rootfs": {"type": "layers", "diff_ids": diff_ids}}).encode()
+    image_id = "sha256:" + hashlib.sha256(config).hexdigest()
+    layer_paths = [f"layer-{i}.tar" for i in range(len(layers))]
+    manifest = json.dumps([{"Config": "config.json", "Layers": layer_paths}]).encode()
+    entries = [("manifest.json", manifest), ("config.json", config)]
+    entries.extend((name, gzip.compress(data) if compressed else data)
+                   for name, data in zip(layer_paths, layers))
+    path.write_bytes(tar_bytes(entries))
+    return image_id, diff_ids
+
+
 class ChromiumSbomContract(unittest.TestCase):
-    def test_images_have_arch_specific_provenance(self):
+    def test_optional_provenance_never_adds_image_package(self):
         for arch in ("amd64", "arm64"):
             with self.subTest(arch=arch):
-                result = mod.add_package(sbom(), evidence(arch), PINNED, IMAGE)
-                package = result["packages"][-1]
+                original = sbom()
+                before = copy.deepcopy(original)
+                result = mod.validate_optional_evidence(original, evidence(arch), PINNED, IMAGE)
                 entry = PINNED["archives"][arch]["chromium-headless-shell"]
-                self.assertEqual(package["versionInfo"], entry["browserVersion"])
-                self.assertEqual(package["checksums"][0]["checksumValue"],
-                                 entry["sha256"])
-                self.assertEqual(package["downloadLocation"], entry["url"])
-                self.assertFalse(package["filesAnalyzed"])
-                self.assertEqual(len(result["files"]), 2)
-                self.assertTrue(all(f["fileName"].startswith("./") for f in result["files"]))
-                self.assertEqual({f["SPDXID"] for f in result["files"]},
-                                 {mod.EXEC_ID, mod.LICENSE_ID})
-                # SPDX 2.3 §8.4 requires exactly one SHA1 per file.
-                for file_record in result["files"]:
-                    digests = [x for x in file_record["checksums"]
-                               if x["algorithm"] == "SHA1"]
-                    self.assertEqual(len(digests), 1)
-                    self.assertEqual(len(digests[0]["checksumValue"]), 40)
-                    self.assertEqual({x["algorithm"] for x in file_record["checksums"]},
-                                     {"SHA1", "SHA256"})
-                # SPDX 2.3 forbids CONTAINS when filesAnalyzed=False.
-                # Selected digest evidence is independently document-described,
-                # not asserted to be a complete Chromium package file listing.
-                self.assertFalse(any(
-                    rel["spdxElementId"] == mod.PACKAGE_ID and
-                    rel["relationshipType"] == "CONTAINS"
-                    for rel in result["relationships"]
-                ))
-                self.assertEqual({
-                    rel["relatedSpdxElement"] for rel in result["relationships"]
-                    if rel["spdxElementId"] == result["SPDXID"]
-                    and rel["relationshipType"] == "DESCRIBES"
-                }, {"SPDXRef-ContainerImage-fixture", mod.PACKAGE_ID,
-                    mod.EXEC_ID, mod.LICENSE_ID})
-                self.assertIn("not an exhaustive package file inventory",
-                              package["sourceInfo"])
-                self.assertIn("Trivy did not identify or vulnerability-scan Chromium",
-                              result["annotations"][0]["comment"])
+                self.assertEqual(original, before)
+                self.assertFalse(result["browser_included"])
+                self.assertEqual(result["browserVersion"], entry["browserVersion"])
+                self.assertEqual(result["archive_sha256"], entry["sha256"])
+                self.assertEqual(result["reviewed_executable_sha256"], "a" * 64)
+                self.assertIn("not a Chromium CVE scan", result["scan_status"])
 
     def test_cross_image_spdx_substitution_rejected(self):
         with self.assertRaisesRegex(ValueError, "different scanned image"):
-            mod.add_package(sbom(OTHER_IMAGE), evidence(), PINNED, IMAGE)
+            mod.validate_optional_evidence(sbom(OTHER_IMAGE), evidence(), PINNED, IMAGE)
         wrong_primary = sbom()
         wrong_primary["packages"][0]["name"] = OTHER_IMAGE
         with self.assertRaisesRegex(ValueError, "primary container"):
-            mod.add_package(wrong_primary, evidence(), PINNED, IMAGE)
+            mod.validate_optional_evidence(wrong_primary, evidence(), PINNED, IMAGE)
         wrong_namespace = sbom()
         wrong_namespace["documentNamespace"] = "http://trivy.dev/container_image/other"
         with self.assertRaisesRegex(ValueError, "namespace"):
-            mod.add_package(wrong_namespace, evidence(), PINNED, IMAGE)
+            mod.validate_optional_evidence(wrong_namespace, evidence(), PINNED, IMAGE)
 
     def test_oci_root_purl_disagrees_with_candidate(self):
         for original in (IMAGE, OTHER_IMAGE):
             with self.subTest(image=original):
                 sb = sbom(original)
-                sb["packages"][0]["externalRefs"] = (
-                    copy.deepcopy(sbom(OTHER_IMAGE if original == IMAGE else IMAGE)
-                                  ["packages"][0]["externalRefs"]))
+                sb["packages"][0]["externalRefs"] = copy.deepcopy(
+                    sbom(OTHER_IMAGE if original == IMAGE else IMAGE)["packages"][0]["externalRefs"])
                 with self.assertRaisesRegex(ValueError, "PURL"):
-                    mod.add_package(sb, evidence(), PINNED, original)
+                    mod.validate_optional_evidence(sb, evidence(), PINNED, original)
 
     def test_local_spdx_requires_exact_docker_config_digest(self):
-        mod.add_package(sbom(LOCAL_IMAGE), evidence(), PINNED, LOCAL_IMAGE)
+        mod.validate_optional_evidence(sbom(LOCAL_IMAGE), evidence(), PINNED, LOCAL_IMAGE)
         wrong = evidence()
         wrong["image_id"] = "sha256:" + "f" * 64
         with self.assertRaisesRegex(ValueError, "PURL"):
-            mod.add_package(sbom(LOCAL_IMAGE), wrong, PINNED, LOCAL_IMAGE)
-        wrong = evidence()
-        wrong.pop("image_id")
-        with self.assertRaisesRegex(ValueError, "local image config digest"):
-            mod.add_package(sbom(LOCAL_IMAGE), wrong, PINNED, LOCAL_IMAGE)
+            mod.validate_optional_evidence(sbom(LOCAL_IMAGE), wrong, PINNED, LOCAL_IMAGE)
 
-    def test_spdx_absolute_path_is_rejected(self):
-        built = mod.add_package(sbom(), evidence(), PINNED, IMAGE)
-        for field in built["files"]:
-            damaged = copy.deepcopy(built)
-            record = next(f for f in damaged["files"] if f["SPDXID"] == field["SPDXID"])
-            record["fileName"] = record["fileName"][1:]
-            with self.assertRaisesRegex(ValueError, "relative"):
-                mod.validate_supplemental_spdx(damaged)
-
-    def test_in_image_archive_metadata_mismatch_fails(self):
+    def test_archive_or_receipt_mismatch_fails(self):
         item = evidence()
-        item["manifest"]["archives"]["amd64"]["chromium-headless-shell"]["sha256"] = "c"*64
+        item["manifest"]["archives"]["amd64"]["chromium-headless-shell"]["sha256"] = "c" * 64
         with self.assertRaisesRegex(ValueError, "manifest differs"):
-            mod.add_package(sbom(), item, PINNED, IMAGE)
-
-    def test_absent_license_or_wrong_digest_fails(self):
+            mod.validate_optional_evidence(sbom(), item, PINNED, IMAGE)
         item = evidence()
-        item["notice_sha256"] = "c"*64
-        with self.assertRaisesRegex(ValueError, "disagree"):
-            mod.add_package(sbom(), item, PINNED, IMAGE)
-        item = evidence()
-        item["installed_notice"] = "/etc/passwd"
-        with self.assertRaisesRegex(ValueError, "paths differ"):
-            mod.add_package(sbom(), item, PINNED, IMAGE)
+        item["receipt"]["archive"]["revision"] = "1"
+        with self.assertRaisesRegex(ValueError, "receipt differs"):
+            mod.validate_optional_evidence(sbom(), item, PINNED, IMAGE)
 
-    def test_both_final_spdx_files_reject_sha1_removal(self):
-        built = mod.add_package(sbom(), evidence(), PINNED, IMAGE)
-        mod.validate_supplemental_spdx(built)
-        for record_id in (mod.EXEC_ID, mod.LICENSE_ID):
-            damaged = copy.deepcopy(built)
-            record = next(x for x in damaged["files"] if x["SPDXID"] == record_id)
-            record["checksums"] = [x for x in record["checksums"]
-                                   if x["algorithm"] != "SHA1"]
-            with self.assertRaisesRegex(ValueError, "requires one SHA1"):
-                mod.validate_supplemental_spdx(damaged)
-
-    def test_missing_or_invalid_file_sha1_fails(self):
+    def test_wrong_notice_or_unexpected_package_fails(self):
         item = evidence()
-        item.pop("executable_sha1")
-        with self.assertRaisesRegex(ValueError, "SHA-1"):
-            mod.add_package(sbom(), item, PINNED, IMAGE)
-        item = evidence()
-        item["notice_sha1"] = "bad"
-        with self.assertRaisesRegex(ValueError, "SHA-1"):
-            mod.add_package(sbom(), item, PINNED, IMAGE)
+        item["notice_sha256"] = "c" * 64
+        with self.assertRaisesRegex(ValueError, "notice differs"):
+            mod.validate_optional_evidence(sbom(), item, PINNED, IMAGE)
+        item = sbom()
+        item["packages"].append({"name": "chromium-headless-shell"})
+        with self.assertRaisesRegex(ValueError, "bundled Chromium"):
+            mod.validate_optional_evidence(item, evidence(), PINNED, IMAGE)
 
-    def test_idempotence_requires_explicit_review(self):
-        first = mod.add_package(sbom(), evidence(), PINNED, IMAGE)
-        with self.assertRaisesRegex(ValueError, "already recorded"):
-            mod.add_package(first, evidence(), PINNED, IMAGE)
+    def test_every_saved_layer_is_checked(self):
+        clean = tar_bytes([(mod.ASSETS, None), ("usr/bin/node", b"fixture")])
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "image.tar"
+            for compressed in (False, True):
+                image_id, layers = saved_image(archive, [clean, clean], compressed=compressed)
+                self.assertEqual(mod.validate_saved_image(archive, layers), 2)
+                with self.assertRaisesRegex(ValueError, "layer list"):
+                    mod.validate_saved_image(archive, layers[:1])
+
+    def test_containerd_index_id_is_not_assumed_to_be_config_digest(self):
+        clean = tar_bytes([("usr/bin/node", b"fixture")])
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "fixture.tar"
+            config_id, layers = saved_image(archive, [clean], compressed=True)
+            index_id = "sha256:" + "a" * 64
+            self.assertNotEqual(config_id, index_id)
+
+            def save_by_id(command, **kwargs):
+                self.assertEqual(command[-1], index_id)
+                Path(command[command.index("--output") + 1]).write_bytes(archive.read_bytes())
+
+            with mock.patch.object(mod.subprocess, "run", side_effect=save_by_id):
+                self.assertEqual(mod.verify_layers({"image_id": index_id, "layers": layers}), 1)
+
+    def test_substituted_layer_bytes_fail_even_with_matching_config(self):
+        expected = tar_bytes([("usr/bin/node", b"expected")])
+        substituted = tar_bytes([("usr/bin/node", b"substituted")])
+        diff_ids = ["sha256:" + hashlib.sha256(expected).hexdigest()]
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "image.tar"
+            for compressed in (False, True):
+                saved_image(archive, [substituted], compressed=compressed,
+                            declared_diff_ids=diff_ids)
+                with self.assertRaisesRegex(ValueError, "layer bytes"):
+                    mod.validate_saved_image(archive, diff_ids)
+
+    def test_prior_payload_cannot_be_hidden_by_later_whiteout(self):
+        for payload in (mod.ASSETS + "/chromium_headless_shell-1255/chrome-headless-shell",
+                        "tmp/chrome-headless-shell-linux64.zip",
+                        mod.ASSETS + "/payload.zip"):
+            with self.subTest(payload=payload), tempfile.TemporaryDirectory() as tmp:
+                archive = Path(tmp) / "image.tar"
+                image_id, layers = saved_image(archive, [
+                    tar_bytes([(payload, b"synthetic browser")]),
+                    tar_bytes([(mod.ASSETS + "/.wh.chromium_headless_shell-1255", b"")]),
+                ])
+                with self.assertRaisesRegex(ValueError, rf": {re.escape(payload)}$"):
+                    mod.validate_saved_image(archive, layers)
 
 
 if __name__ == "__main__":

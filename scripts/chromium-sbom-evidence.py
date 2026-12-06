@@ -1,70 +1,48 @@
 #!/usr/bin/env python3
-"""Add evidence-backed Chromium identity to Trivy SPDX; not a vulnerability scan.
+"""Verify browser-free image layers and record optional Chromium provenance.
 
-Trivy does not recognize Playwright's raw Chromium ZIP as an OS/npm package.
-Inspect the *built image* and attach a discrete SPDX package/file identity with
-the pinned archive SHA-256, the actual executable SHA-256, and the complete
-LICENSE.headless_shell SHA-256. Do not claim that Trivy scanned Chromium CVEs.
+No Chromium package is added to the image SPDX: the user downloads it directly.
+The separate receipt identifies the reviewed optional payload, not a CVE scan.
 """
 from __future__ import annotations
 
 import argparse
+import gzip
 import hashlib
 import json
-from datetime import datetime, timezone
-from pathlib import Path
-import subprocess
+from pathlib import Path, PurePosixPath
 import re
+import subprocess
+import tarfile
+import tempfile
 from urllib.parse import urlsplit, parse_qs
 
 ROOT = Path(__file__).resolve().parent.parent
 MANIFEST = ROOT / "config/playwright-browser-archives.json"
-PACKAGE_ID = "SPDXRef-Package-RemoteDevChromiumHeadlessShell"
-EXEC_ID = "SPDXRef-File-RemoteDevChromiumExecutable"
-LICENSE_ID = "SPDXRef-File-RemoteDevChromiumLicense"
-NOTICE = "/usr/share/doc/remote-dev/third_party/runtime/chromium/LICENSE.headless_shell"
+ASSETS = "opt/remote-dev/playwright-browsers"
+NOTICE = "/usr/share/doc/remote-dev/third_party/optional/chromium/LICENSE.headless_shell"
 
-# Executed by Python installed *inside* the freshly built Docker image.
-# No downloaded package code is executed by the evidence collector.
 INSPECT_IMAGE = r"""
 import hashlib, json, os
 from pathlib import Path
 
-def sha(path, algorithm="sha256"):
-    h = hashlib.new(algorithm)
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
 arch = {"x86_64": "amd64", "aarch64": "arm64"}.get(os.uname().machine)
 if not arch:
-    raise SystemExit("unsupported Chromium architecture")
+    raise SystemExit("unsupported architecture")
+root = Path("/opt/remote-dev/playwright-browsers")
+if root.is_symlink() or not root.is_dir() or any(root.iterdir()):
+    raise SystemExit("browser root is not empty")
 manifest = json.loads(Path("/usr/share/remote-dev/browser-archives.json").read_text())
-entry = manifest["archives"][arch]["chromium-headless-shell"]
-root = Path("/opt/remote-dev/playwright-browsers") / (
-    "chromium_headless_shell-" + entry["revision"])
-exe = root / entry["executable"]
-license_file = exe.parent / "LICENSE.headless_shell"
-notice = Path("/usr/share/doc/remote-dev/third_party/runtime/chromium/LICENSE.headless_shell")
-if not exe.is_file() or not os.access(exe, os.X_OK):
-    raise SystemExit("pinned Chromium executable missing")
-if not license_file.is_file() or not notice.is_file():
-    raise SystemExit("exact Chromium license or bundled notice missing")
-if license_file.stat().st_size < 100_000:
-    raise SystemExit("Chromium archive license unexpectedly small")
-binary_digest, license_digest, notice_digest = (
-    sha(exe), sha(license_file), sha(notice))
-binary_sha1, notice_sha1 = sha(exe, "sha1"), sha(notice, "sha1")
-if license_digest != notice_digest:
-    raise SystemExit("bundled Chromium notice differs from installed ZIP license")
-print(json.dumps({"arch": arch, "manifest": manifest,
-                  "executable": str(exe), "executable_sha256": binary_digest,
-                  "executable_sha1": binary_sha1,
-                  "license_file": str(license_file), "license_sha256": license_digest,
-                  "installed_notice": str(notice), "notice_sha256": notice_digest,
-                  "notice_sha1": notice_sha1}))
+receipt = json.loads(Path("/usr/share/remote-dev/browser-integrity.json").read_text())
+notice = Path("/usr/share/doc/remote-dev/third_party/optional/chromium/LICENSE.headless_shell")
+if notice.is_symlink() or not notice.is_file() or notice.stat().st_size < 100_000:
+    raise SystemExit("complete optional Chromium notice missing")
+with notice.open("rb") as stream:
+    notice_digest = hashlib.file_digest(stream, "sha256").hexdigest()
+print(json.dumps({"arch": arch, "manifest": manifest, "receipt": receipt,
+                  "notice_sha256": notice_digest}))
 """
+
 
 def demand(ok: bool, message: str) -> None:
     if not ok:
@@ -72,20 +50,23 @@ def demand(ok: bool, message: str) -> None:
 
 
 def inspect_image(image: str) -> dict:
+    config = subprocess.run(
+        ["docker", "image", "inspect", image],
+        capture_output=True, text=True, timeout=30, check=True,
+    )
+    images = json.loads(config.stdout)
+    demand(len(images) == 1, "expected exactly one image")
+    image_id = images[0]["Id"]
+    demand(isinstance(image_id, str) and re.fullmatch(r"sha256:[0-9a-f]{64}", image_id),
+           "invalid Docker image ID")
     inspected = subprocess.run(
-        ["docker", "run", "--rm", "--entrypoint", "python", image,
-         "-I", "-c", INSPECT_IMAGE],
+        ["docker", "run", "--rm", "--network", "none", "--read-only",
+         "--entrypoint", "python", image_id, "-I", "-B", "-c", INSPECT_IMAGE],
         capture_output=True, text=True, timeout=90, check=True,
     )
     evidence = json.loads(inspected.stdout)
-    if image in ("remote-dev-base:local", "remote-dev:local"):
-        # Trivy's local OCI PURL is keyed to Docker ImageID (the config
-        # digest), rather than the arbitrary local tag.
-        config = subprocess.run(
-            ["docker", "image", "inspect", image, "--format", "{{.Id}}"],
-            capture_output=True, text=True, timeout=30, check=True,
-        )
-        evidence["image_id"] = config.stdout.strip()
+    evidence["image_id"] = image_id
+    evidence["layers"] = images[0]["RootFS"]["Layers"]
     return evidence
 
 
@@ -143,133 +124,129 @@ def validate_sbom_image_binding(
            "SPDX OCI PURL repository or digest differs from candidate image")
 
 
-def add_package(sbom: dict, evidence: dict, pinned: dict, expected_image: str) -> dict:
-    validate_sbom_image_binding(sbom, expected_image, evidence.get("image_id"))
+
+def validate_optional_evidence(sbom: dict, evidence: dict, pinned: dict,
+                               image: str) -> dict:
+    validate_sbom_image_binding(sbom, image, evidence["image_id"])
     demand(sbom.get("spdxVersion") == "SPDX-2.3", "unexpected SPDX version")
-    demand(isinstance(sbom.get("packages"), list) and
-           isinstance(sbom.get("relationships"), list),
-           "SPDX document lacks package/relationship lists")
-    demand(isinstance(sbom.get("SPDXID"), str), "SPDX document missing identity")
-    arch = evidence.get("arch")
+    demand(isinstance(sbom.get("packages"), list), "missing SPDX packages")
+    for package in sbom["packages"]:
+        name = str(package.get("name", "")).lower()
+        demand(name not in {"chromium", "chromium-browser", "chromium-headless-shell",
+                            "chrome-headless-shell", "google-chrome-stable"}
+               and package.get("SPDXID") != "SPDXRef-Package-RemoteDevChromiumHeadlessShell",
+               "unexpected bundled Chromium package")
+    demand(evidence["manifest"] == pinned, "built image manifest differs from pin")
+    arch = evidence["arch"]
     demand(arch in ("amd64", "arm64"), "unsupported image architecture")
-    demand(evidence.get("manifest") == pinned, "built image manifest differs from pinned source")
     entry = pinned["archives"][arch]["chromium-headless-shell"]
-    version, revision = entry["browserVersion"], entry["revision"]
-    base = "/opt/remote-dev/playwright-browsers/chromium_headless_shell-" + revision
-    exe = base + "/" + entry["executable"]
-    license_file = exe.rsplit("/", 1)[0] + "/LICENSE.headless_shell"
-    demand(evidence.get("executable") == exe and
-           evidence.get("license_file") == license_file and
-           evidence.get("installed_notice") == NOTICE,
-           "browser executable or notice paths differ from pinned identity")
-    for key in ("executable_sha256", "license_sha256", "notice_sha256"):
-        digest = evidence.get(key)
-        demand(isinstance(digest, str) and len(digest) == 64 and
-               all(c in "0123456789abcdef" for c in digest),
-               "invalid image-derived SHA-256: " + key)
-    for key in ("executable_sha1", "notice_sha1"):
-        digest = evidence.get(key)
-        demand(isinstance(digest, str) and len(digest) == 40 and
-               all(c in "0123456789abcdef" for c in digest),
-               "invalid image-derived SHA-1: " + key)
-    demand(evidence["license_sha256"] == evidence["notice_sha256"],
-           "Chromium archive license and bundled notice disagree")
-    existing_ids = {p["SPDXID"] for p in sbom["packages"]}
-    existing_ids |= {f["SPDXID"] for f in sbom.get("files", [])}
-    demand(not ({PACKAGE_ID, EXEC_ID, LICENSE_ID} & existing_ids),
-           "Chromium SPDX evidence was already recorded")
-    sbom["packages"].append({
-        "SPDXID": PACKAGE_ID,
-        "name": "chromium-headless-shell",
-        "versionInfo": version,
-        "downloadLocation": entry["url"],
-        "filesAnalyzed": False,
-        "licenseConcluded": "NOASSERTION",
-        "licenseDeclared": "NOASSERTION",
-        "copyrightText": "NOASSERTION",
-        "checksums": [{"algorithm": "SHA256", "checksumValue": entry["sha256"]}],
-        "sourceInfo": (
-            "Supplemental inventory of Playwright-provisioned Chromium, "
-            "revision " + revision + ", arch " + arch +
-            ". Archive SHA-256 was pinned and verified before extraction. "
-            "Only selected executable and license digests were inspected; "
-            "this is not an exhaustive package file inventory or a Chromium vulnerability scan."
-        ),
-        "externalRefs": [{
-            "referenceCategory": "PACKAGE-MANAGER",
-            "referenceType": "purl",
-            "referenceLocator": "pkg:generic/chromium-headless-shell@" + version +
-                                "?arch=" + arch,
-        }],
-    })
-    files = sbom.setdefault("files", [])
-    for file_id, path, digest, sha1 in (
-        (EXEC_ID, exe, evidence["executable_sha256"], evidence["executable_sha1"]),
-        (LICENSE_ID, NOTICE, evidence["notice_sha256"], evidence["notice_sha1"]),
-    ):
-        files.append({
-            "SPDXID": file_id,
-            "fileName": "." + path,
-            "checksums": [{"algorithm": "SHA1", "checksumValue": sha1},
-                          {"algorithm": "SHA256", "checksumValue": digest}],
-            "licenseConcluded": "NOASSERTION",
-            "licenseInfoInFiles": ["NOASSERTION"],
-            "copyrightText": "NOASSERTION",
-        })
-        # A metadata-only package (filesAnalyzed=False) cannot contain files
-        # under SPDX 2.3. Describe these selected image-evidence files
-        # independently, without asserting package membership/completeness.
-        sbom["relationships"].append({
-            "spdxElementId": sbom["SPDXID"],
-            "relatedSpdxElement": file_id,
-            "relationshipType": "DESCRIBES",
-        })
-    sbom["relationships"].append({
-        "spdxElementId": sbom["SPDXID"],
-        "relatedSpdxElement": PACKAGE_ID,
-        "relationshipType": "DESCRIBES",
-    })
-    sbom.setdefault("annotations", []).append({
-        "annotationDate": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "annotationType": "OTHER",
-        "annotator": "Tool: remote-dev-chromium-sbom-evidence",
-        "comment": ("Chromium component added from verified image/ZIP provenance; "
-                    "Trivy did not identify or vulnerability-scan Chromium."),
-    })
-    return sbom
+    receipt = evidence["receipt"]
+    demand(receipt.get("schema_version") == 1 and
+           receipt.get("architecture") == arch and receipt.get("archive") == entry,
+           "optional browser receipt differs from pin")
+    tree = receipt["tree"]
+    executable = entry["executable"]
+    license_file = str(PurePosixPath(executable).parent / "LICENSE.headless_shell")
+    binary_hash = tree[executable]["sha256"]
+    notice_hash = tree[license_file]["sha256"]
+    for digest in (binary_hash, notice_hash):
+        demand(isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest),
+               "invalid receipt SHA-256")
+    demand(evidence["notice_sha256"] == notice_hash,
+           "optional notice differs from verified archive receipt")
+    return {"schema_version": 2, "image": image, "image_id": evidence["image_id"],
+            "arch": arch, "browserVersion": entry["browserVersion"],
+            "revision": entry["revision"], "archive_url": entry["url"],
+            "archive_sha256": entry["sha256"],
+            "reviewed_executable_sha256": binary_hash,
+            "notice_path": NOTICE, "notice_sha256": notice_hash,
+            "browser_included": False,
+            "scan_status": "optional browser provenance only; not a Chromium CVE scan"}
 
 
-def validate_supplemental_spdx(sbom: dict) -> None:
-    """Semantically verify the Chromium additions in the final SPDX 2.3 JSON."""
-    demand(sbom.get("spdxVersion") == "SPDX-2.3", "wrong SPDX document version")
-    packages = [p for p in sbom.get("packages", [])
-                if p.get("SPDXID") == PACKAGE_ID]
-    demand(len(packages) == 1, "Chromium package must appear exactly once")
-    demand(packages[0].get("filesAnalyzed") is False,
-           "supplemental Chromium package must not claim full file inventory")
-    files = sbom.get("files", [])
-    for file_id in (EXEC_ID, LICENSE_ID):
-        matches = [f for f in files if f.get("SPDXID") == file_id]
-        demand(len(matches) == 1, "missing or duplicate Chromium SPDX file: " + file_id)
-        file_name = matches[0].get("fileName")
-        demand(isinstance(file_name, str) and file_name.startswith("./") and
-               not file_name.startswith(".//") and len(file_name) > 2,
-               "SPDX 2.3 fileName must be a relative ./ path")
-        checksums = matches[0].get("checksums")
-        demand(isinstance(checksums, list), "SPDX file missing checksum records")
-        for algorithm, size in (("SHA1", 40), ("SHA256", 64)):
-            records = [c for c in checksums
-                       if isinstance(c, dict) and c.get("algorithm") == algorithm]
-            demand(len(records) == 1, "SPDX 2.3 file requires one " + algorithm)
-            digest = records[0].get("checksumValue")
-            demand(isinstance(digest, str) and len(digest) == size and
-                   all(ch in "0123456789abcdef" for ch in digest),
-                   "malformed SPDX " + algorithm + " checksum")
-        relationships = sbom.get("relationships", [])
-        demand(any(rel.get("spdxElementId") == sbom.get("SPDXID") and
-                   rel.get("relatedSpdxElement") == file_id and
-                   rel.get("relationshipType") == "DESCRIBES"
-                   for rel in relationships), "SPDX file is not described by the document")
+def validate_layer(layer: tarfile.TarFile) -> None:
+    for member in layer:
+        path = PurePosixPath(member.name.lstrip("/"))
+        parts = path.parts
+        demand(".." not in parts, "unexpected parent traversal in image layer")
+        # Inspect every layer, not just the merged filesystem. A later
+        # whiteout cannot make a previously distributed binary disappear.
+        in_assets = str(path) == ASSETS or str(path).startswith(ASSETS + "/")
+        named_payload = any(part.startswith(("chromium_headless_shell-",
+                                            "chrome-headless-shell"))
+                            for part in parts)
+        demand(not named_payload and not (in_assets and not member.isdir()),
+               "Chromium payload or archive found in image layer: " + str(path))
+
+
+class HashingReader:
+    """Hash the uncompressed layer tar while scanning it, without extraction."""
+
+    def __init__(self, stream):
+        self.stream = stream
+        self.digest = hashlib.sha256()
+
+    def read(self, size: int = -1) -> bytes:
+        data = self.stream.read(size)
+        self.digest.update(data)
+        return data
+
+
+def verify_layer_stream(stream, expected: str) -> None:
+    # Docker save may contain uncompressed layer tars or gzip-compressed
+    # OCI blobs. Other encodings fail closed in the tar reader.
+    if stream.peek(2)[:2] == b"\x1f\x8b":
+        reader = gzip.GzipFile(fileobj=stream, mode="rb")
+    else:
+        reader = stream
+    try:
+        hashed = HashingReader(reader)
+        with tarfile.open(fileobj=hashed, mode="r|") as layer:
+            validate_layer(layer)
+        # tarfile can stop at the end marker before reading all tar padding.
+        # DiffID covers the complete uncompressed byte stream.
+        while hashed.read(1024 * 1024):
+            pass
+        demand("sha256:" + hashed.digest.hexdigest() == expected,
+               "saved layer bytes do not match inspected DiffID")
+    finally:
+        if reader is not stream:
+            reader.close()
+
+
+def validate_saved_image(archive: Path, layers: list[str]) -> int:
+    # The classic store's ID is a config digest, but Docker 29 containerd
+    # can use an OCI index/manifest digest instead. The caller saves by
+    # the exact inspected ID. Bind the absence check to its ordered
+    # filesystem DiffIDs and verify each actual uncompressed tar hash.
+    demand(isinstance(layers, list) and bool(layers) and all(
+        isinstance(value, str) and re.fullmatch(r"sha256:[0-9a-f]{64}", value)
+        for value in layers), "invalid inspected layer list")
+    with tarfile.open(archive, "r:*") as outer:
+        manifest = json.load(outer.extractfile("manifest.json"))
+        demand(isinstance(manifest, list) and len(manifest) == 1,
+               "expected a single Docker image in layer archive")
+        entry = manifest[0]
+        config = json.load(outer.extractfile(entry["Config"]))
+        demand(config["rootfs"]["diff_ids"] == layers,
+               "saved image layer list does not match inspected image")
+        paths = entry["Layers"]
+        demand(len(paths) == len(layers),
+               "saved image layer count differs")
+        for path, expected in zip(paths, layers):
+            with outer.extractfile(path) as stream:
+                verify_layer_stream(stream, expected)
+        return len(paths)
+
+
+def verify_layers(evidence: dict) -> int:
+    # Docker's own save format supplies the exact local image and all layers.
+    # No layer paths are extracted to the host. Temporary archive is removed.
+    with tempfile.TemporaryDirectory(prefix="remote-dev-browser-layers-") as directory:
+        archive = Path(directory) / "image.tar"
+        subprocess.run(["docker", "image", "save", "--output", str(archive), evidence["image_id"]],
+                       check=True, timeout=600)
+        return validate_saved_image(archive, evidence["layers"])
 
 
 def main() -> None:
@@ -280,23 +257,12 @@ def main() -> None:
     args = parser.parse_args()
     pinned = json.loads(MANIFEST.read_text(encoding="utf-8"))
     evidence = inspect_image(args.image)
-    result = add_package(
+    result = validate_optional_evidence(
         json.loads(args.spdx.read_text(encoding="utf-8")), evidence, pinned, args.image)
-    validate_supplemental_spdx(result)
-    args.spdx.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
-    args.evidence.write_text(json.dumps({
-        "schema_version": 1, "image": args.image, "arch": evidence["arch"],
-        "browserVersion": pinned["archives"][evidence["arch"]]["chromium-headless-shell"]["browserVersion"],
-        "archive_url": pinned["archives"][evidence["arch"]]["chromium-headless-shell"]["url"],
-        "archive_sha256": pinned["archives"][evidence["arch"]]["chromium-headless-shell"]["sha256"],
-        "executable": evidence["executable"],
-        "executable_sha256": evidence["executable_sha256"],
-        "executable_sha1": evidence["executable_sha1"],
-        "notice_path": NOTICE, "notice_sha256": evidence["notice_sha256"],
-        "notice_sha1": evidence["notice_sha1"],
-        "scan_status": "supplemental SPDX identity only; not a Chromium CVE scan",
-    }, indent=2) + "\n", encoding="utf-8")
-    print("Chromium identity recorded in SPDX:", args.image, evidence["arch"])
+    result["layers_checked"] = verify_layers(evidence)
+    args.evidence.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    print("Browser-free layers and optional Chromium receipt: PASS",
+          args.image, result["layers_checked"])
 
 
 if __name__ == "__main__":

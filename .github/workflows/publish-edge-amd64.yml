@@ -214,9 +214,9 @@ jobs:
           skip-setup-trivy: true
           cache: false
 
-      # Match Build and Stable: Trivy does not discover Chromium provisioned
-      # from the verified Playwright archive. Record image-specific evidence.
-      - name: Record exact Chromium identity and notices in edge SPDX images
+      # Match Build and Stable: Chromium is not distributed in the image.
+      # Verify all layers and report optional archive provenance separately.
+      - name: Verify browser-free Edge layers and record optional Chromium evidence
         env:
           BASE_MANIFEST_REF: ${{ steps.base_manifest.outputs.ref }}
           REMOTE_DEV_MANIFEST_REF: ${{ steps.runtime_manifest.outputs.ref }}
