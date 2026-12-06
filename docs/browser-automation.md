@@ -21,11 +21,39 @@ are retained; invalid or unsafe private files are never replaced, and the
 generated Codex TOML is validated before writing. Provisioning does not run for `--help` or
 passive vendor commands, and no provider configuration is shared across roles.
 
-The image deliberately omits FFmpeg and session video recording, which are
-not required for MCP navigation, JavaScript, WebSockets or screenshots.
+The image deliberately omits Playwright's separate FFmpeg video helper and
+session recording. This does not imply that Chromium contains no embedded
+FFmpeg code. MCP navigation, JavaScript, WebSockets and screenshots remain available.
 The MCP server is spawned on-demand over **stdio**, uses an isolated browser
 profile, does not expose a listening port, and stops with its agent session.
 `playwright --version` checks the image's CLI installation.
+
+## External installation (opt-in migration phase)
+
+The image still bundles Chromium. In a disposable test container, that copy
+can be masked with a dedicated read/write mount at
+`/opt/remote-dev/playwright-browsers`. Never use the workspace, exchange,
+credential directories or a shared mount source across agent roles.
+
+For TrueNAS, the proposed sources are
+`<DATA_ROOT>/state/codex/browser` and `<DATA_ROOT>/state/antigravity/browser`,
+each a distinct operator-provisioned root-owned directory, mode 0755,
+trivial POSIX ACL, no outside write access and executable mount. Do not
+automatically change existing ACLs or mounts. Use a long-form Compose bind
+with `create_host_path: false` on the corresponding agent, never the launcher.
+This opt-in migration still requires TrueNAS acceptance; canonical Compose
+is unchanged.
+
+From **6) MCP integrations... → 2) Playwright / Chromium...**, verify
+the current browser offline or explicitly confirm installation. The installer
+downloads only the image's pinned version, validates the ZIP and every
+extracted entry against its immutable receipt, serializes installation and
+publishes by atomic rename. An intact existing revision needs no download;
+a damaged revision is refused without deleting or overwriting anything.
+An absent, unsafe, read-only or noexec mount blocks installation.
+No automatic tool download or MCP configuration/credential change is made.
+The isolated browser has no Landlock write grant for its binaries.
+This is not arbitrary Chromium updating and does not replace #360 review.
 
 ## Security and operational considerations
 
