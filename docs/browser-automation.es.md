@@ -25,33 +25,33 @@ Los comandos pasivos como `--help` no alteran estos archivos.
 La imagen omite el ejecutable auxiliar FFmpeg de Playwright: no ofrece grabación de vídeo de sesión, pero sí navegación, JavaScript y capturas. Esto no implica que Chromium carezca de código FFmpeg integrado. El MCP se inicia bajo demanda mediante **stdio**, con perfil aislado, y termina al cerrar la sesión del agente. No se abre ningún puerto. Se puede comprobar
 la herramienta común con `playwright --version`.
 
-## Instalación externa (fase de migración, opt-in)
+## Instalación externa y persistencia
 
-La imagen todavía incluye Chromium. En un contenedor de pruebas, se puede
-ocultar esa copia con un montaje dedicado de lectura/escritura en
-`/opt/remote-dev/playwright-browsers`. Nunca utilizar el workspace, el
-intercambio, un directorio de credenciales ni un origen compartido entre agentes.
+Chromium todavía se incluye en la imagen durante esta fase de migración.
+El Compose canónico monta un directorio dedicado de cada rol en
+`/opt/remote-dev/playwright-browsers`, ocultando la copia incluida. Antes de
+recrear un despliegue existente, conserva su imagen y configuración anteriores,
+ejecuta `scripts/init-data-layout.py` y `scripts/preflight-data-layout.py`
+sobre la raíz del host (con `--include-antigravity` si procede), y en TrueNAS
+ejecuta también `scripts/truenas-acl-audit.py`.
 
-Para TrueNAS, los orígenes propuestos son
-`<DATA_ROOT>/state/codex/browser` y `<DATA_ROOT>/state/antigravity/browser`,
-cada uno un directorio distinto, creado explícitamente por el operador,
-propiedad de root, modo 0755, ACL POSIX trivial, sin permisos de escritura
-para otros y con ejecución permitida. No modificar ACL o montajes actuales
-automáticamente. En Compose usar un bind largo con `create_host_path: false`
-en el agente correspondiente, nunca en el launcher. Esta migración
-opt-in aún requiere aceptación en TrueNAS; el Compose canónico no cambia.
+Los orígenes son `<DATA_ROOT>/state/codex/browser` y
+`<DATA_ROOT>/state/antigravity/browser`. Cada directorio debe ser propiedad
+de root, modo 0755, ACL POSIX trivial y montaje ejecutable. El inicializador
+no cambia permisos ni contenido preexistente. No compartas orígenes entre
+roles ni uses workspace, intercambio o credenciales para estos binarios.
 
-En **6) MCP integrations... → 2) Playwright / Chromium...**, verificar
-la versión actual sin red o confirmar la instalación explícita. El instalador
-solo descarga la versión fijada de la imagen, verifica el ZIP y todos los
-archivos contra el recibo inmutable, bloquea instalaciones simultáneas y
-publica mediante renombrado atómico. Si ya está íntegra, no descarga;
-si está dañada, rechaza la operación sin borrar ni sobrescribir nada.
-Un montaje ausente, inseguro, de solo lectura o noexec bloquea la instalación.
-No se instalan herramientas ni se cambian credenciales/configuraciones MCP
-automáticamente. El navegador aislado no tiene permiso Landlock de escritura
-en el directorio de binarios. La instalación no es una actualización arbitraria
-de Chromium ni reemplaza la revisión de seguridad #360.
+Tras recrear, el navegador estará ausente hasta confirmar la instalación en
+**6) MCP integrations... → 2) Playwright / Chromium...**. La sesión del
+agente no descarga Chromium al arrancar. La verificación offline no instala
+nada. Se descarga solo la versión fijada, se verifica el ZIP y el recibo
+inmutable, se bloquean instalaciones simultáneas y se publica mediante
+renombrado atómico. Una revisión íntegra se reutiliza sin red; una revisión
+dañada se rechaza sin sobrescribir ni borrar. Los cambios de versión
+requieren la revisión compatible de la imagen. Se conserva el montaje
+al recrear, pero el rollback y la reparación de una revisión dañada siguen
+pendientes de validación. No se debe cambiar la configuración de producción
+hasta superar la aceptación de esta migración.
 
 ## Seguridad
 
