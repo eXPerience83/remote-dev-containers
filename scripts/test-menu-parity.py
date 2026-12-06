@@ -335,8 +335,22 @@ def assert_full_nested_menu_contract() -> None:
     if "bash --login" not in shell or "run_github_login" not in shell:
         raise AssertionError("emergency Shell actions changed")
     integrations = function("show_mcp_integrations_menu")
-    if options(integrations) != {1: "Context7...", 0: "Back"}:
+    if options(integrations) != {1: "Context7...", 2: "Playwright / Chromium...", 0: "Back"}:
         raise AssertionError("MCP integrations menu changed unexpectedly")
+
+    browser = function("show_browser_menu")
+    if options(browser) != {1: "Verify current browser (offline)",
+                            2: "Install reviewed browser into dedicated storage", 0: "Back"}:
+        raise AssertionError("browser submenu drifted")
+    for marker in ("menu_confirm_yes_no", "run_browser_action --verify",
+                   "run_browser_action --install-external",
+                   "no download requested", 'read -r -p "> " choice || return 0'):
+        if marker not in browser:
+            raise AssertionError(f"browser menu lost {marker}")
+    if "2) show_browser_menu" not in integrations:
+        raise AssertionError("browser submenu routing is missing")
+    if "/usr/bin/env -i" not in function("run_browser_action"):
+        raise AssertionError("browser action lost clean environment")
 
     # A nonmutating remote *test* is y/N in both menus, even though the
     # underlying direct CLI contract still has provider-specific confirmations.
@@ -411,7 +425,7 @@ def assert_full_nested_menu_contract() -> None:
     for name in (
         "show_projects_menu", "show_antigravity_approval_menu",
         "show_context7_menu", "show_antigravity_context7_menu",
-        "show_mcp_integrations_menu", "show_shell_menu",
+        "show_mcp_integrations_menu", "show_browser_menu", "show_shell_menu",
         "show_agent_menu", "show_agent_manage_menu",
     ):
         if 'read -r -p "> " choice || return 0' not in function(name):
@@ -475,7 +489,7 @@ def assert_shared_helper_invariants() -> None:
         "show_antigravity_approval_menu", "show_context7_menu",
         "show_antigravity_context7_menu", "show_mcp_integrations_menu",
         "show_shell_menu", "show_agent_menu", "show_agent_manage_menu",
-        "choose_project_name", "show_license_menu",
+        "choose_project_name", "show_license_menu", "show_browser_menu",
     ):
         if not re.search(r"\blocal [^\n]*\bchoice=", function(name)):
             raise AssertionError(f"{name}: menu choice is not locally scoped")
