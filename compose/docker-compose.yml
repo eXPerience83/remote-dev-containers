@@ -134,6 +134,12 @@ services:
         target: /root/.local/share/remote-dev/codex-runtime
         bind:
           create_host_path: false
+      # Dedicated optional browser assets; never share this source across roles.
+      - type: bind
+        source: ${REMOTE_DEV_DATA_ROOT:-../data}/state/codex/browser
+        target: /opt/remote-dev/playwright-browsers
+        bind:
+          create_host_path: false
       - type: bind
         source: ${REMOTE_DEV_DATA_ROOT:-../data}/state/codex/mise
         target: /root/.local/state/mise
@@ -254,6 +260,12 @@ services:
       - type: bind
         source: ${REMOTE_DEV_DATA_ROOT:-../data}/state/antigravity/config
         target: /root/.gemini/config
+        bind:
+          create_host_path: false
+      # Dedicated optional browser assets; never share this source across roles.
+      - type: bind
+        source: ${REMOTE_DEV_DATA_ROOT:-../data}/state/antigravity/browser
+        target: /opt/remote-dev/playwright-browsers
         bind:
           create_host_path: false
       - type: bind
