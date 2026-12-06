@@ -30,8 +30,10 @@ profile, does not expose a listening port, and stops with its agent session.
 
 ## External installation and persistence
 
-Chromium is still bundled in the image during this migration phase.
-Canonical Compose mounts a dedicated per-role directory at
+**Experimental migration in PR #439:** this is not the behavior of stable
+v0.4.0 or Edge builds published before this migration. Those builds still
+bundle Chromium without the new canonical browser mounts. The proposed
+Compose mounts a dedicated per-role directory at
 `/opt/remote-dev/playwright-browsers`, masking the bundled copy. Before
 recreating an existing deployment, preserve its previous image and
 configuration, run `scripts/init-data-layout.py` and
@@ -45,15 +47,16 @@ Sources are `<DATA_ROOT>/state/codex/browser` and
 existing contents and permissions. Never share sources between roles or
 use workspace, exchange or credential directories for executable assets.
 
-After recreation, the browser is absent until explicitly installed via
+A fresh, empty browser mount requires explicit installation via
 **6) MCP integrations... → 2) Playwright / Chromium...**. Agent startup
 never downloads Chromium. Offline verification never installs anything.
 The installer downloads only the pinned version, validates the ZIP and
 immutable receipt, serializes installations and publishes by atomic
 rename. An intact revision is reused offline; a damaged revision is refused
 without overwriting or deleting it. Version changes require the matching
-reviewed image. Storage persists on recreation, but rollback and damaged
-revision recovery still require validation. Do not change production
+reviewed image. An existing intact matching revision is intended to remain
+usable after recreation with the same mount; actual TrueNAS recreation,
+rollback and damaged revision recovery still require acceptance testing. Do not change production
 configuration until this migration passes acceptance.
 
 ## Security and operational considerations

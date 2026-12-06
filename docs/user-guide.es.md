@@ -244,7 +244,7 @@ El estado trust de mise sobrevive a la recreación con el mismo estado del rol. 
 
 Antes de recrear un despliegue existente con los nuevos binds, vuelve a ejecutar `scripts/init-data-layout.py` contra su raíz de datos en el host (con `--include-antigravity` cuando esté habilitado). Las nuevas hojas mise empiezan con `0700`; el inicializador conserva los directorios preexistentes del operador y sus permisos/contenido.
 
-Antes de usar el Compose nuevo, ejecuta también el preflight y la auditoría ACL de TrueNAS. Los nuevos montajes de Chromium son `0755` y pueden estar vacíos; instala desde el menú compartido cuando se haya aceptado la migración. No se copia ni descarga al arrancar. Consulta [navegador](browser-automation.es.md).
+Antes de usar el Compose experimental propuesto, ejecuta el preflight en cualquier host compatible y la auditoría ACL solo en TrueNAS. Los nuevos montajes de Chromium son `0755` y pueden estar vacíos; instala desde el menú compartido cuando se haya aceptado la migración. No se copia ni descarga al arrancar. Consulta [navegador](browser-automation.es.md).
 
 Recrear el contenedor con los mismos mounts revisados debería conservar los directorios de proyecto y el estado del agente aunque arranque un proceso nuevo. Si se borra un proyecto, el historial de Codex puede seguir conteniendo sesiones de la ruta antigua porque ese historial no estaba almacenado en el checkout eliminado.
 

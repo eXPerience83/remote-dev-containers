@@ -244,7 +244,7 @@ Mise trust state survives recreation with the same role state. Codex and Antigra
 
 Before recreating an existing deployment with the new binds, rerun `scripts/init-data-layout.py` against its host data root (with `--include-antigravity` when enabled). New mise leaves start at `0700`; the initializer preserves existing operator-owned directories and their permissions/content.
 
-Before using the new Compose, also run preflight and the TrueNAS ACL audit. The new Chromium mounts use `0755` and may be empty; install from the shared menu once migration is accepted. No copy or download happens at startup. See [browser automation](browser-automation.md).
+Before using the proposed experimental Compose, run preflight on any supported host and the ACL audit only on TrueNAS. The new Chromium mounts use `0755` and may be empty; install from the shared menu once migration is accepted. No copy or download happens at startup. See [browser automation](browser-automation.md).
 
 Recreating the container with the same reviewed mounts should therefore preserve the project directories and agent state while starting a fresh process. If a project is deleted, Codex history can still contain old-path sessions because that history is not stored in the deleted checkout.
 

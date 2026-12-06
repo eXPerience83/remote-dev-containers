@@ -27,8 +27,10 @@ la herramienta común con `playwright --version`.
 
 ## Instalación externa y persistencia
 
-Chromium todavía se incluye en la imagen durante esta fase de migración.
-El Compose canónico monta un directorio dedicado de cada rol en
+**Migración experimental del PR #439:** no es el comportamiento de la
+estable v0.4.0 ni de los builds Edge publicados antes de esta migración.
+Esos builds todavía incluyen Chromium sin los nuevos montajes canónicos
+del navegador. El Compose propuesto monta un directorio dedicado de cada rol en
 `/opt/remote-dev/playwright-browsers`, ocultando la copia incluida. Antes de
 recrear un despliegue existente, conserva su imagen y configuración anteriores,
 ejecuta `scripts/init-data-layout.py` y `scripts/preflight-data-layout.py`
@@ -41,16 +43,17 @@ de root, modo 0755, ACL POSIX trivial y montaje ejecutable. El inicializador
 no cambia permisos ni contenido preexistente. No compartas orígenes entre
 roles ni uses workspace, intercambio o credenciales para estos binarios.
 
-Tras recrear, el navegador estará ausente hasta confirmar la instalación en
+Un montaje nuevo y vacío requiere confirmar la instalación en
 **6) MCP integrations... → 2) Playwright / Chromium...**. La sesión del
 agente no descarga Chromium al arrancar. La verificación offline no instala
 nada. Se descarga solo la versión fijada, se verifica el ZIP y el recibo
 inmutable, se bloquean instalaciones simultáneas y se publica mediante
 renombrado atómico. Una revisión íntegra se reutiliza sin red; una revisión
 dañada se rechaza sin sobrescribir ni borrar. Los cambios de versión
-requieren la revisión compatible de la imagen. Se conserva el montaje
-al recrear, pero el rollback y la reparación de una revisión dañada siguen
-pendientes de validación. No se debe cambiar la configuración de producción
+requieren la revisión compatible de la imagen. Una revisión íntegra y
+compatible ya instalada debe seguir disponible al recrear con el mismo
+montaje; la recreación real en TrueNAS, el rollback y la recuperación de
+una revisión dañada siguen pendientes de aceptación. No se debe cambiar la configuración de producción
 hasta superar la aceptación de esta migración.
 
 ## Seguridad
