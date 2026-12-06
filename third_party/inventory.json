@@ -307,8 +307,8 @@
     },
     {
       "id": "chromium-headless-shell",
-      "name": "Playwright-provisioned Chromium headless shell",
-      "image_scope": "both",
+      "name": "Optional Playwright-provisioned Chromium headless shell (not included in images)",
+      "image_scope": "optional",
       "version": "matching the installed Playwright version in @playwright/mcp 0.0.86",
       "source": "https://chromium.googlesource.com/chromium/src",
       "license": "BSD-3-Clause and additional Chromium third-party licenses",
@@ -319,7 +319,7 @@
           "reviewed_from": "https://raw.githubusercontent.com/chromium/chromium/main/LICENSE"
         },
         {
-          "path": "runtime/chromium/LICENSE.headless_shell",
+          "path": "optional/chromium/LICENSE.headless_shell",
           "source": "runtime"
         }
       ]
