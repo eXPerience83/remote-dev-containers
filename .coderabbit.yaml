@@ -14,11 +14,29 @@ reviews:
   collapse_walkthrough: false
   poem: false
   in_progress_fortune: false
+  disable_cache: false
+  abort_on_close: true
   enable_prompt_for_ai_agents: true
+
+  finishing_touches:
+    docstrings:
+      enabled: false
+    unit_tests:
+      enabled: false
+    simplify:
+      enabled: false
+    autofix:
+      enabled: false
+    fix_ci:
+      enabled: false
+    resolve_merge_conflict:
+      enabled: false
 
   auto_review:
     enabled: true
     drafts: false
+    auto_pause_after_reviewed_commits: 5
+    auto_incremental_review: true
 
   path_instructions:
     - path: "images/**/Dockerfile"
