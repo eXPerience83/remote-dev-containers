@@ -39,6 +39,29 @@ class AdvisoryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             advisories.latest_patch(data, "159.0.8154.6", TODAY)
 
+    def test_invalid_cft_entry_is_unknown_even_if_kev_succeeds(self):
+        for builds in ({"159.0.8154": None}, [], {}):
+            with self.subTest(builds=builds):
+                with self.assertRaises(ValueError):
+                    advisories.latest_patch(
+                        {"timestamp": "2026-12-05T09:00:00Z", "builds": builds},
+                        "159.0.8154.6", TODAY)
+        today = advisories.datetime.now(advisories.timezone.utc).isoformat()
+        manifest = {"schema_version": 1, "archives": {
+            arch: {"chromium-headless-shell": {
+                "revision": "1255", "browserVersion": "159.0.8154.6",
+                "sha256": "a" * 64}} for arch in ("amd64", "arm64")}}
+        kev = {"dateReleased": today, "count": 1, "vulnerabilities": [{
+            "vendorProject": "Other", "product": "Other"}]}
+        with (mock.patch.object(advisories.Path, "read_text",
+                                return_value=json.dumps(manifest)),
+              mock.patch.object(advisories, "fetch_json", side_effect=[
+                  {"timestamp": today, "builds": {"159.0.8154": None}}, kev]),
+              mock.patch("builtins.print") as output):
+            self.assertEqual(advisories.main(), 1)
+        self.assertIn("CfT same-build catalog: unknown",
+                      " ".join(str(call) for call in output.call_args_list))
+
     def test_recent_exploited_entries_deduplicated_and_limited(self):
         recent = {"vendorProject": "Google", "product": "Chromium V8",
                   "cveID": "CVE-2026-123456", "dateAdded": "2026-11-10"}

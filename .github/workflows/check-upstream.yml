@@ -105,7 +105,10 @@ jobs:
         timeout-minutes: 3
         run: |
           set -o pipefail
-          if ! python3 scripts/check-chromium-advisories.py | tee -a "$GITHUB_STEP_SUMMARY"; then
+          # Total subprocess deadline, including slow streaming or DNS. Leave
+          # time to mark the report incomplete before the Actions step expires.
+          if ! timeout --kill-after=5s 120s python3 -u scripts/check-chromium-advisories.py | tee -a "$GITHUB_STEP_SUMMARY"; then
+            printf '\nChromium advisory summary: unknown or incomplete; review required.\n' | tee -a "$GITHUB_STEP_SUMMARY"
             echo "::warning::Chromium advisory source or identity unknown; review required"
             exit 1
           fi

@@ -68,9 +68,14 @@ def source_date(value: str, today: date, max_age: int) -> date:
 def latest_patch(data: dict, pinned: str, today: date) -> tuple[str, str]:
     checked = source_date(data["timestamp"], today, 7)
     build = pinned.rsplit(".", 1)[0]
-    entry = data["builds"].get(build)
-    if entry is None:
+    builds = data["builds"]
+    if not isinstance(builds, dict) or not builds:
+        raise ValueError("invalid CfT builds")
+    if build not in builds:
         return "not listed", checked.isoformat()
+    entry = builds[build]
+    if not isinstance(entry, dict):
+        raise ValueError("invalid CfT build entry")
     candidate = entry["version"]
     if version(candidate)[:3] != version(pinned)[:3]:
         raise ValueError("inconsistent build")
