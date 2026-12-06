@@ -56,6 +56,20 @@ run --network none --mount "$mount,readonly" "$image" -- /bin/sh -ec '
   echo "Empty external browser volume: PASS"
 '
 
+# A normal image without dedicated external storage must refuse installation.
+# The same is true of a read-only external mount, even when it is empty.
+for layout in bundled readonly; do
+  mount_args=()
+  if [[ "$layout" == readonly ]]; then mount_args=(--mount "$mount,readonly"); fi
+  if output=$(run --network none "${mount_args[@]}" --env REMOTE_DEV_ROLE=codex "$image" -- \
+    /usr/local/lib/remote-dev/python -I -B \
+    /usr/local/bin/install-verified-playwright-browser --arch "$arch" --install-external 2>&1); then
+    echo "ERROR: unsafe external install admitted: $layout" >&2
+    exit 1
+  fi
+  grep -F 'external browser storage requires a dedicated writable, executable mount' <<< "$output"
+done
+
 # Explicit vendor download, with the existing architecture/URL/hash and
 # extraction checks. Only this disposable container has network access.
 run --network bridge --mount "$mount" --env REMOTE_DEV_ROLE=codex "$image" -- \
