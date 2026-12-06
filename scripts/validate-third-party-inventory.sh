@@ -24,7 +24,8 @@ jq -e '
   and all(.components[];
     (.id | type == "string" and length > 0)
     and (.name | type == "string" and length > 0)
-    and (.image_scope == "both" or .image_scope == "base" or .image_scope == "final")
+    and (.image_scope == "both" or .image_scope == "base" or .image_scope == "final"
+         or (.image_scope == "optional" and .id == "chromium-headless-shell"))
     and (.version | type == "string" and length > 0)
     and (.source | type == "string" and length > 0)
     and (.license | type == "string" and length > 0)
@@ -116,4 +117,6 @@ if [[ -f "$root/scripts/sync-python-cli-notices.py" && -d "$root/.mise/locks" ]]
   python3 "$root/scripts/sync-python-cli-notices.py"
 fi
 
-printf 'Third-party inventory: OK (%s distributed components)\n' "$(jq '.components | length' "$inventory")"
+printf 'Third-party inventory: OK (%s distributed components, %s optional)\n' \
+  "$(jq '[.components[] | select(.image_scope != "optional")] | length' "$inventory")" \
+  "$(jq '[.components[] | select(.image_scope == "optional")] | length' "$inventory")"
