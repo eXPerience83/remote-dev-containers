@@ -95,7 +95,7 @@ check_notices() {
   done < <(
     jq -r --arg scope "$scope" '
       .components[]
-      | select(.image_scope == "both" or .image_scope == $scope)
+      | select(.image_scope == "both" or .image_scope == $scope or .image_scope == "optional")
       | .notices[]
       | [.source, .path]
       | @tsv
