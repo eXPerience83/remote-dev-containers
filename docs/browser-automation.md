@@ -55,8 +55,9 @@ immutable receipt, serializes installations and publishes by atomic
 rename. An intact revision is reused offline; a damaged revision is refused
 without overwriting or deleting it. Version changes require the matching
 reviewed image. An existing intact matching revision is intended to remain
-usable after recreation with the same mount; actual TrueNAS recreation,
-rollback and damaged revision recovery still require acceptance testing. Do not change production
+usable after recreation with the same mount. The disposable TrueNAS pilot
+confirmed this and same-version recovery; full migrated deployment and
+cross-version rollback remain unvalidated. Do not change production
 configuration until this migration passes acceptance.
 
 ## Security and operational considerations
@@ -82,9 +83,22 @@ not private environment details.
 Chromium still uses `chromiumSandbox: false`; this does **not** enable an
 additional Chromium sandbox. Landlock ABI 7 cannot mediate every UNIX socket,
 so world-accessible sockets remain a residual risk. Internet and LAN access
-are intentionally retained; this is not a network sandbox. **Verified status (2026-11-14):** Playwright MCP is merged in `main` and shipped through experimental Edge, but **not in the last published stable v0.2.0**. Chromium `158.0.8127.18` has no demonstrated fix for the exploited CVE-2026-125350 (#320). **Do not navigate to untrusted/external pages** until the exact binary is proven patched or replaced by a reviewed, officially matching Playwright MCP/Core/Chromium set. Use **only controlled loopback fixtures hosted on `127.0.0.1` (or `::1`)**, never pages hosted on another LAN device; see [v0.3.0 acceptance](v0.3.0-acceptance.md). CI covers AMD64 image builds, real MCP HTTP/JavaScript/WebSocket
-navigation and screenshots, negative Landlock checks, and process cleanup.
-**Real Playwright MCP calls in both Codex and AGY** have passed against controlled `127.0.0.1` pages in TrueNAS Edge (2026-11-14), including DOM, JS, screenshots and shutdown. **Chromium patch evidence #320 and persistence/rollback remain pending**; optional CI tests alone do not establish those gates.
+are intentionally retained; this is not a network sandbox. **Verified status (2026-12-06):** the published stable v0.4.0 includes
+Playwright MCP and Chromium Headless Shell `159.0.8154.6` (revision 1255),
+as confirmed by the release tag's manifest and Dockerfile. The earlier
+`158.0.8127.18` security investigation #320 is closed; ongoing advisory
+triage #360 remains necessary. Neither that closure nor Trivy proves
+absence of other vulnerabilities. Continue testing only controlled loopback
+fixtures on `127.0.0.1` or `::1`; general untrusted browsing is not accepted.
+CI covers real MCP HTTP/JavaScript/WebSocket navigation, screenshots,
+negative Landlock checks and process cleanup. Both actual agent MCP calls
+passed on TrueNAS Edge on 2026-11-14 (see [v0.3.0 acceptance](v0.3.0-acceptance.md)).
+On 2026-12-06 the disposable external host-bind pilot also passed on
+TrueNAS using the published #438 Edge AMD64 runtime: independent
+per-role installation, offline recreation, integrity rejection,
+same-version recovery and both role MCP/guardian tests. This is not
+acceptance of the full migrated Compose deployment, cross-version
+rollback or a browser-free image.
 
 Browser payloads live read-only in `/opt/remote-dev/playwright-browsers`,
 distinct from the ephemeral profile. No browser binaries are installed in
