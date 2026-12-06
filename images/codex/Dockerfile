@@ -13,7 +13,7 @@ ARG PROJECT_CHANNEL=local
 ARG SOURCE_REVISION=local-untracked
 
 LABEL org.opencontainers.image.title="Remote Dev" \
-      org.opencontainers.image.description="Community browser-hosted remote development runtime with built-in Codex and optional vendor-installed agent roles" \
+      org.opencontainers.image.description="Community browser-hosted remote development runtime with built-in Codex and optional vendor-installed agent roles; third-party source access: https://github.com/eXPerience83/third-party-sources/releases" \
       org.opencontainers.image.version="${PROJECT_VERSION}" \
       org.opencontainers.image.revision="${SOURCE_REVISION}" \
       org.opencontainers.image.documentation="https://github.com/eXPerience83/remote-dev-containers/blob/${SOURCE_REVISION}/third_party/README.md" \

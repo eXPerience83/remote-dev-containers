@@ -25,7 +25,7 @@ ARG NPM_VERSION=12.2.3
 ARG UV_VERSION=0.13.13
 
 LABEL org.opencontainers.image.title="Remote Dev Base" \
-      org.opencontainers.image.description="Community remote development base for browser-hosted coding agents" \
+      org.opencontainers.image.description="Community remote development base for browser-hosted coding agents; third-party source access: https://github.com/eXPerience83/third-party-sources/releases" \
       org.opencontainers.image.version="${BASE_VERSION}" \
       org.opencontainers.image.base.name="docker.io/library/ubuntu:${UBUNTU_VERSION}@${UBUNTU_DIGEST}" \
       io.github.experience83.remote-dev.project-license="Apache-2.0" \
@@ -60,9 +60,13 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # APT repositories are moving inputs even when the Ubuntu image digest is pinned.
 # Final images follow current Ubuntu security revisions, then pass smoke tests and
 # vulnerability scans before public tags are promoted.
+# Retain the original and first APT transaction source identities: upgrading
+# packages does not remove their earlier bytes from the inherited image layers.
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
-    apt-get update \
+    install -d -m 0755 /usr/share/remote-dev \
+    && dpkg-query -W -f='${db:Status-Status}\t${source:Package}\t${source:Version}\n' > /usr/share/remote-dev/ubuntu-layer-sources.tsv \
+    && apt-get update \
     && apt-get install -y --no-install-recommends \
         bash \
         bind9-dnsutils \
@@ -112,6 +116,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
         zstd \
     && ln -sf /usr/bin/fdfind /usr/local/bin/fd \
     && git lfs install --system \
+    && dpkg-query -W -f='${db:Status-Status}\t${source:Package}\t${source:Version}\n' >> /usr/share/remote-dev/ubuntu-layer-sources.tsv \
     && rm -rf /var/lib/apt/lists/*
 
 # Validate the human inventory and optional-agent policy against only the files

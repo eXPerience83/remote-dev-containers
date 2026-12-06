@@ -75,13 +75,12 @@ def compare(required, retrieve=fetch):
             "source_access_verified": False}
 
 
-def native_installed_pairs():
-    """Read the actual image's dpkg database before exporting any layers."""
-    rows = subprocess.check_output(
-        ["/usr/bin/dpkg-query", "-W",
-         "-f=${db:Status-Status}\\t${source:Package}\\t${source:Version}\\n"],
-        text=True,
-    )
+LAYER_SOURCES = "/usr/share/remote-dev/ubuntu-layer-sources.tsv"
+DPKG_QUERY = ["/usr/bin/dpkg-query", "-W",
+              "-f=${db:Status-Status}\\t${source:Package}\\t${source:Version}\\n"]
+
+
+def installed_pairs(rows):
     pairs = set()
     for line in rows.splitlines():
         status, name, version = line.split("\t")
@@ -95,17 +94,41 @@ def native_installed_pairs():
     return pairs
 
 
+def native_installed_pairs():
+    """Cover the original base, first APT transaction and final installed state."""
+    rows = subprocess.check_output(DPKG_QUERY, text=True)
+    return installed_pairs(rows) | installed_pairs(Path(LAYER_SOURCES).read_text(encoding="utf-8"))
+
+
+def candidate_installed_pairs():
+    """Read both exact local candidate images with no network or elevated capabilities."""
+    pairs = set()
+    for image in ("remote-dev-base:local", "remote-dev:local"):
+        common = ["docker", "run", "--rm", "--network", "none", "--read-only",
+                  "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true"]
+        for command in (DPKG_QUERY, ["/bin/cat", LAYER_SOURCES]):
+            rows = subprocess.check_output(
+                [*common, "--entrypoint", command[0], image, *command[1:]],
+                text=True, timeout=60,
+            )
+            pairs.update(installed_pairs(rows))
+    return pairs
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("indexes", nargs="*", type=Path)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--native-installed", action="store_true",
                         help="Require a complete match for the current dpkg database")
+    parser.add_argument("--candidate-images", action="store_true",
+                        help="Require a match for the exact local Dev candidate images")
     args = parser.parse_args()
-    if args.native_installed:
-        if args.indexes:
-            parser.error("--native-installed does not accept SPDX indexes")
-        required = native_installed_pairs()
+    strict = args.native_installed or args.candidate_images
+    if strict:
+        if args.indexes or (args.native_installed and args.candidate_images):
+            parser.error("Choose one publication check without SPDX indexes")
+        required = native_installed_pairs() if args.native_installed else candidate_installed_pairs()
     else:
         if not args.indexes or args.output is None:
             parser.error("indexes and --output are required for advisory comparison")
@@ -118,13 +141,15 @@ def main():
     if not required:
         raise ValueError("No source identities to compare")
     report = compare(required)
+    if strict:
+        report["scope"] = "Ubuntu source identities at original, first APT and final installed states"
     if args.output is not None:
         args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     summary = f"Ubuntu archive identity comparison: {report['status']} ({report['matched_pairs']}/{len(required)} matched)"
     if report["status"] == "matched":
         print(summary)
         return 0
-    if args.native_installed:
+    if strict:
         print(f"ERROR: {summary}; public image export blocked")
         for name, version in report["unmatched_pairs"]:
             print(f"Unmatched source: {name}\t{version}")
