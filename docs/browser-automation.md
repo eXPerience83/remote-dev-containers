@@ -28,32 +28,33 @@ The MCP server is spawned on-demand over **stdio**, uses an isolated browser
 profile, does not expose a listening port, and stops with its agent session.
 `playwright --version` checks the image's CLI installation.
 
-## External installation (opt-in migration phase)
+## External installation and persistence
 
-The image still bundles Chromium. In a disposable test container, that copy
-can be masked with a dedicated read/write mount at
-`/opt/remote-dev/playwright-browsers`. Never use the workspace, exchange,
-credential directories or a shared mount source across agent roles.
+Chromium is still bundled in the image during this migration phase.
+Canonical Compose mounts a dedicated per-role directory at
+`/opt/remote-dev/playwright-browsers`, masking the bundled copy. Before
+recreating an existing deployment, preserve its previous image and
+configuration, run `scripts/init-data-layout.py` and
+`scripts/preflight-data-layout.py` on the host root (with
+`--include-antigravity` when enabled), and on TrueNAS also run
+`scripts/truenas-acl-audit.py`.
 
-For TrueNAS, the proposed sources are
-`<DATA_ROOT>/state/codex/browser` and `<DATA_ROOT>/state/antigravity/browser`,
-each a distinct operator-provisioned root-owned directory, mode 0755,
-trivial POSIX ACL, no outside write access and executable mount. Do not
-automatically change existing ACLs or mounts. Use a long-form Compose bind
-with `create_host_path: false` on the corresponding agent, never the launcher.
-This opt-in migration still requires TrueNAS acceptance; canonical Compose
-is unchanged.
+Sources are `<DATA_ROOT>/state/codex/browser` and
+`<DATA_ROOT>/state/antigravity/browser`. Each must be root-owned, mode
+0755, trivial POSIX ACL and an executable mount. Bootstrap preserves
+existing contents and permissions. Never share sources between roles or
+use workspace, exchange or credential directories for executable assets.
 
-From **6) MCP integrations... → 2) Playwright / Chromium...**, verify
-the current browser offline or explicitly confirm installation. The installer
-downloads only the image's pinned version, validates the ZIP and every
-extracted entry against its immutable receipt, serializes installation and
-publishes by atomic rename. An intact existing revision needs no download;
-a damaged revision is refused without deleting or overwriting anything.
-An absent, unsafe, read-only or noexec mount blocks installation.
-No automatic tool download or MCP configuration/credential change is made.
-The isolated browser has no Landlock write grant for its binaries.
-This is not arbitrary Chromium updating and does not replace #360 review.
+After recreation, the browser is absent until explicitly installed via
+**6) MCP integrations... → 2) Playwright / Chromium...**. Agent startup
+never downloads Chromium. Offline verification never installs anything.
+The installer downloads only the pinned version, validates the ZIP and
+immutable receipt, serializes installations and publishes by atomic
+rename. An intact revision is reused offline; a damaged revision is refused
+without overwriting or deleting it. Version changes require the matching
+reviewed image. Storage persists on recreation, but rollback and damaged
+revision recovery still require validation. Do not change production
+configuration until this migration passes acceptance.
 
 ## Security and operational considerations
 
