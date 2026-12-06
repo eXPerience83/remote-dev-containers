@@ -329,6 +329,22 @@ def signal_exit(signum: int, _frame: object) -> None:
     raise Interrupted(signum)
 
 
+def verify_browser_assets() -> None:
+    """Admit only the image-reviewed complete browser payload, without network."""
+    arch = {"x86_64": "amd64", "aarch64": "arm64"}.get(os.uname().machine)
+    if arch is None:
+        raise IsolationError("unsupported browser architecture")
+    result = subprocess.run(
+        [IMAGE_PYTHON, "-I", "-B", "/usr/local/bin/install-verified-playwright-browser",
+         "--arch", arch, "--verify"],
+        env={"PATH": "/usr/bin:/bin", "PLAYWRIGHT_BROWSERS_PATH": BROWSER_ASSETS},
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        close_fds=True, timeout=60, check=False,
+    )
+    if result.returncode:
+        raise IsolationError("installed browser integrity check failed")
+
+
 def supervise() -> int:
     if os.geteuid() != 0 or os.environ.get("REMOTE_DEV_ROLE") not in {
             "codex", "antigravity"}:
@@ -344,6 +360,7 @@ def supervise() -> int:
             raise IsolationError("required immutable browser component absent")
     if not Path(BROWSER_ASSETS).is_dir():
         raise IsolationError("browser assets absent")
+    verify_browser_assets()
     if os.path.islink(TMP_ROOT) or not stat.S_ISDIR(
             os.stat(TMP_ROOT).st_mode):
         raise IsolationError("unsafe /run")
