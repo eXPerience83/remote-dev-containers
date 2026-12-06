@@ -256,10 +256,10 @@ jobs:
             remote-dev-base:local --check
           docker run --rm --entrypoint remote-dev-notices \
             remote-dev:local --check
-          # Prove inherited Playwright notices and the exact Chromium archive
+          # Prove inherited Playwright notices and the exact optional Chromium archive
           # license are both required in final and base image scopes.
           docker run --rm --entrypoint sh remote-dev:local -ec '
-            test -z "$(find /opt/remote-dev/playwright-browsers -maxdepth 1 -name "ffmpeg*" -print -quit)"
+            test -z "$(find /opt/remote-dev/playwright-browsers -mindepth 1 -print -quit)"
             notice=/usr/share/doc/remote-dev/third_party/runtime/playwright/playwright/ThirdPartyNotices.txt
             test -s "$notice"
             rm "$notice"
@@ -271,7 +271,7 @@ jobs:
           '
           for image in remote-dev-base:local remote-dev:local; do
             docker run --rm --entrypoint sh "$image" -ec '
-              notice=/usr/share/doc/remote-dev/third_party/runtime/chromium/LICENSE.headless_shell
+              notice=/usr/share/doc/remote-dev/third_party/optional/chromium/LICENSE.headless_shell
               test -s "$notice"
               rm "$notice"
               if remote-dev-notices --check > /tmp/chromium-notice-negative.log 2>&1; then
@@ -298,7 +298,7 @@ jobs:
           skip-setup-trivy: true
           cache: false
 
-      - name: Record exact Chromium identity and notices in both SPDX images
+      - name: Verify browser-free image layers and record optional Chromium evidence
         run: |
           python3 scripts/chromium-sbom-evidence.py \
             --image remote-dev-base:local \
@@ -310,8 +310,8 @@ jobs:
             --evidence chromium-evidence-remote-dev.json
 
       # A structural self-check is not a substitute for SPDX 2.3 semantics.
-      # Enforce independent parsing of both final, Chromium-augmented documents.
-      - name: Validate supplemented image SPDX documents with independent parser
+      # Enforce independent parsing of both image SPDX documents.
+      - name: Validate image SPDX documents with independent parser
         run: |
           set -euo pipefail
           python3 -m venv "$RUNNER_TEMP/remote-dev-spdx-validator"
