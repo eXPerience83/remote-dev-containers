@@ -148,6 +148,11 @@ fi
   run_isolated_mise env PATH="$python_dir/bin:$(dirname "$UV_BIN"):$PATH" \
     timeout --signal=TERM --kill-after=30s "$MISE_LOCK_TIMEOUT_VALUE" \
     "$MISE_BIN" lock --platform linux-x64,linux-arm64
+  # Plain lock retains existing uv dependency graphs even when transitive
+  # security fixes are available. Refresh only the three pinned PyPI tools.
+  run_isolated_mise env PATH="$python_dir/bin:$(dirname "$UV_BIN"):$PATH" \
+    timeout --signal=TERM --kill-after=30s "$MISE_LOCK_TIMEOUT_VALUE" \
+    "$MISE_BIN" lock --bump --platform linux-x64,linux-arm64 pypi:ruff pypi:pytest pypi:pre-commit
 )
 
 python3 "$ROOT/scripts/validate-mise-lock.py" --root "$workspace"

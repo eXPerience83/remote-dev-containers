@@ -91,10 +91,11 @@ PYTHON_LOCK
   esac
 fi
 
-if [[ "$#" -ne 3 || "$1" != "lock" || "$2" != "--platform" || "$3" != "linux-x64,linux-arm64" ]]; then
-  echo "unexpected fake mise arguments: $*" >&2
-  exit 80
-fi
+case "$*" in
+  "lock --platform linux-x64,linux-arm64") phase=lock ;;
+  "lock --bump --platform linux-x64,linux-arm64 pypi:ruff pypi:pytest pypi:pre-commit") phase=bump ;;
+  *) echo "unexpected fake mise arguments: $*" >&2; exit 80 ;;
+esac
 
 [[ "$PWD" == */workspace ]] || { echo "lock did not run in isolated workspace: $PWD" >&2; exit 81; }
 [[ "$UV_PYTHON_DOWNLOADS" == never ]] || { echo "uv may download unreviewed Python" >&2; exit 90; }
@@ -114,8 +115,19 @@ for directory in MISE_CACHE_DIR MISE_CONFIG_DIR MISE_DATA_DIR MISE_SYSTEM_DIR MI
 done
 
 printf '%s\n' "$(dirname "$MISE_CACHE_DIR")" > "$FAKE_SCRATCH_RECORD"
+printf '%s\n' "$phase" >> "$FAKE_SCRATCH_RECORD.phases"
+if [[ "$phase" == bump ]]; then
+  if [[ "$FAKE_MISE_MODE" == bump-fail ]]; then
+    printf '%s\n' 'partial graph refresh' > mise.lock
+    exit 49
+  fi
+  if [[ "$FAKE_MISE_MODE" != invalid ]]; then
+    printf '\n# fake transitive refresh marker\n' >> mise.lock
+  fi
+  exit 0
+fi
 case "$FAKE_MISE_MODE" in
-  success|bootstrap-v3|bootstrap-v4)
+  success|bootstrap-v3|bootstrap-v4|bump-fail)
     printf '\n# fake regeneration marker\n' >> mise.lock
     ;;
   invalid)
@@ -203,6 +215,8 @@ success_record="$scratch/success-record"
 copy_fixture "$success_root"
 run_helper "$success_root" success "$success_record"
 grep -Fq '# fake regeneration marker' "$success_root/mise.lock"
+grep -Fq '# fake transitive refresh marker' "$success_root/mise.lock"
+[[ "$(cat "$success_record.phases")" == $'lock\nbump' ]]
 assert_no_temp_lock "$success_root"
 success_scratch="$(cat "$success_record")"
 [[ ! -e "$success_scratch" ]] || { echo "successful regeneration scratch was not removed" >&2; exit 1; }
@@ -247,6 +261,19 @@ assert_no_temp_lock "$failure_root"
 failure_scratch="$(cat "$failure_record")"
 [[ ! -e "$failure_scratch" ]] || { echo "failed regeneration scratch was not removed" >&2; exit 1; }
 echo "OK preserve lock after failed regeneration"
+
+bump_failure_root="$scratch/bump-failure-repo"
+bump_failure_record="$scratch/bump-failure-record"
+copy_fixture "$bump_failure_root"
+if run_helper "$bump_failure_root" bump-fail "$bump_failure_record"; then
+  echo "ERROR: failed dependency refresh was treated as success" >&2
+  exit 1
+fi
+[[ "$(cat "$bump_failure_record.phases")" == $'lock\nbump' ]]
+cmp -s "$ROOT/mise.lock" "$bump_failure_root/mise.lock"
+assert_no_temp_lock "$bump_failure_root"
+[[ ! -e "$(cat "$bump_failure_record")" ]]
+echo "OK preserve lock after failed transitive refresh"
 
 for mode in bootstrap-fail bootstrap-missing-url bootstrap-unknown-format bootstrap-npm-pin \
   bootstrap-bad-provenance bootstrap-bad-checksum install-fail; do
