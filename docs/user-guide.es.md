@@ -217,6 +217,7 @@ Remote Dev separa el estado persistente por función:
 - la autenticación, configuración e historial de sesiones de Codex persisten en el mount privado de estado de agente de Codex;
 - GitHub CLI, Git y SSH tienen mounts persistentes privados separados por rol;
 - las decisiones trust/ignore de mise persisten en un mount de estado mise privado separado por rol;
+- Chromium instalado explícitamente persiste en `state/<rol>/browser`, separado de credenciales y workspace;
 - un runtime opcional admitido de Codex tiene su propio estado de runtime privado de Codex;
 - los archivos temporales normales y las cachés de uv/npm/pip persisten bajo el árbol privado del rol `/workspace/.remote-dev-tmp`;
 - la selección activa de proyecto es únicamente estado del proceso menú/tmux actual.
@@ -242,6 +243,8 @@ Las sesiones normales de Codex y Antigravity también fijan `PRE_COMMIT_HOME=/wo
 El estado trust de mise sobrevive a la recreación con el mismo estado del rol. Codex y Antigravity nunca lo comparten; launcher no lo recibe. No es scratch y el procedimiento de limpieza de scratch no lo elimina. Remote Dev no confía automáticamente proyectos: `mise trust` sigue siendo una acción explícita. No hace falta sobrescribir `MISE_STATE_DIR`.
 
 Antes de recrear un despliegue existente con los nuevos binds, vuelve a ejecutar `scripts/init-data-layout.py` contra su raíz de datos en el host (con `--include-antigravity` cuando esté habilitado). Las nuevas hojas mise empiezan con `0700`; el inicializador conserva los directorios preexistentes del operador y sus permisos/contenido.
+
+Antes de usar el Compose nuevo, ejecuta también el preflight y la auditoría ACL de TrueNAS. Los nuevos montajes de Chromium son `0755` y pueden estar vacíos; instala desde el menú compartido cuando se haya aceptado la migración. No se copia ni descarga al arrancar. Consulta [navegador](browser-automation.es.md).
 
 Recrear el contenedor con los mismos mounts revisados debería conservar los directorios de proyecto y el estado del agente aunque arranque un proceso nuevo. Si se borra un proyecto, el historial de Codex puede seguir conteniendo sesiones de la ruta antigua porque ese historial no estaba almacenado en el checkout eliminado.
 
