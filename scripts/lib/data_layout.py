@@ -18,6 +18,8 @@ class DirectorySpec:
     mode: int
 
 
+BROWSER_ASSETS_TARGET = "/opt/remote-dev/playwright-browsers"
+
 CODEX_DIRECTORY_SPECS = (
     DirectorySpec("workspaces/codex", "/workspace", 0o755),
     DirectorySpec("state/codex/agent", "/root/.codex", 0o700),
@@ -26,6 +28,7 @@ CODEX_DIRECTORY_SPECS = (
         "/root/.local/share/remote-dev/codex-runtime",
         0o700,
     ),
+    DirectorySpec("state/codex/browser", BROWSER_ASSETS_TARGET, 0o755),
     DirectorySpec("state/codex/mise", "/root/.local/state/mise", 0o700),
     DirectorySpec("state/codex/gh", "/root/.config/gh", 0o700),
     DirectorySpec("state/codex/git", "/root/.config/git", 0o700),
@@ -46,6 +49,7 @@ ANTIGRAVITY_DIRECTORY_SPECS = (
         0o700,
     ),
     DirectorySpec("state/antigravity/config", "/root/.gemini/config", 0o700),
+    DirectorySpec("state/antigravity/browser", BROWSER_ASSETS_TARGET, 0o755),
     DirectorySpec("state/antigravity/mise", "/root/.local/state/mise", 0o700),
     DirectorySpec("state/antigravity/gh", "/root/.config/gh", 0o700),
     DirectorySpec("state/antigravity/git", "/root/.config/git", 0o700),
