@@ -1,8 +1,10 @@
 # Browser automation shared by all coding agents
 
-Remote Dev bundles a pinned Playwright MCP server and its matching Chromium
-headless-shell browser in the common base image. No Snap, Docker socket, web
-port, image-time user credentials, or runtime package downloads are required.
+The experimental Edge candidate keeps pinned Playwright MCP and native
+libraries, but Chromium Headless Shell is an optional vendor download, not
+part of the image. Install explicitly from the shared menu. Published Stable
+v0.4.0 still bundles the browser. No Snap, Docker socket, extra ports or
+agent-startup downloads are required.
 
 At session start, Remote Dev **adds the missing** `playwright` MCP entry to the
 private provider config:
@@ -30,12 +32,10 @@ profile, does not expose a listening port, and stops with its agent session.
 
 ## External installation and persistence
 
-**Experimental migration in PR #439:** this is not the behavior of stable
-v0.4.0 or Edge builds published before this migration. Those builds still
-bundle Chromium without the new canonical browser mounts. The proposed
-Compose mounts a dedicated per-role directory at
-`/opt/remote-dev/playwright-browsers`, masking the bundled copy. Before
-recreating an existing deployment, preserve its previous image and
+**Experimental migration after #439:** stable v0.4.0 and earlier Edge
+images still bundle Chromium. New Compose mounts a dedicated per-role
+folder at `/opt/remote-dev/playwright-browsers`, empty on first use.
+Before recreating an existing deployment, preserve its previous image and
 configuration, run `scripts/init-data-layout.py` and
 `scripts/preflight-data-layout.py` on the host root (with
 `--include-antigravity` when enabled), and on TrueNAS also run
@@ -59,6 +59,19 @@ usable after recreation with the same mount. The disposable TrueNAS pilot
 confirmed this and same-version recovery; full migrated deployment and
 cross-version rollback remain unvalidated. Do not change production
 configuration until this migration passes acceptance.
+
+### Updates and recovery
+
+Each image pins its compatible Chromium revision. On image update, install
+that revision from the same menu; older revisions are retained but never
+automatically selected. Landlock grants file read/execute only to the pinned
+revision. No separate version selector or rollback manager is needed. To roll
+back, restore the previous reviewed image digest and compatible Compose;
+reuse its browser revision only if still secure and receipt verification
+succeeds. A damaged revision is refused. With the agent stopped, the operator
+can move only that revision outside its mount and reinstall through the menu.
+Do not recursively delete the state directory. A real two-revision rollback
+remains untested; arbitrary version compatibility is not promised.
 
 ## Security and operational considerations
 
@@ -100,15 +113,16 @@ same-version recovery and both role MCP/guardian tests. This is not
 acceptance of the full migrated Compose deployment, cross-version
 rollback or a browser-free image.
 
-Browser payloads live read-only in `/opt/remote-dev/playwright-browsers`,
+Optional browser payloads live in the dedicated `/opt/remote-dev/playwright-browsers` mount, read-only to the isolated browser,
 distinct from the ephemeral profile. No browser binaries are installed in
 `/tmp` or downloaded on agent startup.
 
 ## Validation
 
 1. Run `python scripts/test-browser-config.py`.
-2. Build the common image: the bundled Chromium headless shell and libraries
-   must install without Snap or a runtime download.
+2. Build the common image and verify every base/runtime layer is browser-free.
+   The disposable CI pilot explicitly installs the pinned revision and tests
+   absence, integrity and sandbox behavior without an agent account.
 3. Start Codex and Antigravity with existing private configs, verify the
    `playwright` server is present, and navigate only to an inert controlled loopback page (`127.0.0.1` or `::1`).
 4. Confirm custom `playwright` definitions, other MCP servers, and private
