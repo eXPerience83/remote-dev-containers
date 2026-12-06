@@ -342,6 +342,8 @@ def verify_browser_assets() -> None:
         close_fds=True, timeout=60, check=False,
     )
     if result.returncode:
+        print("ERROR: installed browser missing or damaged; verify or reinstall the reviewed browser.",
+              file=sys.stderr)
         raise IsolationError("installed browser integrity check failed")
 
 
