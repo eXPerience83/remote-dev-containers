@@ -552,6 +552,10 @@ assert_mount_contract() {
                 and $mise[0].Source == ($root + "/state/" + $role + "/mise")
                 and $mise[0].Destination == "/root/.local/state/mise"
                 and $mise[0].RW == true)
+         and (($binds | map(select(.Destination == "/opt/remote-dev/playwright-browsers"))) as $browser
+              | ($browser | length == 1)
+                and $browser[0].Source == ($root + "/state/" + $role + "/browser")
+                and $browser[0].RW == true)
          and ($binds | all(.Source | startswith($root + "/")))
          and (($binds | map(.Source) | unique | length) == ($binds | length))
          and ($binds | all(.Destination != "/tmp" and .Destination != "/run"))
@@ -1776,6 +1780,7 @@ start_codex() {
     --mount "type=bind,src=$test_root/codex/workspace,dst=/workspace" \
     --mount "type=bind,src=$test_root/codex/agent,dst=/root/.codex" \
     --mount "type=bind,src=$test_root/codex/runtime,dst=/root/.local/share/remote-dev/codex-runtime" \
+    --mount "type=bind,src=$test_root/state/codex/browser,dst=/opt/remote-dev/playwright-browsers" \
     --mount "type=bind,src=$test_root/state/codex/mise,dst=/root/.local/state/mise" \
     --mount "type=bind,src=$test_root/codex/gh,dst=/root/.config/gh" \
     --mount "type=bind,src=$test_root/codex/git,dst=/root/.config/git" \
@@ -1824,6 +1829,7 @@ start_antigravity() {
     --mount "type=bind,src=$test_root/antigravity/runtime,dst=/root/.local/share/remote-dev/antigravity" \
     --mount "type=bind,src=$test_root/antigravity/vendor,dst=/root/.gemini/antigravity-cli" \
     --mount "type=bind,src=$test_root/antigravity/config,dst=/root/.gemini/config" \
+    --mount "type=bind,src=$test_root/state/antigravity/browser,dst=/opt/remote-dev/playwright-browsers" \
     --mount "type=bind,src=$test_root/state/antigravity/mise,dst=/root/.local/state/mise" \
     --mount "type=bind,src=$test_root/antigravity/gh,dst=/root/.config/gh" \
     --mount "type=bind,src=$test_root/antigravity/git,dst=/root/.config/git" \
@@ -1871,6 +1877,13 @@ assert_read_only_rootfs "$launcher_name" launcher
 assert_read_only_rootfs "$codex_name" Codex
 assert_read_only_rootfs "$antigravity_name" Antigravity
 assert_distinct_agent_sources
+# Both services must start with an empty independent browser mount; startup
+# must not download or populate Chromium. Browser remains optional.
+for browser_container in "$codex_name" "$antigravity_name"; do
+  docker_exec "$browser_container" /bin/sh -ec '
+    test -z "$(find /opt/remote-dev/playwright-browsers -mindepth 1 -print -quit)"
+  ' || fail "optional browser mount was populated during startup"
+done
 assert_hardened_codex_policy_and_doctor
 assert_role_private_agent_guidance
 ci_phase_checkpoint "initial-isolation-and-auth"

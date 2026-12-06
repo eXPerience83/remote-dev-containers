@@ -232,6 +232,12 @@ def validate_mise_specs() -> None:
         require(mise[0].mode == 0o700, f"{role} mise initial mode")
     suffixes = expected_suffixes(include_antigravity=True)
     require("state/mise" not in suffixes, "shared mise state was introduced")
+    for role, specs in (("codex", CODEX_DIRECTORY_SPECS), ("antigravity", ANTIGRAVITY_DIRECTORY_SPECS)):
+        browser = [spec for spec in specs if spec.target == "/opt/remote-dev/playwright-browsers"]
+        require(len(browser) == 1, f"{role} browser mount count")
+        require(browser[0].suffix == f"state/{role}/browser" and browser[0].mode == 0o755,
+                f"{role} browser storage path/mode")
+    require("state/browser" not in suffixes, "shared browser state was introduced")
 
 
 def validate_compose_contract() -> None:

@@ -28,32 +28,37 @@ The MCP server is spawned on-demand over **stdio**, uses an isolated browser
 profile, does not expose a listening port, and stops with its agent session.
 `playwright --version` checks the image's CLI installation.
 
-## External installation (opt-in migration phase)
+## External installation and persistence
 
-The image still bundles Chromium. In a disposable test container, that copy
-can be masked with a dedicated read/write mount at
-`/opt/remote-dev/playwright-browsers`. Never use the workspace, exchange,
-credential directories or a shared mount source across agent roles.
+**Experimental migration in PR #439:** this is not the behavior of stable
+v0.4.0 or Edge builds published before this migration. Those builds still
+bundle Chromium without the new canonical browser mounts. The proposed
+Compose mounts a dedicated per-role directory at
+`/opt/remote-dev/playwright-browsers`, masking the bundled copy. Before
+recreating an existing deployment, preserve its previous image and
+configuration, run `scripts/init-data-layout.py` and
+`scripts/preflight-data-layout.py` on the host root (with
+`--include-antigravity` when enabled), and on TrueNAS also run
+`scripts/truenas-acl-audit.py`.
 
-For TrueNAS, the proposed sources are
-`<DATA_ROOT>/state/codex/browser` and `<DATA_ROOT>/state/antigravity/browser`,
-each a distinct operator-provisioned root-owned directory, mode 0755,
-trivial POSIX ACL, no outside write access and executable mount. Do not
-automatically change existing ACLs or mounts. Use a long-form Compose bind
-with `create_host_path: false` on the corresponding agent, never the launcher.
-This opt-in migration still requires TrueNAS acceptance; canonical Compose
-is unchanged.
+Sources are `<DATA_ROOT>/state/codex/browser` and
+`<DATA_ROOT>/state/antigravity/browser`. Each must be root-owned, mode
+0755, trivial POSIX ACL and an executable mount. Bootstrap preserves
+existing contents and permissions. Never share sources between roles or
+use workspace, exchange or credential directories for executable assets.
 
-From **6) MCP integrations... → 2) Playwright / Chromium...**, verify
-the current browser offline or explicitly confirm installation. The installer
-downloads only the image's pinned version, validates the ZIP and every
-extracted entry against its immutable receipt, serializes installation and
-publishes by atomic rename. An intact existing revision needs no download;
-a damaged revision is refused without deleting or overwriting anything.
-An absent, unsafe, read-only or noexec mount blocks installation.
-No automatic tool download or MCP configuration/credential change is made.
-The isolated browser has no Landlock write grant for its binaries.
-This is not arbitrary Chromium updating and does not replace #360 review.
+A fresh, empty browser mount requires explicit installation via
+**6) MCP integrations... → 2) Playwright / Chromium...**. Agent startup
+never downloads Chromium. Offline verification never installs anything.
+The installer downloads only the pinned version, validates the ZIP and
+immutable receipt, serializes installations and publishes by atomic
+rename. An intact revision is reused offline; a damaged revision is refused
+without overwriting or deleting it. Version changes require the matching
+reviewed image. An existing intact matching revision is intended to remain
+usable after recreation with the same mount. The disposable TrueNAS pilot
+confirmed this and same-version recovery; full migrated deployment and
+cross-version rollback remain unvalidated. Do not change production
+configuration until this migration passes acceptance.
 
 ## Security and operational considerations
 
@@ -78,9 +83,22 @@ not private environment details.
 Chromium still uses `chromiumSandbox: false`; this does **not** enable an
 additional Chromium sandbox. Landlock ABI 7 cannot mediate every UNIX socket,
 so world-accessible sockets remain a residual risk. Internet and LAN access
-are intentionally retained; this is not a network sandbox. **Verified status (2026-11-14):** Playwright MCP is merged in `main` and shipped through experimental Edge, but **not in the last published stable v0.2.0**. Chromium `158.0.8127.18` has no demonstrated fix for the exploited CVE-2026-125350 (#320). **Do not navigate to untrusted/external pages** until the exact binary is proven patched or replaced by a reviewed, officially matching Playwright MCP/Core/Chromium set. Use **only controlled loopback fixtures hosted on `127.0.0.1` (or `::1`)**, never pages hosted on another LAN device; see [v0.3.0 acceptance](v0.3.0-acceptance.md). CI covers AMD64 image builds, real MCP HTTP/JavaScript/WebSocket
-navigation and screenshots, negative Landlock checks, and process cleanup.
-**Real Playwright MCP calls in both Codex and AGY** have passed against controlled `127.0.0.1` pages in TrueNAS Edge (2026-11-14), including DOM, JS, screenshots and shutdown. **Chromium patch evidence #320 and persistence/rollback remain pending**; optional CI tests alone do not establish those gates.
+are intentionally retained; this is not a network sandbox. **Verified status (2026-12-06):** the published stable v0.4.0 includes
+Playwright MCP and Chromium Headless Shell `159.0.8154.6` (revision 1255),
+as confirmed by the release tag's manifest and Dockerfile. The earlier
+`158.0.8127.18` security investigation #320 is closed; ongoing advisory
+triage #360 remains necessary. Neither that closure nor Trivy proves
+absence of other vulnerabilities. Continue testing only controlled loopback
+fixtures on `127.0.0.1` or `::1`; general untrusted browsing is not accepted.
+CI covers real MCP HTTP/JavaScript/WebSocket navigation, screenshots,
+negative Landlock checks and process cleanup. Both actual agent MCP calls
+passed on TrueNAS Edge on 2026-11-14 (see [v0.3.0 acceptance](v0.3.0-acceptance.md)).
+On 2026-12-06 the disposable external host-bind pilot also passed on
+TrueNAS using the published #438 Edge AMD64 runtime: independent
+per-role installation, offline recreation, integrity rejection,
+same-version recovery and both role MCP/guardian tests. This is not
+acceptance of the full migrated Compose deployment, cross-version
+rollback or a browser-free image.
 
 Browser payloads live read-only in `/opt/remote-dev/playwright-browsers`,
 distinct from the ephemeral profile. No browser binaries are installed in

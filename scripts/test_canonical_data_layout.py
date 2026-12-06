@@ -122,6 +122,8 @@ def validate_compose(path: Path, *, truenas: bool) -> None:
             mount = mounts[spec.target]
             suffix = f"/{spec.suffix}"
             validate_bind_mount(path, mount, suffix)
+            if spec.target == "/opt/remote-dev/playwright-browsers":
+                require(mount.get("read_only") is not True, f"{path}: browser install mount must be writable")
             source = str(mount["source"])
             sources.add(source)
             if truenas:
@@ -204,6 +206,10 @@ def validate_shared_contract() -> None:
         require(len(suffixes) == len(specs), f"duplicate {role} host-layout suffix")
         require(len(targets) == len(specs), f"duplicate {role} mount target")
         suffixes_by_role[role] = suffixes
+        browser = [spec for spec in specs if spec.target == "/opt/remote-dev/playwright-browsers"]
+        require(len(browser) == 1, f"{role}: expected one dedicated browser mount")
+        require(browser[0].suffix == f"state/{role}/browser" and browser[0].mode == 0o755,
+                f"{role}: browser storage contract drifted")
 
     require(
         suffixes_by_role["codex"].isdisjoint(suffixes_by_role["antigravity"]),

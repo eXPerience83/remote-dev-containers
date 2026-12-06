@@ -37,6 +37,9 @@ Los padres estructurales y las raíces de workspaces usan `0755` como modo **ini
 
 La lista autoritativa de hojas privadas no se duplica aquí: procede de `scripts/lib/data_layout.py` y la comparten bootstrap, preflight y el audit de ACL.
 
+
+Los directorios `state/codex/browser` y `state/antigravity/browser` son hojas dedicadas a ejecutables, no a credenciales: la auditoría requiere root (UID 0), modo **0755 exacto** y ACL POSIX1E trivial. No se acepta 0750 porque el UID del navegador necesita acceso de lectura/traversal. No se comparte el montaje entre roles ni se aplica chmod recursivo.
+
 ## Por qué el preset Apps no es equivalente
 
 Los datasets **Apps** de TrueNAS usan ACL NFSv4 con `aclmode=passthrough`. La validación en sistema real mostró que seguían existiendo ACE heredadas efectivas en las hojas privadas de Remote Dev aunque `ls -l` mostrase `0700`.

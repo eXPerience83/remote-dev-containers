@@ -217,6 +217,7 @@ Remote Dev separates persistent state by purpose:
 - Codex authentication, configuration and session history persist through the Codex-private agent-state mount;
 - GitHub CLI, Git and SSH state have separate role-private persistent mounts;
 - mise trust/ignore decisions persist in a separate role-private mise-state mount;
+- explicitly installed Chromium persists in `state/<role>/browser`, separate from credentials and workspace;
 - an admitted optional Codex runtime has its own Codex-private runtime state;
 - normal temporary files and uv/npm/pip caches persist below the role-private `/workspace/.remote-dev-tmp` tree;
 - the active project selection itself is only current menu/tmux process state.
@@ -242,6 +243,8 @@ Normal Codex and Antigravity sessions also set `PRE_COMMIT_HOME=/workspace/.remo
 Mise trust state survives recreation with the same role state. Codex and Antigravity never share it; launcher receives none. It is not scratch and the scratch cleanup procedure does not remove it. Remote Dev does not auto-trust projects: `mise trust` remains an explicit action. No `MISE_STATE_DIR` override is needed.
 
 Before recreating an existing deployment with the new binds, rerun `scripts/init-data-layout.py` against its host data root (with `--include-antigravity` when enabled). New mise leaves start at `0700`; the initializer preserves existing operator-owned directories and their permissions/content.
+
+Before using the proposed experimental Compose, run preflight on any supported host and the ACL audit only on TrueNAS. The new Chromium mounts use `0755` and may be empty; install from the shared menu once migration is accepted. No copy or download happens at startup. See [browser automation](browser-automation.md).
 
 Recreating the container with the same reviewed mounts should therefore preserve the project directories and agent state while starting a fresh process. If a project is deleted, Codex history can still contain old-path sessions because that history is not stored in the deleted checkout.
 

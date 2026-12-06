@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Disposable feasibility test: vendor download into an empty external volume.
-# Does not change the image, production Compose, datasets or agent state.
+# Disposable browser pilot; optional host bind test uses only fresh scratch.
+# No production container, dataset properties, Compose or agent state changes.
 set -euo pipefail
 
-if [[ $# != 1 ]]; then
-  echo 'Usage: bash scripts/test-external-browser-pilot.sh LOCAL_IMAGE' >&2
+if [[ $# != 1 && $# != 2 ]]; then
+  echo 'Usage: bash scripts/test-external-browser-pilot.sh LOCAL_IMAGE [HOST_DATA_ROOT]' >&2
   exit 2
 fi
 image=$(docker image inspect "$1" --format '{{.Id}}')
@@ -14,19 +14,53 @@ case "$arch" in
   *) echo 'Unsupported pilot image architecture' >&2; exit 2 ;;
 esac
 
-# Docker assigns a fresh anonymous volume name. Never use a deployment volume.
-volume=$(docker volume create)
-name="remote-dev-browser-pilot-$volume"
+# Optional real-filesystem test. Never mount an existing deployment leaf.
+volume=""
+scratch=""
+if [[ $# == 2 ]]; then
+  host_root="$2"
+  if [[ $(id -u) != 0 || "$host_root" != /* || "$host_root" == / ||
+        "$host_root" == *,* || ! -d "$host_root" ||
+        "$(realpath -e -- "$host_root")" != "$host_root" ]]; then
+    echo 'Bind pilot requires root and an existing canonical absolute data root (no symlinks or commas).' >&2
+    exit 2
+  fi
+  scratch=$(mktemp -d -- "$host_root/.browser-pilot-XXXXXXXX")
+  name="remote-dev-browser-pilot-${scratch##*/}"
+else
+  # Docker assigns a fresh anonymous volume name.
+  volume=$(docker volume create)
+  name="remote-dev-browser-pilot-$volume"
+fi
 cleanup() {
-  docker rm -f "$name" >/dev/null 2>&1 || true
-  docker volume rm "$volume" >/dev/null
+  local remaining
+  # A daemon error is not proof that the test container has disappeared.
+  remaining=$(docker ps -aq --filter "name=^/$name$") || return 1
+  if [[ -n "$remaining" ]]; then
+    if [[ "$(docker inspect --format '{{index .Config.Labels "org.remote-dev.browser-pilot"}}' "$remaining")" != "$name" ]] ||
+        ! docker rm -f "$remaining" >/dev/null; then
+      echo 'Pilot container ownership/removal not established; retaining test storage.' >&2
+      return 1
+    fi
+  fi
+  if [[ -n "$scratch" ]]; then
+    rm -rf --one-file-system -- "$scratch"
+  else
+    docker volume rm "$volume" >/dev/null
+  fi
 }
 trap cleanup EXIT
 
 assets=/opt/remote-dev/playwright-browsers
-mount="type=volume,source=$volume,target=$assets,volume-nocopy"
+if [[ -n "$scratch" ]]; then
+  chmod 0700 "$scratch"
+  install -d -m 0755 "$scratch/codex" "$scratch/antigravity"
+  mount="type=bind,source=$scratch/codex,target=$assets"
+else
+  mount="type=volume,source=$volume,target=$assets,volume-nocopy"
+fi
 common=(
-  --rm --name "$name" --read-only --workdir /
+  --rm --name "$name" --label "org.remote-dev.browser-pilot=$name" --read-only --workdir /
   --security-opt no-new-privileges:true --cap-drop ALL
   --tmpfs /tmp:rw,noexec,nosuid,nodev,size=512m,mode=1777
   --tmpfs /run:rw,noexec,nosuid,nodev,size=64m,mode=755
@@ -70,23 +104,23 @@ for layout in bundled readonly; do
   grep -F 'external browser storage requires a dedicated writable, executable mount' <<< "$output"
 done
 
-# Explicit vendor download, with the existing architecture/URL/hash and
-# extraction checks. Only this disposable container has network access.
-run --network bridge --mount "$mount" --env REMOTE_DEV_ROLE=codex "$image" -- \
-  /usr/local/lib/remote-dev/python -I -B \
-  /usr/local/bin/install-verified-playwright-browser --arch "$arch" --install-external
+install_and_verify() {
+  local role="$1" installed
+  # Only this disposable installer container has network access.
+  run --network bridge --mount "$mount" --env "REMOTE_DEV_ROLE=$role" "$image" -- \
+    /usr/local/lib/remote-dev/python -I -B \
+    /usr/local/bin/install-verified-playwright-browser --arch "$arch" --install-external
 
-# Repeated install must succeed offline without rewriting or downloading.
-run --network none --mount "$mount" --env REMOTE_DEV_ROLE=codex "$image" -- \
-  /usr/local/lib/remote-dev/python -I -B \
-  /usr/local/bin/install-verified-playwright-browser --arch "$arch" --install-external
-
-# A separate container uses the same volume without network access or writes.
-installed=$(run --network none --mount "$mount,readonly" "$image" -- \
-  /bin/sh -ec "$identity_script" sh "$arch")
-test "$baseline" = "$installed"
-printf '%s\n' "$installed"
-echo 'External browser executable and license identity: PASS'
+  # A new container must reuse the installed revision entirely offline.
+  run --network none --mount "$mount" --env "REMOTE_DEV_ROLE=$role" "$image" -- \
+    /usr/local/lib/remote-dev/python -I -B \
+    /usr/local/bin/install-verified-playwright-browser --arch "$arch" --install-external
+  installed=$(run --network none --mount "$mount,readonly" "$image" -- \
+    /bin/sh -ec "$identity_script" sh "$arch")
+  test "$baseline" = "$installed"
+  printf '%s\n' "$installed"
+  echo "External browser executable and license identity: PASS ($role)"
+}
 
 # Reuse the production MCP and existing real Landlock/lifecycle tests under
 # the TrueNAS-like capability and noexec layout. No agent binary or account.
@@ -95,6 +129,16 @@ caps=(
   --cap-add KILL --cap-add SETGID --cap-add SETUID
 )
 for role in codex antigravity; do
+  if [[ -n "$scratch" ]]; then
+    mount="type=bind,source=$scratch/$role,target=$assets"
+    # Check each role is independently empty before its own install.
+    run --network none --mount "$mount,readonly" "$image" -- /bin/sh -ec '
+      test -z "$(find /opt/remote-dev/playwright-browsers -mindepth 1 -print -quit)"
+    '
+    install_and_verify "$role"
+  elif [[ "$role" == codex ]]; then
+    install_and_verify "$role"
+  fi
   echo "External browser offline smoke: $role"
   run --network none --mount "$mount,readonly" "${caps[@]}" \
     --env "REMOTE_DEV_ROLE=$role" "$image" -- \
@@ -103,5 +147,39 @@ for role in codex antigravity; do
     --env "REMOTE_DEV_ROLE=$role" "$image" -- \
     /usr/local/lib/remote-dev/python -I -B /usr/local/lib/remote-dev/browser-sandbox-runtime-probe.py
 done
+
+if [[ -n "$scratch" ]]; then
+  # All disposable MCP processes have ended. Simulate a damaged revision in
+  # the Codex scratch bind, never in the actual deployment. Keep it quarantined
+  # outside the asset root while the same reviewed revision is reinstalled.
+  mount="type=bind,source=$scratch/codex,target=$assets"
+  revision=$(run --network none "$image" -- jq -er --arg a "$arch" \
+    '.archives[$a]["chromium-headless-shell"].revision' /usr/share/remote-dev/browser-archives.json)
+  [[ "$revision" =~ ^[0-9]{1,12}$ ]]
+  run --network none --mount "$mount" "$image" -- /bin/sh -ec '
+    executable=$(jq -er --arg a "$1" ".archives[\$a][\"chromium-headless-shell\"].executable" /usr/share/remote-dev/browser-archives.json)
+    bin="/opt/remote-dev/playwright-browsers/chromium_headless_shell-$2/$executable"
+    printf "\nsynthetic corruption\n" >> "$(dirname "$bin")/LICENSE.headless_shell"
+  ' sh "$arch" "$revision"
+  if output=$(run --network none --mount "$mount" --env REMOTE_DEV_ROLE=codex "$image" -- \
+    /usr/local/lib/remote-dev/python -I -B \
+    /usr/local/bin/install-verified-playwright-browser --arch "$arch" --install-external 2>&1); then
+    echo 'ERROR: damaged browser was admitted' >&2
+    exit 1
+  fi
+  grep -F 'installed browser integrity mismatch' <<< "$output"
+  mv -- "$scratch/codex/chromium_headless_shell-$revision" "$scratch/quarantined-browser"
+  install_and_verify codex
+  test -d "$scratch/quarantined-browser"
+  run --network none --mount "$mount,readonly" "${caps[@]}" \
+    --env REMOTE_DEV_ROLE=codex "$image" -- \
+    /usr/local/lib/remote-dev/node /usr/local/lib/remote-dev/browser-mcp-smoke.mjs
+  # Recovery of Codex must not change the other role.
+  mount="type=bind,source=$scratch/antigravity,target=$assets"
+  run --network none --mount "$mount,readonly" "$image" -- \
+    /usr/local/lib/remote-dev/python -I -B \
+    /usr/local/bin/install-verified-playwright-browser --arch "$arch" --verify
+  echo 'Separate host binds, recreation and same-version recovery: PASS'
+fi
 
 echo 'External browser installation feasibility pilot: PASS'

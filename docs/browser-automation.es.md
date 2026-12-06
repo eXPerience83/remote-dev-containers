@@ -25,33 +25,37 @@ Los comandos pasivos como `--help` no alteran estos archivos.
 La imagen omite el ejecutable auxiliar FFmpeg de Playwright: no ofrece grabación de vídeo de sesión, pero sí navegación, JavaScript y capturas. Esto no implica que Chromium carezca de código FFmpeg integrado. El MCP se inicia bajo demanda mediante **stdio**, con perfil aislado, y termina al cerrar la sesión del agente. No se abre ningún puerto. Se puede comprobar
 la herramienta común con `playwright --version`.
 
-## Instalación externa (fase de migración, opt-in)
+## Instalación externa y persistencia
 
-La imagen todavía incluye Chromium. En un contenedor de pruebas, se puede
-ocultar esa copia con un montaje dedicado de lectura/escritura en
-`/opt/remote-dev/playwright-browsers`. Nunca utilizar el workspace, el
-intercambio, un directorio de credenciales ni un origen compartido entre agentes.
+**Migración experimental del PR #439:** no es el comportamiento de la
+estable v0.4.0 ni de los builds Edge publicados antes de esta migración.
+Esos builds todavía incluyen Chromium sin los nuevos montajes canónicos
+del navegador. El Compose propuesto monta un directorio dedicado de cada rol en
+`/opt/remote-dev/playwright-browsers`, ocultando la copia incluida. Antes de
+recrear un despliegue existente, conserva su imagen y configuración anteriores,
+ejecuta `scripts/init-data-layout.py` y `scripts/preflight-data-layout.py`
+sobre la raíz del host (con `--include-antigravity` si procede), y en TrueNAS
+ejecuta también `scripts/truenas-acl-audit.py`.
 
-Para TrueNAS, los orígenes propuestos son
-`<DATA_ROOT>/state/codex/browser` y `<DATA_ROOT>/state/antigravity/browser`,
-cada uno un directorio distinto, creado explícitamente por el operador,
-propiedad de root, modo 0755, ACL POSIX trivial, sin permisos de escritura
-para otros y con ejecución permitida. No modificar ACL o montajes actuales
-automáticamente. En Compose usar un bind largo con `create_host_path: false`
-en el agente correspondiente, nunca en el launcher. Esta migración
-opt-in aún requiere aceptación en TrueNAS; el Compose canónico no cambia.
+Los orígenes son `<DATA_ROOT>/state/codex/browser` y
+`<DATA_ROOT>/state/antigravity/browser`. Cada directorio debe ser propiedad
+de root, modo 0755, ACL POSIX trivial y montaje ejecutable. El inicializador
+no cambia permisos ni contenido preexistente. No compartas orígenes entre
+roles ni uses workspace, intercambio o credenciales para estos binarios.
 
-En **6) MCP integrations... → 2) Playwright / Chromium...**, verificar
-la versión actual sin red o confirmar la instalación explícita. El instalador
-solo descarga la versión fijada de la imagen, verifica el ZIP y todos los
-archivos contra el recibo inmutable, bloquea instalaciones simultáneas y
-publica mediante renombrado atómico. Si ya está íntegra, no descarga;
-si está dañada, rechaza la operación sin borrar ni sobrescribir nada.
-Un montaje ausente, inseguro, de solo lectura o noexec bloquea la instalación.
-No se instalan herramientas ni se cambian credenciales/configuraciones MCP
-automáticamente. El navegador aislado no tiene permiso Landlock de escritura
-en el directorio de binarios. La instalación no es una actualización arbitraria
-de Chromium ni reemplaza la revisión de seguridad #360.
+Un montaje nuevo y vacío requiere confirmar la instalación en
+**6) MCP integrations... → 2) Playwright / Chromium...**. La sesión del
+agente no descarga Chromium al arrancar. La verificación offline no instala
+nada. Se descarga solo la versión fijada, se verifica el ZIP y el recibo
+inmutable, se bloquean instalaciones simultáneas y se publica mediante
+renombrado atómico. Una revisión íntegra se reutiliza sin red; una revisión
+dañada se rechaza sin sobrescribir ni borrar. Los cambios de versión
+requieren la revisión compatible de la imagen. Una revisión íntegra y
+compatible ya instalada debe seguir disponible al recrear con el mismo
+montaje. El piloto desechable en TrueNAS confirmó este comportamiento y
+la recuperación de la misma versión; siguen pendientes el despliegue migrado
+completo y el rollback entre versiones. No se debe cambiar la configuración
+de producción hasta superar la aceptación de esta migración.
 
 ## Seguridad
 
@@ -80,9 +84,22 @@ adicional**. Landlock ABI 7 tampoco media todos los sockets UNIX; un socket
 accesible para ese UID sigue siendo un riesgo residual. Se mantiene Internet
 y acceso a la LAN por decisión del operador, sin aislamiento de red.
 
-**Estado verificado (14-11-2026):** Playwright MCP está **integrado en `main` y Edge experimental**, pero **no en la última estable publicada v0.2.0**. No está aceptado para navegación general: la revisión exacta de Chromium `158.0.8127.18` sigue sin parche acreditado para **CVE-2026-125350** (#320), una vulnerabilidad explotada. **Evita sitios externos/no confiables**; limita cualquier prueba **exclusivamente a páginas de prueba controladas en loopback (`127.0.0.1` o `::1`), nunca en otros dispositivos de la LAN**, hasta resolver #320. Consulta [aceptación v0.3.0](v0.3.0-acceptance.es.md). Las pruebas de CI incluyen construcción AMD64,
-navegación HTTP/JavaScript/WebSocket, capturas, comprobaciones negativas
-de Landlock y limpieza de procesos. Las **llamadas reales de Playwright MCP en Codex y AGY** a una página HTTP local (`127.0.0.1`) han pasado en TrueNAS Edge (14-11-2026), con DOM, JS, capturas y cierre. **La seguridad de Chromium #320 y persistencia/rollback continúan pendientes**; los tests opcionales de integración no sustituirían esas pruebas.
+**Estado verificado (06-12-2026):** la estable publicada v0.4.0 incluye
+Playwright MCP y Chromium Headless Shell `159.0.8154.6` (revisión 1255),
+según el manifiesto y Dockerfile de su etiqueta. La investigación anterior
+de seguridad #320 sobre `158.0.8127.18` está cerrada; sigue siendo necesaria
+la vigilancia #360. Ni ese cierre ni Trivy acreditan ausencia de otras
+vulnerabilidades. Limita las pruebas a páginas controladas en loopback
+(`127.0.0.1` o `::1`); no se ha aceptado navegación general no confiable.
+El CI cubre HTTP/JavaScript/WebSocket mediante MCP, capturas, comprobaciones
+negativas de Landlock y limpieza de procesos. Las llamadas reales de ambos
+agentes mediante MCP pasaron en TrueNAS Edge el 14-11-2026 (consulta
+[aceptación v0.3.0](v0.3.0-acceptance.es.md)). El 06-12-2026 también pasó el
+piloto desechable de montajes externos en TrueNAS con el runtime Edge AMD64
+publicado de #438: instalación independiente por rol, recreación offline,
+rechazo por integridad, recuperación de la misma versión y pruebas MCP y
+guardian de ambos roles. Esto no equivale a la aceptación del despliegue
+Compose migrado completo, rollback entre versiones ni imagen sin navegador.
 
 Los binarios viven en `/opt/remote-dev/playwright-browsers` y no se instalan
 en `/tmp` ni se descargan al arrancar.

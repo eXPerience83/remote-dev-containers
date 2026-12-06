@@ -37,6 +37,9 @@ Structural parents and workspace roots use documented `0755` **initial** modes. 
 
 The authoritative private-leaf list is not duplicated here; it comes from `scripts/lib/data_layout.py` and is consumed by bootstrap, preflight and the ACL audit.
 
+
+The `state/codex/browser` and `state/antigravity/browser` leaves hold executable assets, not credentials: the audit requires root (UID 0), **exact 0755** and trivial POSIX1E ACL. Unlike structural parents, 0750 is not accepted because the browser UID needs read/traverse access. Never share these mounts across roles or recursively chmod their contents.
+
 ## Why the Apps preset is not equivalent
 
 TrueNAS **Apps** datasets use an NFSv4 ACL model with `aclmode=passthrough`. Real-system validation showed inherited ACEs remained effective on Remote Dev private leaves even when `ls -l` displayed `0700`.

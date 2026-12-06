@@ -368,6 +368,25 @@ class TrueNasAclAuditTests(unittest.TestCase):
         self.assertTrue(any(str(root / "state/codex") in line for line in info))
         self.assertTrue(any(str(root / "state/antigravity") in line for line in info))
 
+    def test_browser_assets_have_distinct_exact_mode_and_acl_policy(self):
+        temp, root = self.make_root(include_antigravity=True)
+        self.addCleanup(temp.cleanup)
+        with mock.patch.object(MODULE, "run_command", side_effect=self.fake_runner(root)):
+            info, findings = MODULE.audit(root, include_antigravity=True)
+        self.assertEqual(findings, [])
+        self.assertEqual(sum(line.startswith("Browser assets OK:") for line in info), 2)
+        codex = root / "state/codex/browser"
+        agy = root / "state/antigravity/browser"
+        codex.chmod(0o750)
+        with mock.patch.object(MODULE, "run_command", side_effect=self.fake_runner(
+                root, overrides={str(agy): posix_acl(mode=0o755, trivial=False)})):
+            info, findings = MODULE.audit(root, include_antigravity=True)
+        self.assertTrue(any(str(codex) in f.message and "expected 0755" in f.message
+                            for f in findings))
+        self.assertTrue(any(str(agy) in f.message and "non-trivial" in f.message
+                            for f in findings))
+        self.assertFalse(any(line.startswith("Browser assets OK:") for line in info))
+
     def test_structural_paths_derived_only_for_enabled_roles(self):
         """Do not inspect unrelated project trees or disabled service trees."""
         temp, root = self.make_root(include_antigravity=True)
