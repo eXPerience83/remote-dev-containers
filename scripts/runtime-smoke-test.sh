@@ -87,6 +87,18 @@ for _ in $(seq 1 30); do
   if docker exec "$name" curl -fsS http://127.0.0.1:7681/ >/dev/null 2>&1; then
     docker exec "$name" pgrep -x ttyd >/dev/null
     docker exec "$name" remote-dev-healthcheck
+    # Check the immutable receipt using exactly the supervisor's clean
+    # environment before the first browser launch. Keep the verifier's own
+    # diagnostic visible in disposable CI, not in agent protocol stdout.
+    verify_browser_integrity() {
+      docker exec "$name" /usr/bin/env -i PATH=/usr/bin:/bin \
+        PLAYWRIGHT_BROWSERS_PATH=/opt/remote-dev/playwright-browsers \
+        /usr/local/lib/remote-dev/python -I -B \
+        /usr/local/bin/install-verified-playwright-browser --arch \
+        "$(docker exec "$name" dpkg --print-architecture)" --verify
+    }
+    echo "Browser integrity before direct launch"
+    verify_browser_integrity
     # One real headless launch verifies the bundled browser, not just the CLI.
     timeout --kill-after=5s 90s docker exec "$name" node -e '
       const { chromium } = require("/opt/remote-dev/playwright/node_modules/playwright");
@@ -100,6 +112,8 @@ for _ in $(seq 1 30); do
       })().catch(error => { console.error(error); process.exit(1); });
     '
 
+    echo "Browser integrity after direct launch"
+    verify_browser_integrity
     # Exercise the actual local MCP stdio protocol, beyond launching Chromium directly.
     docker exec "$name" node /usr/local/lib/remote-dev/browser-mcp-smoke.mjs
     # Verify filesystem denial, clean env, UID/caps and inherited FDs using

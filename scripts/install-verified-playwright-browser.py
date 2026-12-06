@@ -160,11 +160,12 @@ def extract_verified_zip(archive: Path, destination: Path, executable: str) -> N
 def checked_entry(path: Path, owner: int) -> os.stat_result:
     """Reject writable, aliased or special payload entries before reading."""
     info = path.lstat()
-    _check(info.st_uid == owner and not (info.st_mode & 0o7022),
-           "unsafe browser payload ownership or permissions")
-    _check(stat.S_ISDIR(info.st_mode) or
-           (stat.S_ISREG(info.st_mode) and info.st_nlink == 1),
-           "unsafe browser payload entry")
+    _check(info.st_uid == owner, "unsafe browser payload ownership")
+    _check(not (info.st_mode & 0o7022), "unsafe browser payload permissions")
+    _check(stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode),
+           "unsafe browser payload entry type")
+    if stat.S_ISREG(info.st_mode):
+        _check(info.st_nlink == 1, "unsafe browser payload hardlink")
     return info
 
 
@@ -214,8 +215,12 @@ def reviewed_receipt(arch: str, entry: dict) -> dict:
 
 
 def verify_tree(root: Path, expected: dict, *, owner: int = 0) -> None:
-    _check(tree_identity(root, owner=owner) == expected,
-           "installed browser integrity mismatch")
+    actual = tree_identity(root, owner=owner)
+    _check(actual.keys() == expected.keys(),
+           "installed browser integrity mismatch: missing or extra entries")
+    _check(all(actual[path].get("mode") == expected[path].get("mode")
+               for path in actual), "installed browser integrity mismatch: modes")
+    _check(actual == expected, "installed browser integrity mismatch: content or type")
 
 
 def install_one(root: Path, name: str, entry: dict, expected: dict | None) -> None:

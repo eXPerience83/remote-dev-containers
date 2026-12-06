@@ -145,6 +145,26 @@ class BrowserArchiveContractTests(unittest.TestCase):
                     if extra.is_symlink() or extra.exists():
                         extra.unlink()
 
+    def test_tree_mismatch_reports_category_without_payload_names(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "browser"
+            root.mkdir(mode=0o755)
+            resource = root / "resource"
+            resource.write_bytes(b"known")
+            resource.chmod(0o644)
+            owner = os.getuid()
+            expected = installer.tree_identity(root, owner=owner)
+            resource.write_bytes(b"changed")
+            with self.assertRaisesRegex(installer.InvalidBrowserArchive, "content or type"):
+                installer.verify_tree(root, expected, owner=owner)
+            resource.write_bytes(b"known")
+            resource.chmod(0o755)
+            with self.assertRaisesRegex(installer.InvalidBrowserArchive, "modes"):
+                installer.verify_tree(root, expected, owner=owner)
+            resource.unlink()
+            with self.assertRaisesRegex(installer.InvalidBrowserArchive, "missing or extra"):
+                installer.verify_tree(root, expected, owner=owner)
+
     def test_zip_path_traversal_is_blocked(self):
         with tempfile.TemporaryDirectory() as tmp:
             archive = Path(tmp) / "a.zip"
