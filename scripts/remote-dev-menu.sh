@@ -1213,6 +1213,53 @@ MENU
   done
 }
 
+run_browser_action() {
+  local arch
+  arch="$(/usr/bin/dpkg --print-architecture)" || return 1
+  /usr/bin/env -i PATH=/usr/bin:/bin LANG=C.UTF-8 HOME=/ \
+    REMOTE_DEV_ROLE="$role" PLAYWRIGHT_BROWSERS_PATH=/opt/remote-dev/playwright-browsers \
+    /usr/local/lib/remote-dev/python -I -B \
+    /usr/local/bin/install-verified-playwright-browser --arch "$arch" "$@"
+}
+
+show_browser_menu() {
+  local choice=""
+  while true; do
+    clear
+    cat <<MENU
+Remote Dev — ${role} — Playwright / Chromium
+===========================================
+1) Verify current browser (offline)
+2) Install reviewed browser into dedicated storage
+0) Back
+
+Installation is explicit; no download occurs at agent startup.
+Only the version reviewed for this image may be installed.
+A dedicated root-owned browser mount is required for installation.
+MENU
+    read -r -p "> " choice || return 0
+    case "$choice" in
+      1)
+        if run_interactive_and_harden_to "Press Enter to return to the browser menu..." \
+          "Chromium integrity" run_browser_action --verify; then :; fi
+        ;;
+      2)
+        if menu_confirm_yes_no "Download the reviewed Chromium directly from the vendor?"; then
+          if run_interactive_and_harden_to "Press Enter to return to the browser menu..." \
+            "Chromium installation" run_browser_action --install-external; then :; fi
+        else
+          echo 'Chromium installation cancelled; no download requested.'
+          pause_for_menu "Press Enter to return to the browser menu..."
+        fi
+        ;;
+      0) return 0 ;;
+      *)
+        sleep 1
+        ;;
+    esac
+  done
+}
+
 show_mcp_integrations_menu() {
   local choice=""
   while true; do
@@ -1221,10 +1268,11 @@ show_mcp_integrations_menu() {
 Remote Dev — ${role} — MCP integrations
 ========================================
 1) Context7...
+2) Playwright / Chromium...
 0) Back
 
-Other MCP registrations (including Playwright and OpenAI Developer Docs,
-where configured) remain independent and are not changed here.
+Other MCP registrations (including OpenAI Developer Docs, where configured)
+remain independent and are not changed here.
 Use the agent's native MCP commands to inspect individual registrations.
 MENU
     read -r -p "> " choice || return 0
@@ -1239,6 +1287,7 @@ MENU
             ;;
         esac
         ;;
+      2) show_browser_menu ;;
       0)
         return 0
         ;;
