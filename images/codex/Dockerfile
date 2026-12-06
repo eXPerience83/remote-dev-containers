@@ -330,6 +330,14 @@ RUN --network=none \
     && REMOTE_DEV_ROLE=antigravity REMOTE_DEV_ENABLE_EXPERIMENTAL_ANTIGRAVITY=1 remote-dev-doctor | grep -Fx 'Role: antigravity' \
     && REMOTE_DEV_SKIP_TMUX_SMOKE=1 codex-smoke-test "$PROJECT_VERSION" "$SOURCE_REVISION"
 
+# Public publishers pass a unique run identity so a cached layer cannot skip
+# the current public archive probe. Local/PR builds remain advisory.
+ARG SOURCE_ARCHIVE_PUBLICATION_CHECK=
+RUN --mount=type=bind,source=scripts/check-ubuntu-source-archive.py,target=/tmp/check-ubuntu-source-archive.py,ro \
+    if [[ -n "${SOURCE_ARCHIVE_PUBLICATION_CHECK}" ]]; then \
+      /usr/local/lib/remote-dev/python -I -B /tmp/check-ubuntu-source-archive.py --native-installed; \
+    fi
+
 WORKDIR /workspace
 EXPOSE 7680 7681 7682
 

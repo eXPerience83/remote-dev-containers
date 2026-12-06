@@ -4,6 +4,7 @@ import importlib.util
 import json
 from pathlib import Path
 import unittest
+from unittest import mock
 
 spec = importlib.util.spec_from_file_location("archive", Path(__file__).with_name("check-ubuntu-source-archive.py"))
 module = importlib.util.module_from_spec(spec)
@@ -77,6 +78,26 @@ class ArchiveTests(unittest.TestCase):
                 self.assertEqual(report["unavailable_sets_or_catalog"], 1)
                 self.assertEqual(report["checked_release_tags"], [] if interrupted == module.CATALOG else ["good"])
                 self.assertFalse(report["source_access_verified"])
+
+    def test_native_installed_pairs(self):
+        rows = "installed\tbash\t1.0\ninstalled\tbash\t1.0\nconfig-files\told\t2.0\n"
+        with mock.patch.object(module.subprocess, "check_output", return_value=rows):
+            self.assertEqual(module.native_installed_pairs(), {("bash", "1.0")})
+        for rows in ("", "installed\t../bash\t1.0\n", "installed\tbash\t\n"):
+            with self.subTest(rows=rows), mock.patch.object(
+                    module.subprocess, "check_output", return_value=rows):
+                with self.assertRaises(ValueError):
+                    module.native_installed_pairs()
+
+    def test_native_publication_gate(self):
+        required = {("bash", "1.0")}
+        for status in ("matched", "unmatched", "unknown"):
+            with self.subTest(status=status), mock.patch.object(
+                    module, "native_installed_pairs", return_value=required), mock.patch.object(
+                    module, "compare", return_value={"status": status, "matched_pairs": 1 if status == "matched" else 0,
+                                                    "unmatched_pairs": [] if status == "matched" else [["bash", "1.0"]]}), mock.patch(
+                    "sys.argv", ["check-ubuntu-source-archive.py", "--native-installed"]):
+                self.assertEqual(module.main(), 0 if status == "matched" else 1)
 
     def test_bad_manifest(self):
         for raw in (b"", b"../bash\t1.0\n", b"bash\t1.0\nbash\t1.0\n"):

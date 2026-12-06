@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Advisory comparison of installed Ubuntu source identities with public archives."""
+"""Compare installed Ubuntu source identities with public archives."""
 import argparse
 import hashlib
 from http.client import HTTPException
 import json
 from pathlib import Path
 import re
+import subprocess
 from urllib.request import Request, urlopen
 
 CATALOG = "https://raw.githubusercontent.com/eXPerience83/third-party-sources/main/catalog.json"
@@ -74,24 +75,63 @@ def compare(required, retrieve=fetch):
             "source_access_verified": False}
 
 
+def native_installed_pairs():
+    """Read the actual image's dpkg database before exporting any layers."""
+    rows = subprocess.check_output(
+        ["/usr/bin/dpkg-query", "-W",
+         "-f=${db:Status-Status}\\t${source:Package}\\t${source:Version}\\n"],
+        text=True,
+    )
+    pairs = set()
+    for line in rows.splitlines():
+        status, name, version = line.split("\t")
+        if status != "installed":
+            continue
+        if not IDENTITY.fullmatch(f"{name}\t{version}"):
+            raise ValueError("Invalid installed Ubuntu source identity")
+        pairs.add((name, version))
+    if not pairs:
+        raise ValueError("No installed Ubuntu source identities")
+    return pairs
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("indexes", nargs="+", type=Path)
-    parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("indexes", nargs="*", type=Path)
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--native-installed", action="store_true",
+                        help="Require a complete match for the current dpkg database")
     args = parser.parse_args()
-    required = set()
-    for path in args.indexes:
-        index = json.loads(path.read_text(encoding="utf-8"))
-        if index.get("dpkg_source_records_verified") is not True:
-            raise ValueError("Expected native-verified source index")
-        required.update((row["name"], row["version"]) for row in index["sources"])
+    if args.native_installed:
+        if args.indexes:
+            parser.error("--native-installed does not accept SPDX indexes")
+        required = native_installed_pairs()
+    else:
+        if not args.indexes or args.output is None:
+            parser.error("indexes and --output are required for advisory comparison")
+        required = set()
+        for path in args.indexes:
+            index = json.loads(path.read_text(encoding="utf-8"))
+            if index.get("dpkg_source_records_verified") is not True:
+                raise ValueError("Expected native-verified source index")
+            required.update((row["name"], row["version"]) for row in index["sources"])
     if not required:
         raise ValueError("No source identities to compare")
     report = compare(required)
-    args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    if args.output is not None:
+        args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     summary = f"Ubuntu archive identity comparison: {report['status']} ({report['matched_pairs']}/{len(required)} matched)"
-    print(summary if report["status"] == "matched" else f"::warning::{summary}; see {args.output.name}")
+    if report["status"] == "matched":
+        print(summary)
+        return 0
+    if args.native_installed:
+        print(f"ERROR: {summary}; public image export blocked")
+        for name, version in report["unmatched_pairs"]:
+            print(f"Unmatched source: {name}\t{version}")
+        return 1
+    print(f"::warning::{summary}; see {args.output.name}")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
