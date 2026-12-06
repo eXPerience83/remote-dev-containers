@@ -64,6 +64,8 @@ assert(fs.readFileSync("/etc/passwd", "utf8").includes("root"), "system files no
 denied(() => fs.readdirSync("/workspace"), "workspace directory");
 denied(() => fs.readdirSync("/root"), "agent root directory");
 denied(() => fs.readdirSync("/tmp"), "global temporary directory");
+denied(() => fs.readFileSync("/opt/remote-dev/playwright-browsers/unused-review-fixture/marker"),
+       "non-selected browser revision");
 const otherPid = process.argv[1];
 assert(/^\d+$/.test(otherPid), "no synthetic ttyd PID");
 denied(() => fs.readFileSync("/proc/" + otherPid + "/cmdline"),
