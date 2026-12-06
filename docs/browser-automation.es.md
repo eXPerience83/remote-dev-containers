@@ -1,8 +1,9 @@
 # Navegador común para todos los agentes
 
-La nueva Edge experimental mantiene Playwright MCP y sus bibliotecas nativas
-con versión fijada, pero Chromium Headless Shell pasa a ser opcional y no se
-distribuye dentro de la imagen. Se instala explícitamente desde el menú.
+La nueva Edge experimental fija las versiones de Playwright MCP y Playwright Core
+e instala las bibliotecas nativas desde los repositorios de Ubuntu durante la
+compilación. Chromium Headless Shell es opcional y se instala explícitamente
+desde el menú.
 Stable v0.4.0 sigue incluyendo el navegador. No se requieren Snap, socket
 Docker, nuevos puertos ni descargas al arrancar.
 
@@ -121,7 +122,7 @@ en `/tmp` ni se descargan al arrancar.
 ## Validación
 
 1. Ejecutar `python scripts/test-browser-config.py`.
-2. Compilar y comprobar que las capas base y final no contienen Chromium. El piloto CI instala explícitamente la revisión en un volumen desechable y comprueba ausencia, integridad, aislamiento y recuperación.
+2. Compilar y comprobar que las capas base y final no contienen Chromium. El piloto de CI instala explícitamente la revisión en un volumen desechable y comprueba ausencia, integridad y aislamiento sin usar una cuenta de agente. La prueba de puesta en cuarentena y reinstalación requiere almacenamiento del host.
 3. Abrir sesiones de Codex y AGY y comprobar que su MCP navega exclusivamente por una página
    de prueba controlada en loopback (`127.0.0.1` o `::1`), sin descargas ni acceso a otros equipos LAN.
 4. Confirmar que se conservan los MCP personales, credenciales y configuraciones

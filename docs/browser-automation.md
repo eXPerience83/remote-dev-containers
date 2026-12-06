@@ -1,10 +1,10 @@
 # Browser automation shared by all coding agents
 
-The experimental Edge candidate keeps pinned Playwright MCP and native
-libraries, but Chromium Headless Shell is an optional vendor download, not
-part of the image. Install explicitly from the shared menu. Published Stable
-v0.4.0 still bundles the browser. No Snap, Docker socket, extra ports or
-agent-startup downloads are required.
+The experimental Edge candidate pins Playwright MCP and Playwright Core and
+installs native libraries from Ubuntu repositories at build time. Chromium
+Headless Shell is an optional vendor download installed explicitly from the
+shared menu. Published Stable v0.4.0 still bundles the browser. No Snap, Docker
+socket, extra ports or agent-startup downloads are required.
 
 At session start, Remote Dev **adds the missing** `playwright` MCP entry to the
 private provider config:
@@ -122,7 +122,8 @@ distinct from the ephemeral profile. No browser binaries are installed in
 1. Run `python scripts/test-browser-config.py`.
 2. Build the common image and verify every base/runtime layer is browser-free.
    The disposable CI pilot explicitly installs the pinned revision and tests
-   absence, integrity and sandbox behavior without an agent account.
+   absence, integrity and sandbox behavior without an agent account. The
+   quarantine and reinstall test requires host storage.
 3. Start Codex and Antigravity with existing private configs, verify the
    `playwright` server is present, and navigate only to an inert controlled loopback page (`127.0.0.1` or `::1`).
 4. Confirm custom `playwright` definitions, other MCP servers, and private

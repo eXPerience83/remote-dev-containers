@@ -9,6 +9,7 @@ import io
 import importlib.util
 import json
 from pathlib import Path
+import re
 import tempfile
 import tarfile
 import unittest
@@ -203,7 +204,7 @@ class ChromiumSbomContract(unittest.TestCase):
                     tar_bytes([(payload, b"synthetic browser")]),
                     tar_bytes([(mod.ASSETS + "/.wh.chromium_headless_shell-1255", b"")]),
                 ])
-                with self.assertRaisesRegex(ValueError, "payload or archive"):
+                with self.assertRaisesRegex(ValueError, rf": {re.escape(payload)}$"):
                     mod.validate_saved_image(archive, layers)
 
 
