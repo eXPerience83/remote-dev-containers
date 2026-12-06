@@ -25,7 +25,7 @@ ARG NPM_VERSION=12.2.3
 ARG UV_VERSION=0.13.13
 
 LABEL org.opencontainers.image.title="Remote Dev Base" \
-      org.opencontainers.image.description="Community remote development base for browser-hosted coding agents" \
+      org.opencontainers.image.description="Community remote development base for browser-hosted coding agents; third-party source access: https://github.com/eXPerience83/third-party-sources/releases" \
       org.opencontainers.image.version="${BASE_VERSION}" \
       org.opencontainers.image.base.name="docker.io/library/ubuntu:${UBUNTU_VERSION}@${UBUNTU_DIGEST}" \
       io.github.experience83.remote-dev.project-license="Apache-2.0" \
