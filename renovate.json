@@ -5,6 +5,7 @@
     "helpers:pinGitHubActionDigests"
   ],
   "automerge": false,
+  "rebaseWhen": "behind-base-branch",
   "enabledManagers": [
     "dockerfile",
     "github-actions",
