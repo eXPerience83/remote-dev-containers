@@ -8,6 +8,8 @@ at MCP launch is offline and never downloads a browser.
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager, nullcontext
+import fcntl
 import hashlib
 import importlib.util
 import json
@@ -30,6 +32,8 @@ EXPECTED = ("chromium-headless-shell",)
 ARCH_MACHINE = {"amd64": "x86_64", "arm64": "aarch64"}
 MAX_ARCHIVE_BYTES = 600_000_000
 MAX_UNPACKED_BYTES = 1_500_000_000
+BROWSER_ROOT = Path("/opt/remote-dev/playwright-browsers")
+IMAGE_NODE = "/usr/local/lib/remote-dev/node"
 
 
 class InvalidBrowserArchive(Exception):
@@ -251,6 +255,52 @@ def install_one(root: Path, name: str, entry: dict, expected: dict | None) -> No
         shutil.rmtree(scratch, ignore_errors=True)
 
 
+def external_mount_allowed(root: Path, mountinfo: str) -> bool:
+    """Require one exact writable, executable mount at the fixed asset root."""
+    matches = [fields for line in mountinfo.splitlines()
+               if len(fields := line.split()) >= 7 and fields[4] == str(root)]
+    return (len(matches) == 1 and "rw" in matches[0][5].split(",")
+            and "noexec" not in matches[0][5].split(","))
+
+
+@contextmanager
+def locked_external_root(root: Path):
+    _check(os.environ.get("REMOTE_DEV_ROLE") in {"codex", "antigravity"},
+           "external browser installation requires an agent role")
+    _check(external_mount_allowed(root, Path("/proc/self/mountinfo").read_text()),
+           "external browser storage requires a dedicated writable, executable mount")
+    _check(stat.S_IMODE(checked_entry(root, 0).st_mode) == 0o755,
+           "external browser mount must be root-owned with mode 0755")
+    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise InvalidBrowserArchive("another browser installation is running") from exc
+        yield
+    finally:
+        os.close(fd)
+
+
+def install_selected(root: Path, arch: str, manifest: dict,
+                     receipt: dict | None, *, external: bool) -> None:
+    installed_core = BUNDLE / "node_modules/playwright-core"
+    package_version = json.loads((installed_core / "package.json").read_text())["version"]
+    browser_metadata = json.loads((installed_core / "browsers.json").read_text())
+    command = [str(BUNDLE / "node_modules/.bin/playwright"),
+               "install", "--dry-run", "--only-shell", "chromium"]
+    if external:
+        # The menu runs from the project collection. Never resolve a project
+        # Node executable, proxy, curl configuration or credential environment.
+        command.insert(0, IMAGE_NODE)
+    metadata = subprocess.run(command, cwd="/", check=True, capture_output=True,
+                              text=True, timeout=60).stdout
+    selection = validate_selection(manifest, browser_metadata, package_version,
+                                   arch, metadata, root)
+    for name in EXPECTED:
+        install_one(root, name, selection[name], None if receipt is None else receipt["tree"])
+
+
 def main() -> int:
     """Verify pinned manifests, native arch and downloads before extraction."""
     parser = argparse.ArgumentParser()
@@ -259,17 +309,18 @@ def main() -> int:
     mode.add_argument("--record-integrity", action="store_true",
                       help="image build only: record newly verified browser tree")
     mode.add_argument("--verify", action="store_true", help="offline integrity check")
+    mode.add_argument("--install-external", action="store_true",
+                      help="explicit install into dedicated writable browser storage")
     args = parser.parse_args()
     _check(os.geteuid() == 0, "root installation or verification required")
     os.umask(0o022)
     _check(platform.machine().lower() == ARCH_MACHINE[args.arch],
            "TARGETARCH does not match running architecture")
     root = Path(os.environ.get("PLAYWRIGHT_BROWSERS_PATH", ""))
-    _check(root.is_absolute() and str(root) == "/opt/remote-dev/playwright-browsers",
+    _check(root.is_absolute() and root == BROWSER_ROOT,
            "untrusted browser installation root")
     _check(stat.S_ISDIR(checked_entry(root, 0).st_mode),
            "missing or unsafe browser installation directory")
-    installed_core = BUNDLE / "node_modules/playwright-core"
     manifest = json.loads(MANIFEST.read_text())
     entry = manifest["archives"][args.arch]["chromium-headless-shell"]
     _check(isinstance(entry.get("revision"), str) and
@@ -283,16 +334,20 @@ def main() -> int:
     if args.record_integrity:
         _check(not INTEGRITY.exists() and not INTEGRITY.is_symlink(),
                "immutable receipt already exists")
-    package_version = json.loads((installed_core / "package.json").read_text())["version"]
-    browser_metadata = json.loads((installed_core / "browsers.json").read_text())
-    command = [str(BUNDLE / "node_modules/.bin/playwright"),
-               "install", "--dry-run", "--only-shell", "chromium"]
-    metadata = subprocess.run(command, check=True, capture_output=True,
-                              text=True, timeout=60).stdout
-    selection = validate_selection(manifest, browser_metadata, package_version,
-                                   args.arch, metadata, root)
-    for name in EXPECTED:
-        install_one(root, name, selection[name], None if receipt is None else receipt["tree"])
+    with locked_external_root(root) if args.install_external else nullcontext():
+        if args.install_external:
+            # Even direct CLI invocation gets a minimal environment. Root is
+            # trusted; no agent credentials or project-specific setup is used.
+            os.environ.clear()
+            os.environ.update(PATH="/usr/bin:/bin", HOME="/", LANG="C.UTF-8",
+                              PLAYWRIGHT_BROWSERS_PATH=str(root),
+                              PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD="1")
+            if target.exists() or target.is_symlink():
+                verify_tree(target, receipt["tree"])
+                print("Reviewed browser already installed; no download needed.")
+                return 0
+        install_selected(root, args.arch, manifest, receipt,
+                         external=args.install_external)
     if args.record_integrity:
         record = {"schema_version": 1, "architecture": args.arch,
                   "archive": entry, "tree": tree_identity(target)}
