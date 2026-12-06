@@ -103,6 +103,7 @@ The Codex service receives only:
 workspaces/codex    -> /workspace
 state/codex/agent   -> /root/.codex
 state/codex/runtime -> /root/.local/share/remote-dev/codex-runtime
+state/codex/browser -> /opt/remote-dev/playwright-browsers
 state/codex/mise    -> /root/.local/state/mise
 state/codex/gh      -> /root/.config/gh
 state/codex/git     -> /root/.config/git
@@ -110,6 +111,8 @@ state/codex/ssh     -> /root/.ssh
 ```
 
 Mise state/trust has independent `state/codex/mise` and `state/antigravity/mise` sources, each mounted only at `/root/.local/state/mise` in its role. Launcher receives neither. No parent home/local tree becomes writable, and Remote Dev never auto-trusts projects. New host leaves start at `0700`; runtime credential hardening does not recursively mutate mise contents.
+
+Browser assets use separate `state/codex/browser` and `state/antigravity/browser` sources at `/opt/remote-dev/playwright-browsers`, never mounted into launcher. Their initial and audited mode is `0755`, root-owned with trivial POSIX ACL; unlike `0700` credential leaves, the unprivileged browser must read and execute them. Existing deployments must initialize these leaves before recreating with the new Compose. Empty mounts mask the bundled browser; explicit menu installation is required, not a startup download. See [browser automation](browser-automation.md).
 
 The experimental Antigravity service uses only its own corresponding private children. Its project configuration mount is narrowly scoped as `state/antigravity/config -> /root/.gemini/config` and remains separate from `state/antigravity/vendor -> /root/.gemini/antigravity-cli`. Codex and the launcher receive neither source nor target, and the stack never makes all of `/root/.gemini` writable.
 
