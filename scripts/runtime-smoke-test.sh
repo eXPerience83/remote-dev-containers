@@ -137,6 +137,33 @@ for _ in $(seq 1 30); do
       "$image" -- /usr/local/lib/remote-dev/python -I /usr/local/lib/remote-dev/browser-sandbox-runtime-probe.py
 
 
+    # A disposable writable overlay simulates external browser corruption.
+    # The actual MCP supervisor must reject it before Node/Chromium starts.
+    docker run --rm --network none --cap-drop ALL \
+      --security-opt no-new-privileges:true \
+      --env REMOTE_DEV_ROLE=codex --entrypoint /bin/sh "$image" -ec '
+        arch=$(dpkg --print-architecture)
+        verifier=/usr/local/bin/install-verified-playwright-browser
+        python=/usr/local/lib/remote-dev/python
+        "$python" -I -B "$verifier" --arch "$arch" --verify
+        revision=$(jq -er --arg a "$arch" ".archives[\$a][\"chromium-headless-shell\"].revision" /usr/share/remote-dev/browser-archives.json)
+        executable=$(jq -er --arg a "$arch" ".archives[\$a][\"chromium-headless-shell\"].executable" /usr/share/remote-dev/browser-archives.json)
+        bin="/opt/remote-dev/playwright-browsers/chromium_headless_shell-$revision/$executable"
+        printf "\nsynthetic corruption\n" >> "$(dirname "$bin")/LICENSE.headless_shell"
+        if "$python" -I -B "$verifier" --arch "$arch" --verify; then
+          echo "ERROR: damaged browser passed integrity verification" >&2
+          exit 1
+        fi
+        if timeout 20s /usr/local/bin/remote-dev-playwright-mcp </dev/null > /tmp/mcp-result 2>&1; then
+          echo "ERROR: damaged browser was admitted" >&2
+          exit 1
+        else
+          test "$?" -eq 1
+        fi
+        grep -F "ERROR: isolated browser MCP unavailable (IsolationError)" /tmp/mcp-result
+        echo "Damaged browser launch refused: PASS"
+      '
+
     if docker exec "$name" sh -c 'command -v bwrap >/dev/null 2>&1'; then
       echo "ERROR: the system Bubblewrap executable is present in the default outer-isolation image" >&2
       exit 1
