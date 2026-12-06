@@ -167,7 +167,7 @@ def validate_layer(layer: tarfile.TarFile) -> None:
         demand(".." not in parts, "unexpected parent traversal in image layer")
         # Inspect every layer, not just the merged filesystem. A later
         # whiteout cannot make a previously distributed binary disappear.
-        in_assets = str(path).startswith(ASSETS + "/")
+        in_assets = str(path) == ASSETS or str(path).startswith(ASSETS + "/")
         named_payload = any(part.startswith(("chromium_headless_shell-",
                                             "chrome-headless-shell"))
                             for part in parts)
@@ -196,12 +196,12 @@ def validate_saved_image(archive: Path, image_id: str, layers: list[str]) -> int
         return len(paths)
 
 
-def verify_layers(image: str, evidence: dict) -> int:
+def verify_layers(evidence: dict) -> int:
     # Docker's own save format supplies the exact local image and all layers.
     # No layer paths are extracted to the host. Temporary archive is removed.
     with tempfile.TemporaryDirectory(prefix="remote-dev-browser-layers-") as directory:
         archive = Path(directory) / "image.tar"
-        subprocess.run(["docker", "image", "save", "--output", str(archive), image],
+        subprocess.run(["docker", "image", "save", "--output", str(archive), evidence["image_id"]],
                        check=True, timeout=600)
         return validate_saved_image(archive, evidence["image_id"], evidence["layers"])
 
@@ -216,7 +216,7 @@ def main() -> None:
     evidence = inspect_image(args.image)
     result = validate_optional_evidence(
         json.loads(args.spdx.read_text(encoding="utf-8")), evidence, pinned, args.image)
-    result["layers_checked"] = verify_layers(args.image, evidence)
+    result["layers_checked"] = verify_layers(evidence)
     args.evidence.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     print("Browser-free layers and optional Chromium receipt: PASS",
           args.image, result["layers_checked"])
