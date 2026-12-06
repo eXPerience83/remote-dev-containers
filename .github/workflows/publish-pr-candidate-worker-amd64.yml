@@ -159,6 +159,9 @@ jobs:
           SOURCE_REVISION: ${{ steps.candidate.outputs.head_sha }}
         run: ./scripts/build-local.sh
 
+      - name: Require Ubuntu source archive match for candidate images
+        run: python3 scripts/check-ubuntu-source-archive.py --candidate-images
+
       - name: Export canonical candidate images
         id: archive
         run: |
@@ -269,6 +272,9 @@ jobs:
           # Use the immutable trusted worker revision, never a build-job output.
           ref: ${{ github.sha }}
           persist-credentials: false
+
+      - name: Require Ubuntu source archive match for candidate images
+        run: python3 scripts/check-ubuntu-source-archive.py --candidate-images
 
       - name: Scan base image for critical vulnerabilities
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -426,12 +432,10 @@ jobs:
           ref="${image}:${tag}"
           expected_version="candidate-pr-${PR_NUMBER}"
           local_id="$(docker image inspect remote-dev:local --format '{{.Id}}')"
-          existing=false
 
           inspect_error="$(mktemp)"
           trap 'rm -f "$inspect_error"' EXIT
           if digest="$(docker buildx imagetools inspect "$ref" --format '{{json .Manifest.Digest}}' 2>"$inspect_error" | tr -d '"')"; then
-            existing=true
             if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
               echo "ERROR: existing candidate tag returned invalid digest: $digest" >&2
               exit 1
@@ -461,12 +465,10 @@ jobs:
             exit 1
           fi
 
-          if [[ "$existing" == false ]]; then
-            resolved_id="$(docker image inspect "$resolved_ref" --format '{{.Id}}')"
-            if [[ "$resolved_id" != "$local_id" ]]; then
-              echo "ERROR: newly published candidate digest does not match the tested image" >&2
-              exit 1
-            fi
+          resolved_id="$(docker image inspect "$resolved_ref" --format '{{.Id}}')"
+          if [[ "$resolved_id" != "$local_id" ]]; then
+            echo "ERROR: immutable candidate differs from the tested image; use a new reviewed PR head" >&2
+            exit 1
           fi
 
           echo "ref=$ref" >> "$GITHUB_OUTPUT"

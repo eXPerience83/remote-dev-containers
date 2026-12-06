@@ -80,14 +80,33 @@ class ArchiveTests(unittest.TestCase):
                 self.assertFalse(report["source_access_verified"])
 
     def test_native_installed_pairs(self):
-        rows = "installed\tbash\t1.0\ninstalled\tbash\t1.0\nconfig-files\told\t2.0\n"
-        with mock.patch.object(module.subprocess, "check_output", return_value=rows):
-            self.assertEqual(module.native_installed_pairs(), {("bash", "1.0")})
+        rows = "installed\tbash\t2.0\ninstalled\tbash\t2.0\nconfig-files\told\t2.0\n"
+        original = "installed\tbash\t1.0\n"
+        with mock.patch.object(module.subprocess, "check_output", return_value=rows), mock.patch.object(
+                module.Path, "read_text", return_value=original):
+            self.assertEqual(module.native_installed_pairs(), {("bash", "1.0"), ("bash", "2.0")})
         for rows in ("", "installed\t../bash\t1.0\n", "installed\tbash\t\n"):
-            with self.subTest(rows=rows), mock.patch.object(
-                    module.subprocess, "check_output", return_value=rows):
-                with self.assertRaises(ValueError):
-                    module.native_installed_pairs()
+            with self.subTest(rows=rows), self.assertRaises(ValueError):
+                module.installed_pairs(rows)
+        with mock.patch.object(module.subprocess, "check_output", return_value=original), mock.patch.object(
+                module.Path, "read_text", side_effect=FileNotFoundError):
+            with self.assertRaises(FileNotFoundError):
+                module.native_installed_pairs()
+
+    def test_candidate_images_source_union(self):
+        original = "installed\tbash\t1.0\n"
+        final = "installed\tbash\t2.0\n"
+        with mock.patch.object(module.subprocess, "check_output",
+                               side_effect=[final, original, final, original]) as run:
+            self.assertEqual(module.candidate_installed_pairs(), {("bash", "1.0"), ("bash", "2.0")})
+            for call in run.call_args_list:
+                self.assertIn("--network", call.args[0])
+                self.assertIn("--read-only", call.args[0])
+        with mock.patch.object(module, "candidate_installed_pairs", return_value={("bash", "1.0")}), mock.patch.object(
+                module, "compare", return_value={"status": "unmatched", "matched_pairs": 0,
+                                                "unmatched_pairs": [["bash", "1.0"]]}), mock.patch(
+                "sys.argv", ["check-ubuntu-source-archive.py", "--candidate-images"]):
+            self.assertEqual(module.main(), 1)
 
     def test_native_publication_gate(self):
         required = {("bash", "1.0")}
