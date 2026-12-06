@@ -12,6 +12,7 @@ from pathlib import Path
 import tempfile
 import tarfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "scripts/chromium-sbom-evidence.py"
@@ -77,8 +78,10 @@ def tar_bytes(entries: list[tuple[str, bytes | None]]) -> bytes:
     return stream.getvalue()
 
 
-def saved_image(path: Path, layers: list[bytes], *, compressed: bool = False):
-    diff_ids = ["sha256:" + hashlib.sha256(layer).hexdigest() for layer in layers]
+def saved_image(path: Path, layers: list[bytes], *, compressed: bool = False,
+                declared_diff_ids: list[str] | None = None):
+    diff_ids = (declared_diff_ids if declared_diff_ids is not None else
+                ["sha256:" + hashlib.sha256(layer).hexdigest() for layer in layers])
     config = json.dumps({"rootfs": {"type": "layers", "diff_ids": diff_ids}}).encode()
     image_id = "sha256:" + hashlib.sha256(config).hexdigest()
     layer_paths = [f"layer-{i}.tar" for i in range(len(layers))]
@@ -159,11 +162,36 @@ class ChromiumSbomContract(unittest.TestCase):
             archive = Path(tmp) / "image.tar"
             for compressed in (False, True):
                 image_id, layers = saved_image(archive, [clean, clean], compressed=compressed)
-                self.assertEqual(mod.validate_saved_image(archive, image_id, layers), 2)
-                with self.assertRaisesRegex(ValueError, "config does not match"):
-                    mod.validate_saved_image(archive, "sha256:" + "a" * 64, layers)
+                self.assertEqual(mod.validate_saved_image(archive, layers), 2)
                 with self.assertRaisesRegex(ValueError, "layer list"):
-                    mod.validate_saved_image(archive, image_id, layers[:1])
+                    mod.validate_saved_image(archive, layers[:1])
+
+    def test_containerd_index_id_is_not_assumed_to_be_config_digest(self):
+        clean = tar_bytes([("usr/bin/node", b"fixture")])
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "fixture.tar"
+            config_id, layers = saved_image(archive, [clean], compressed=True)
+            index_id = "sha256:" + "a" * 64
+            self.assertNotEqual(config_id, index_id)
+
+            def save_by_id(command, **kwargs):
+                self.assertEqual(command[-1], index_id)
+                Path(command[command.index("--output") + 1]).write_bytes(archive.read_bytes())
+
+            with mock.patch.object(mod.subprocess, "run", side_effect=save_by_id):
+                self.assertEqual(mod.verify_layers({"image_id": index_id, "layers": layers}), 1)
+
+    def test_substituted_layer_bytes_fail_even_with_matching_config(self):
+        expected = tar_bytes([("usr/bin/node", b"expected")])
+        substituted = tar_bytes([("usr/bin/node", b"substituted")])
+        diff_ids = ["sha256:" + hashlib.sha256(expected).hexdigest()]
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "image.tar"
+            for compressed in (False, True):
+                saved_image(archive, [substituted], compressed=compressed,
+                            declared_diff_ids=diff_ids)
+                with self.assertRaisesRegex(ValueError, "layer bytes"):
+                    mod.validate_saved_image(archive, diff_ids)
 
     def test_prior_payload_cannot_be_hidden_by_later_whiteout(self):
         for payload in (mod.ASSETS + "/chromium_headless_shell-1255/chrome-headless-shell",
@@ -176,7 +204,7 @@ class ChromiumSbomContract(unittest.TestCase):
                     tar_bytes([(mod.ASSETS + "/.wh.chromium_headless_shell-1255", b"")]),
                 ])
                 with self.assertRaisesRegex(ValueError, "payload or archive"):
-                    mod.validate_saved_image(archive, image_id, layers)
+                    mod.validate_saved_image(archive, layers)
 
 
 if __name__ == "__main__":

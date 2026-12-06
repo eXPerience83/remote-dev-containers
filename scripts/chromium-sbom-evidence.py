@@ -7,6 +7,7 @@ The separate receipt identifies the reviewed optional payload, not a CVE scan.
 from __future__ import annotations
 
 import argparse
+import gzip
 import hashlib
 import json
 from pathlib import Path, PurePosixPath
@@ -49,19 +50,22 @@ def demand(ok: bool, message: str) -> None:
 
 
 def inspect_image(image: str) -> dict:
-    inspected = subprocess.run(
-        ["docker", "run", "--rm", "--network", "none", "--read-only",
-         "--entrypoint", "python", image, "-I", "-B", "-c", INSPECT_IMAGE],
-        capture_output=True, text=True, timeout=90, check=True,
-    )
-    evidence = json.loads(inspected.stdout)
     config = subprocess.run(
         ["docker", "image", "inspect", image],
         capture_output=True, text=True, timeout=30, check=True,
     )
     images = json.loads(config.stdout)
     demand(len(images) == 1, "expected exactly one image")
-    evidence["image_id"] = images[0]["Id"]
+    image_id = images[0]["Id"]
+    demand(isinstance(image_id, str) and re.fullmatch(r"sha256:[0-9a-f]{64}", image_id),
+           "invalid Docker image ID")
+    inspected = subprocess.run(
+        ["docker", "run", "--rm", "--network", "none", "--read-only",
+         "--entrypoint", "python", image_id, "-I", "-B", "-c", INSPECT_IMAGE],
+        capture_output=True, text=True, timeout=90, check=True,
+    )
+    evidence = json.loads(inspected.stdout)
+    evidence["image_id"] = image_id
     evidence["layers"] = images[0]["RootFS"]["Layers"]
     return evidence
 
@@ -175,24 +179,63 @@ def validate_layer(layer: tarfile.TarFile) -> None:
                "Chromium payload or archive found in image layer: " + str(path))
 
 
-def validate_saved_image(archive: Path, image_id: str, layers: list[str]) -> int:
+class HashingReader:
+    """Hash the uncompressed layer tar while scanning it, without extraction."""
+
+    def __init__(self, stream):
+        self.stream = stream
+        self.digest = hashlib.sha256()
+
+    def read(self, size: int = -1) -> bytes:
+        data = self.stream.read(size)
+        self.digest.update(data)
+        return data
+
+
+def verify_layer_stream(stream, expected: str) -> None:
+    # Docker save may contain uncompressed layer tars or gzip-compressed
+    # OCI blobs. Other encodings fail closed in the tar reader.
+    if stream.peek(2)[:2] == b"\x1f\x8b":
+        reader = gzip.GzipFile(fileobj=stream, mode="rb")
+    else:
+        reader = stream
+    try:
+        hashed = HashingReader(reader)
+        with tarfile.open(fileobj=hashed, mode="r|") as layer:
+            validate_layer(layer)
+        # tarfile can stop at the end marker before reading all tar padding.
+        # DiffID covers the complete uncompressed byte stream.
+        while hashed.read(1024 * 1024):
+            pass
+        demand("sha256:" + hashed.digest.hexdigest() == expected,
+               "saved layer bytes do not match inspected DiffID")
+    finally:
+        if reader is not stream:
+            reader.close()
+
+
+def validate_saved_image(archive: Path, layers: list[str]) -> int:
+    # The classic store's ID is a config digest, but Docker 29 containerd
+    # can use an OCI index/manifest digest instead. The caller saves by
+    # the exact inspected ID. Bind the absence check to its ordered
+    # filesystem DiffIDs and verify each actual uncompressed tar hash.
+    demand(isinstance(layers, list) and bool(layers) and all(
+        isinstance(value, str) and re.fullmatch(r"sha256:[0-9a-f]{64}", value)
+        for value in layers), "invalid inspected layer list")
     with tarfile.open(archive, "r:*") as outer:
         manifest = json.load(outer.extractfile("manifest.json"))
         demand(isinstance(manifest, list) and len(manifest) == 1,
                "expected a single Docker image in layer archive")
         entry = manifest[0]
-        config_bytes = outer.extractfile(entry["Config"]).read()
-        demand("sha256:" + hashlib.sha256(config_bytes).hexdigest() == image_id,
-               "saved image config does not match inspected image")
-        demand(json.loads(config_bytes)["rootfs"]["diff_ids"] == layers,
+        config = json.load(outer.extractfile(entry["Config"]))
+        demand(config["rootfs"]["diff_ids"] == layers,
                "saved image layer list does not match inspected image")
         paths = entry["Layers"]
-        demand(len(paths) == len(layers) and len(paths) > 0,
+        demand(len(paths) == len(layers),
                "saved image layer count differs")
-        for path in paths:
+        for path, expected in zip(paths, layers):
             with outer.extractfile(path) as stream:
-                with tarfile.open(fileobj=stream, mode="r|*") as layer:
-                    validate_layer(layer)
+                verify_layer_stream(stream, expected)
         return len(paths)
 
 
@@ -203,7 +246,7 @@ def verify_layers(evidence: dict) -> int:
         archive = Path(directory) / "image.tar"
         subprocess.run(["docker", "image", "save", "--output", str(archive), evidence["image_id"]],
                        check=True, timeout=600)
-        return validate_saved_image(archive, evidence["image_id"], evidence["layers"])
+        return validate_saved_image(archive, evidence["layers"])
 
 
 def main() -> None:
