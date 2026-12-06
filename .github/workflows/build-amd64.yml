@@ -221,6 +221,10 @@ jobs:
           REMOTE_DEV_TEST_EXCHANGE: "1"
         run: PLATFORM=linux/amd64 ./scripts/build-local.sh
 
+      # Temporary PR feasibility run; remove before merging.
+      - name: Pilot explicit external Chromium menu backend
+        run: bash scripts/test-external-browser-pilot.sh remote-dev:local
+
       - name: Lint publication workflows
         run: |
           docker run --rm --network none --read-only --workdir / \
