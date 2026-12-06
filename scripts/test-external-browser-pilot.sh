@@ -33,10 +33,15 @@ else
   name="remote-dev-browser-pilot-$volume"
 fi
 cleanup() {
-  docker rm -f "$name" >/dev/null 2>&1 || true
-  if docker container inspect "$name" >/dev/null 2>&1; then
-    echo 'Pilot container still exists; retaining test storage.' >&2
-    return 1
+  local remaining
+  # A daemon error is not proof that the test container has disappeared.
+  remaining=$(docker ps -aq --filter "name=^/$name$") || return 1
+  if [[ -n "$remaining" ]]; then
+    if [[ "$(docker inspect --format '{{index .Config.Labels "org.remote-dev.browser-pilot"}}' "$remaining")" != "$name" ]] ||
+        ! docker rm -f "$remaining" >/dev/null; then
+      echo 'Pilot container ownership/removal not established; retaining test storage.' >&2
+      return 1
+    fi
   fi
   if [[ -n "$scratch" ]]; then
     rm -rf --one-file-system -- "$scratch"
@@ -55,7 +60,7 @@ else
   mount="type=volume,source=$volume,target=$assets,volume-nocopy"
 fi
 common=(
-  --rm --name "$name" --read-only --workdir /
+  --rm --name "$name" --label "org.remote-dev.browser-pilot=$name" --read-only --workdir /
   --security-opt no-new-privileges:true --cap-drop ALL
   --tmpfs /tmp:rw,noexec,nosuid,nodev,size=512m,mode=1777
   --tmpfs /run:rw,noexec,nosuid,nodev,size=64m,mode=755
@@ -165,6 +170,10 @@ if [[ -n "$scratch" ]]; then
   grep -F 'installed browser integrity mismatch' <<< "$output"
   mv -- "$scratch/codex/chromium_headless_shell-$revision" "$scratch/quarantined-browser"
   install_and_verify codex
+  test -d "$scratch/quarantined-browser"
+  run --network none --mount "$mount,readonly" "${caps[@]}" \
+    --env REMOTE_DEV_ROLE=codex "$image" -- \
+    /usr/local/lib/remote-dev/node /usr/local/lib/remote-dev/browser-mcp-smoke.mjs
   # Recovery of Codex must not change the other role.
   mount="type=bind,source=$scratch/antigravity,target=$assets"
   run --network none --mount "$mount,readonly" "$image" -- \
