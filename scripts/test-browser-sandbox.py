@@ -137,6 +137,19 @@ class BrowserIsolationContract(unittest.TestCase):
                 with self.assertRaises(sandbox.IsolationError):
                     sandbox.supervise()
 
+    def test_browser_integrity_failure_stops_before_guardian(self):
+        with (mock.patch.object(sandbox.os, "geteuid", return_value=0),
+              mock.patch.dict(os.environ, {"REMOTE_DEV_ROLE": "codex"}),
+              mock.patch.object(sandbox, "landlock_abi", return_value=7),
+              mock.patch.object(sandbox.Path, "is_file", return_value=True),
+              mock.patch.object(sandbox.Path, "is_dir", return_value=True),
+              mock.patch.object(sandbox, "verify_browser_assets",
+                                side_effect=sandbox.IsolationError("damaged")),
+              mock.patch.object(sandbox, "supervisor_runtime_hardening") as harden):
+            with self.assertRaises(sandbox.IsolationError):
+                sandbox.supervise()
+            harden.assert_not_called()
+
     def test_guardian_reaps_detached_browser_process_groups(self):
         class NodeProcess:
             pid = 777

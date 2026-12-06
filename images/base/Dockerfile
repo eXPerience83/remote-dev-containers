@@ -247,7 +247,7 @@ RUN test "$(node -p 'require("/opt/remote-dev/playwright/package.json").dependen
     && /opt/remote-dev/playwright/node_modules/.bin/playwright install-deps \
       chromium-headless-shell \
     && /usr/local/lib/remote-dev/python -I \
-      /usr/local/bin/install-verified-playwright-browser --arch "$TARGETARCH" \
+      /usr/local/bin/install-verified-playwright-browser --arch "$TARGETARCH" --record-integrity \
     && test -x /opt/remote-dev/playwright/node_modules/.bin/playwright-mcp \
     && ln -s /opt/remote-dev/playwright/node_modules/.bin/playwright /usr/local/bin/playwright \
     && playwright --version \

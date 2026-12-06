@@ -7,6 +7,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import stat
 import tempfile
@@ -111,6 +112,58 @@ class BrowserArchiveContractTests(unittest.TestCase):
                              b"executable payload")
             self.assertEqual((target / "subdir/bin").stat().st_mode & 0o111, 0o111)
             self.assertTrue((target / "INSTALLATION_COMPLETE").is_file())
+
+    def test_installed_tree_rejects_modified_missing_extra_and_unsafe_entries(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "browser"
+            root.mkdir(mode=0o755)
+            resource = root / "resource"
+            resource.write_bytes(b"known browser resource")
+            resource.chmod(0o644)
+            owner = os.getuid()
+            expected = installer.tree_identity(root, owner=owner)
+            installer.verify_tree(root, expected, owner=owner)
+            for problem in ("changed", "missing", "extra", "symlink", "writable", "hardlink"):
+                with self.subTest(problem=problem):
+                    resource.write_bytes(b"known browser resource")
+                    resource.chmod(0o644)
+                    extra = root / "extra"
+                    if problem == "changed":
+                        resource.write_bytes(b"tampered")
+                    elif problem == "missing":
+                        resource.unlink()
+                    elif problem == "extra":
+                        extra.write_bytes(b"unexpected")
+                    elif problem == "symlink":
+                        extra.symlink_to(resource)
+                    elif problem == "writable":
+                        resource.chmod(0o666)
+                    elif problem == "hardlink":
+                        os.link(resource, extra)
+                    with self.assertRaises(installer.InvalidBrowserArchive):
+                        installer.verify_tree(root, expected, owner=owner)
+                    if extra.is_symlink() or extra.exists():
+                        extra.unlink()
+
+    def test_tree_mismatch_reports_category_without_payload_names(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "browser"
+            root.mkdir(mode=0o755)
+            resource = root / "resource"
+            resource.write_bytes(b"known")
+            resource.chmod(0o644)
+            owner = os.getuid()
+            expected = installer.tree_identity(root, owner=owner)
+            resource.write_bytes(b"changed")
+            with self.assertRaisesRegex(installer.InvalidBrowserArchive, "content or type"):
+                installer.verify_tree(root, expected, owner=owner)
+            resource.write_bytes(b"known")
+            resource.chmod(0o755)
+            with self.assertRaisesRegex(installer.InvalidBrowserArchive, "modes"):
+                installer.verify_tree(root, expected, owner=owner)
+            resource.unlink()
+            with self.assertRaisesRegex(installer.InvalidBrowserArchive, "missing or extra"):
+                installer.verify_tree(root, expected, owner=owner)
 
     def test_zip_path_traversal_is_blocked(self):
         with tempfile.TemporaryDirectory() as tmp:

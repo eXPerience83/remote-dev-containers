@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Install SHA-256-pinned Playwright browser archives before any extraction.
 
-Only run during image build. The pinned package lock and committed digest
-manifest are independently validated; neither the CLI nor this tool downloads
-a browser at agent startup.
+The image build records the exact extracted file identities. Explicit external
+installation must match that immutable receipt before publication; verification
+at MCP launch is offline and never downloads a browser.
 """
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ import zipfile
 
 BUNDLE = Path("/opt/remote-dev/playwright")
 MANIFEST = Path("/usr/share/remote-dev/browser-archives.json")
+INTEGRITY = Path("/usr/share/remote-dev/browser-integrity.json")
 EXPECTED = ("chromium-headless-shell",)
 ARCH_MACHINE = {"amd64": "x86_64", "arm64": "aarch64"}
 MAX_ARCHIVE_BYTES = 600_000_000
@@ -156,7 +157,73 @@ def extract_verified_zip(archive: Path, destination: Path, executable: str) -> N
     (destination / "INSTALLATION_COMPLETE").write_bytes(b"")
 
 
-def install_one(root: Path, name: str, entry: dict) -> None:
+def checked_entry(path: Path, owner: int) -> os.stat_result:
+    """Reject writable, aliased or special payload entries before reading."""
+    info = path.lstat()
+    _check(info.st_uid == owner, "unsafe browser payload ownership")
+    _check(not (info.st_mode & 0o7022), "unsafe browser payload permissions")
+    _check(stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode),
+           "unsafe browser payload entry type")
+    if stat.S_ISREG(info.st_mode):
+        _check(info.st_nlink == 1, "unsafe browser payload hardlink")
+    return info
+
+
+def tree_identity(root: Path, *, owner: int = 0) -> dict:
+    """Hash the complete extracted tree without following symbolic links.
+
+    The browser UID cannot write this tree; host/container root is trusted.
+    The immutable reference is generated only from a SHA-256 verified ZIP.
+    """
+    _check(stat.S_ISDIR(checked_entry(root, owner).st_mode),
+           "missing browser payload directory")
+    pending = [root]
+    files = {}
+    total = 0
+    while pending:
+        path = pending.pop()
+        info = checked_entry(path, owner)
+        relative = path.relative_to(root).as_posix()
+        mode = stat.S_IMODE(info.st_mode)
+        _check(len(files) < 20_001, "browser tree exceeds entry limit")
+        if stat.S_ISDIR(info.st_mode):
+            files[relative] = {"mode": mode, "directory": True}
+            with os.scandir(path) as entries:
+                for entry in entries:
+                    _check(len(files) + len(pending) < 20_001,
+                           "browser tree exceeds entry limit")
+                    pending.append(Path(entry.path))
+            continue
+        total += info.st_size
+        _check(total <= MAX_UNPACKED_BYTES, "browser tree exceeds size limit")
+        with path.open("rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        files[relative] = {"mode": mode, "sha256": digest}
+    return files
+
+
+def reviewed_receipt(arch: str, entry: dict) -> dict:
+    info = checked_entry(INTEGRITY, 0)
+    _check(stat.S_ISREG(info.st_mode) and info.st_size <= 8 * 1024 * 1024,
+           "invalid immutable browser receipt")
+    receipt = json.loads(INTEGRITY.read_text())
+    _check(receipt.get("schema_version") == 1 and
+           receipt.get("architecture") == arch and receipt.get("archive") == entry and
+           isinstance(receipt.get("tree"), dict) and bool(receipt["tree"]),
+           "browser receipt does not match pinned archive")
+    return receipt
+
+
+def verify_tree(root: Path, expected: dict, *, owner: int = 0) -> None:
+    actual = tree_identity(root, owner=owner)
+    _check(actual.keys() == expected.keys(),
+           "installed browser integrity mismatch: missing or extra entries")
+    _check(all(actual[path].get("mode") == expected[path].get("mode")
+               for path in actual), "installed browser integrity mismatch: modes")
+    _check(actual == expected, "installed browser integrity mismatch: content or type")
+
+
+def install_one(root: Path, name: str, entry: dict, expected: dict | None) -> None:
     """Download to private scratch, verify SHA-256, then publish extracted files."""
     dirname = name.replace("-", "_") + "-" + entry["revision"]
     target = root / dirname
@@ -175,6 +242,8 @@ def install_one(root: Path, name: str, entry: dict) -> None:
         verify_sha256(archive, entry["sha256"])
         content = scratch / "unpacked"
         extract_verified_zip(archive, content, entry["executable"])
+        if expected is not None:
+            verify_tree(content, expected)
         content.rename(target)
         print("Verified browser archive installed:", name, entry["revision"],
               entry["sha256"], flush=True)
@@ -186,16 +255,34 @@ def main() -> int:
     """Verify pinned manifests, native arch and downloads before extraction."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--arch", choices=tuple(ARCH_MACHINE), required=True)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--record-integrity", action="store_true",
+                      help="image build only: record newly verified browser tree")
+    mode.add_argument("--verify", action="store_true", help="offline integrity check")
     args = parser.parse_args()
+    _check(os.geteuid() == 0, "root installation or verification required")
+    os.umask(0o022)
     _check(platform.machine().lower() == ARCH_MACHINE[args.arch],
            "TARGETARCH does not match running architecture")
     root = Path(os.environ.get("PLAYWRIGHT_BROWSERS_PATH", ""))
     _check(root.is_absolute() and str(root) == "/opt/remote-dev/playwright-browsers",
            "untrusted browser installation root")
-    _check(root.is_dir() and not root.is_symlink(),
-           "missing browser installation directory")
+    _check(stat.S_ISDIR(checked_entry(root, 0).st_mode),
+           "missing or unsafe browser installation directory")
     installed_core = BUNDLE / "node_modules/playwright-core"
     manifest = json.loads(MANIFEST.read_text())
+    entry = manifest["archives"][args.arch]["chromium-headless-shell"]
+    _check(isinstance(entry.get("revision"), str) and
+           re.fullmatch(r"[0-9]{1,12}", entry["revision"]), "invalid browser revision")
+    target = root / ("chromium_headless_shell-" + entry["revision"])
+    receipt = None if args.record_integrity else reviewed_receipt(args.arch, entry)
+    if args.verify:
+        verify_tree(target, receipt["tree"])
+        print("Installed browser integrity: OK")
+        return 0
+    if args.record_integrity:
+        _check(not INTEGRITY.exists() and not INTEGRITY.is_symlink(),
+               "immutable receipt already exists")
     package_version = json.loads((installed_core / "package.json").read_text())["version"]
     browser_metadata = json.loads((installed_core / "browsers.json").read_text())
     command = [str(BUNDLE / "node_modules/.bin/playwright"),
@@ -205,14 +292,22 @@ def main() -> int:
     selection = validate_selection(manifest, browser_metadata, package_version,
                                    args.arch, metadata, root)
     for name in EXPECTED:
-        install_one(root, name, selection[name])
+        install_one(root, name, selection[name], None if receipt is None else receipt["tree"])
+    if args.record_integrity:
+        record = {"schema_version": 1, "architecture": args.arch,
+                  "archive": entry, "tree": tree_identity(target)}
+        with INTEGRITY.open("x", encoding="utf-8") as stream:
+            json.dump(record, stream, sort_keys=True, indent=2)
+            stream.write("\n")
+        INTEGRITY.chmod(0o444)
     return 0
 
 
 if __name__ == "__main__":
     try:
         raise SystemExit(main())
-    except (InvalidBrowserArchive, OSError, ValueError, subprocess.SubprocessError) as exc:
+    except (InvalidBrowserArchive, OSError, ValueError, KeyError, TypeError,
+            AttributeError, subprocess.SubprocessError) as exc:
         print("ERROR: verified Playwright installation refused: " + str(exc),
               file=sys.stderr)
         raise SystemExit(1) from None
