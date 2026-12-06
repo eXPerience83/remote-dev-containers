@@ -94,9 +94,9 @@ run --network none --mount "$mount,readonly" "$image" -- /bin/sh -ec '
   echo "Empty external browser volume: PASS"
 '
 
-# A normal image without dedicated external storage must refuse installation.
+# An image without dedicated external storage must refuse installation.
 # The same is true of a read-only external mount, even when it is empty.
-for layout in bundled readonly; do
+for layout in unmounted readonly; do
   mount_args=()
   if [[ "$layout" == readonly ]]; then mount_args=(--mount "$mount,readonly"); fi
   if output=$(run --network none "${mount_args[@]}" --env REMOTE_DEV_ROLE=codex "$image" -- \
@@ -123,6 +123,15 @@ install_and_verify() {
   run --network none --mount "$mount,readonly" "$image" -- \
     /bin/sh -ec "$identity_script" sh "$arch"
   echo "External browser full-tree identity: PASS ($role)"
+  # Synthetic sibling mimics an older retained revision. It is readable
+  # under POSIX mode bits, but not by the selected Landlock browser.
+  run --network none --mount "$mount" "$image" -- /bin/sh -ec '
+    dir=/opt/remote-dev/playwright-browsers/unused-review-fixture
+    mkdir -p "$dir"
+    chmod 0755 "$dir"
+    printf "synthetic non-selected browser\n" > "$dir/marker"
+    chmod 0644 "$dir/marker"
+  '
 }
 
 # Reuse the production MCP and existing real Landlock/lifecycle tests under
@@ -157,32 +166,32 @@ done
 if [[ -n "$scratch" ]]; then
   mount="type=bind,source=$scratch/codex,target=$assets"
 fi
-  revision=$(run --network none "$image" -- jq -er --arg a "$arch" \
+revision=$(run --network none "$image" -- jq -er --arg a "$arch" \
     '.archives[$a]["chromium-headless-shell"].revision' /usr/share/remote-dev/browser-archives.json)
-  [[ "$revision" =~ ^[0-9]{1,12}$ ]]
-  run --network none --mount "$mount" "$image" -- /bin/sh -ec '
-    executable=$(jq -er --arg a "$1" ".archives[\$a][\"chromium-headless-shell\"].executable" /usr/share/remote-dev/browser-archives.json)
-    bin="/opt/remote-dev/playwright-browsers/chromium_headless_shell-$2/$executable"
-    printf "\nsynthetic corruption\n" >> "$(dirname "$bin")/LICENSE.headless_shell"
-  ' sh "$arch" "$revision"
-  if output=$(run --network none --mount "$mount" --env REMOTE_DEV_ROLE=codex "$image" -- \
-    /usr/local/lib/remote-dev/python -I -B \
-    /usr/local/bin/install-verified-playwright-browser --arch "$arch" --install-external 2>&1); then
-    echo 'ERROR: damaged browser was admitted' >&2
-    exit 1
-  fi
-  grep -F 'installed browser integrity mismatch' <<< "$output"
-  run --network none --mount "$mount,readonly" "${caps[@]}" \
-    --env REMOTE_DEV_ROLE=codex "$image" -- /bin/sh -ec '
-      if timeout 20s /usr/local/bin/remote-dev-playwright-mcp </dev/null >/tmp/mcp-result 2>&1; then
-        echo "ERROR: damaged browser was admitted by MCP" >&2
-        exit 1
-      else
-        test "$?" -eq 1
-      fi
-      grep -F "ERROR: installed browser missing or damaged" /tmp/mcp-result
-      echo "Damaged browser launch refused: PASS"
-    '
+[[ "$revision" =~ ^[0-9]{1,12}$ ]]
+run --network none --mount "$mount" "$image" -- /bin/sh -ec '
+  executable=$(jq -er --arg a "$1" ".archives[\$a][\"chromium-headless-shell\"].executable" /usr/share/remote-dev/browser-archives.json)
+  bin="/opt/remote-dev/playwright-browsers/chromium_headless_shell-$2/$executable"
+  printf "\nsynthetic corruption\n" >> "$(dirname "$bin")/LICENSE.headless_shell"
+' sh "$arch" "$revision"
+if output=$(run --network none --mount "$mount" --env REMOTE_DEV_ROLE=codex "$image" -- \
+  /usr/local/lib/remote-dev/python -I -B \
+  /usr/local/bin/install-verified-playwright-browser --arch "$arch" --install-external 2>&1); then
+  echo 'ERROR: damaged browser was admitted' >&2
+  exit 1
+fi
+grep -F 'installed browser integrity mismatch' <<< "$output"
+run --network none --mount "$mount,readonly" "${caps[@]}" \
+  --env REMOTE_DEV_ROLE=codex "$image" -- /bin/sh -ec '
+    if timeout 20s /usr/local/bin/remote-dev-playwright-mcp </dev/null >/tmp/mcp-result 2>&1; then
+      echo "ERROR: damaged browser was admitted by MCP" >&2
+      exit 1
+    else
+      test "$?" -eq 1
+    fi
+    grep -F "ERROR: installed browser missing or damaged" /tmp/mcp-result
+    echo "Damaged browser launch refused: PASS"
+  '
 if [[ -n "$scratch" ]]; then
   mv -- "$scratch/codex/chromium_headless_shell-$revision" "$scratch/quarantined-browser"
   install_and_verify codex
