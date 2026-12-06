@@ -635,11 +635,12 @@ jobs:
           REMOTE_DEV_DIGEST: ${{ steps.runtime.outputs.digest }}
         run: |
           set -euo pipefail
+          jq -e '.status == "matched"' ubuntu-source-archive-comparison.json >/dev/null
           python3 scripts/stable-release-policy.py --mode require-tag
           bash scripts/promote-publication-indexes.sh stable \
             "ghcr.io/${NAMESPACE}/remote-dev-base@${BASE_DIGEST}" \
             "ghcr.io/${NAMESPACE}/remote-dev@${REMOTE_DEV_DIGEST}" "$RELEASE_TAG"''':
-        raise ContractError("Stable promotion must stop on failed tag check")
+        raise ContractError("Stable promotion must stop on failed source or tag check")
     reject(publisher.split("    steps:\n", 1)[0], ("\n    continue-on-error:",), "stable publication job")
     finalize = active(bounded(stable, "  finalize:\n", None, "stable finalization"))
     require_job_gate(finalize, gate, "stable finalization")
