@@ -98,6 +98,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Metadata-only, independent of whether the MCP npm version changes.
+      - name: Chromium security triage signals
+        if: matrix.arch == 'amd64'
+        continue-on-error: true
+        timeout-minutes: 3
+        run: |
+          set -o pipefail
+          # Total subprocess deadline, including slow streaming or DNS. Leave
+          # time to mark the report incomplete before the Actions step expires.
+          if ! timeout --kill-after=5s 120s python3 -u scripts/check-chromium-advisories.py | tee -a "$GITHUB_STEP_SUMMARY"; then
+            printf '\nChromium advisory summary: unknown or incomplete; review required.\n' | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "::warning::Chromium advisory source or identity unknown; review required"
+            exit 1
+          fi
       - name: Discover stable release and hash both candidate ZIPs
         env:
           PLAYWRIGHT_ARCH: ${{ matrix.arch }}
