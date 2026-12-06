@@ -221,6 +221,12 @@ jobs:
           REMOTE_DEV_TEST_EXCHANGE: "1"
         run: PLATFORM=linux/amd64 ./scripts/build-local.sh
 
+      # Temporary draft acceptance run; remove after the isolated host-bind test passes.
+      - name: Pilot separated host browser mounts and recovery
+        run: |
+          bash -n scripts/test-external-browser-pilot.sh
+          sudo bash scripts/test-external-browser-pilot.sh remote-dev:local "$RUNNER_TEMP"
+
       - name: Lint publication workflows
         run: |
           docker run --rm --network none --read-only --workdir / \
