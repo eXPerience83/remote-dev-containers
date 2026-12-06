@@ -96,25 +96,30 @@ class BrowserIsolationContract(unittest.TestCase):
             root = Path(tmp) / "assets"
             root.mkdir()
             manifest = Path(tmp) / "manifest.json"
-            entry = {"revision": "1255"}
-            manifest.write_text(json.dumps({"archives": {
-                arch: {"chromium-headless-shell": entry}
-                for arch in ("amd64", "arm64")}}))
-            target = root / "chromium_headless_shell-1255"
-            target.mkdir()
+            archives = {
+                "amd64": {"chromium-headless-shell": {"revision": "1255"}},
+                "arm64": {"chromium-headless-shell": {"revision": "1256"}},
+            }
+            manifest.write_text(json.dumps({"archives": archives}))
             with (mock.patch.object(sandbox, "BROWSER_ASSETS", str(root)),
                   mock.patch.object(sandbox, "BROWSER_MANIFEST", str(manifest))):
-                self.assertEqual(sandbox.selected_browser_root(), str(target))
-                target.rmdir()
-                target.symlink_to(Path(tmp), target_is_directory=True)
-                with self.assertRaises(sandbox.IsolationError):
-                    sandbox.selected_browser_root()
-                entry["revision"] = "../outside"
-                manifest.write_text(json.dumps({"archives": {
-                    arch: {"chromium-headless-shell": entry}
-                    for arch in ("amd64", "arm64")}}))
-                with self.assertRaises(sandbox.IsolationError):
-                    sandbox.selected_browser_root()
+                for arch in archives:
+                    revision = archives[arch]["chromium-headless-shell"]["revision"]
+                    (root / f"chromium_headless_shell-{revision}").mkdir()
+                for machine, arch in (("x86_64", "amd64"), ("aarch64", "arm64")):
+                    with self.subTest(machine=machine), mock.patch.object(
+                            sandbox.os, "uname", return_value=mock.Mock(machine=machine)):
+                        entry = archives[arch]["chromium-headless-shell"]
+                        target = root / f"chromium_headless_shell-{entry['revision']}"
+                        self.assertEqual(sandbox.selected_browser_root(), str(target))
+                        target.rmdir()
+                        target.symlink_to(Path(tmp), target_is_directory=True)
+                        with self.assertRaises(sandbox.IsolationError):
+                            sandbox.selected_browser_root()
+                        entry["revision"] = "../outside"
+                        manifest.write_text(json.dumps({"archives": archives}))
+                        with self.assertRaises(sandbox.IsolationError):
+                            sandbox.selected_browser_root()
 
     def test_rejects_untrusted_paths(self):
         with mock.patch.object(sandbox, "valid_scratch", return_value=True):

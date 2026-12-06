@@ -6,11 +6,15 @@ name="remote-dev-smoke-${RANDOM}-$$"
 launcher_name="${name}-launcher"
 guard_name="${name}-guard"
 log_file="$(mktemp)"
+download_guard=""
 launcher_secret='synthetic-launcher-secret'
 
 cleanup() {
   docker rm -f "$name" "$launcher_name" "$guard_name" >/dev/null 2>&1 || true
   rm -f "$log_file"
+  if [[ -n "$download_guard" ]]; then
+    rm -f "$download_guard"
+  fi
 }
 trap cleanup EXIT
 trap 'exit 130' INT
@@ -75,8 +79,24 @@ fi
 
 echo "Secure startup guard: OK"
 
+# Exercise the real entrypoint offline. The test-only replacement of the
+# canonical archive downloader records attempted downloads before failing, so
+# a suppressed download error cannot make the startup check pass.
+download_guard="$(mktemp)"
+cat > "$download_guard" <<'PY'
+from pathlib import Path
+
+
+def download_archive(url, destination, component):
+    Path("/run/remote-dev-unexpected-browser-download").touch()
+    raise ValueError("unexpected Chromium download during startup")
+PY
+chmod 0444 "$download_guard"
+
 docker run -d \
   --name "$name" \
+  --network none \
+  --mount "type=bind,source=$download_guard,target=/usr/local/bin/playwright_archive_download.py,readonly" \
   --security-opt no-new-privileges:true \
   --env ALLOW_INSECURE_WEB=1 \
   --env WEB_CHECK_ORIGIN=0 \
@@ -87,10 +107,13 @@ for _ in $(seq 1 30); do
   if docker exec "$name" curl -fsS http://127.0.0.1:7681/ >/dev/null 2>&1; then
     docker exec "$name" pgrep -x ttyd >/dev/null
     docker exec "$name" remote-dev-healthcheck
-    # Fresh agent startup must not need or fetch Chromium. The existing
-    # disposable pilot exercises explicit installation and both real roles.
+    # The disposable pilot separately exercises explicit installation and both roles.
     docker exec "$name" sh -ec '
-      test -z "$(find /opt/remote-dev/playwright-browsers -mindepth 1 -print -quit)"
+      test ! -e /run/remote-dev-unexpected-browser-download
+      root=/opt/remote-dev/playwright-browsers
+      test -d "$root"
+      entries=$(find "$root" -mindepth 1 -print -quit)
+      test -z "$entries"
     '
     bash "$(dirname "${BASH_SOURCE[0]}")/test-external-browser-pilot.sh" "$image"
 
