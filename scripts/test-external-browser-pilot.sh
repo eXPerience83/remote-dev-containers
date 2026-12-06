@@ -58,9 +58,14 @@ run --network none --mount "$mount,readonly" "$image" -- /bin/sh -ec '
 
 # Explicit vendor download, with the existing architecture/URL/hash and
 # extraction checks. Only this disposable container has network access.
-run --network bridge --mount "$mount" "$image" -- \
+run --network bridge --mount "$mount" --env REMOTE_DEV_ROLE=codex "$image" -- \
   /usr/local/lib/remote-dev/python -I -B \
-  /usr/local/bin/install-verified-playwright-browser --arch "$arch"
+  /usr/local/bin/install-verified-playwright-browser --arch "$arch" --install-external
+
+# Repeated install must succeed offline without rewriting or downloading.
+run --network none --mount "$mount" --env REMOTE_DEV_ROLE=codex "$image" -- \
+  /usr/local/lib/remote-dev/python -I -B \
+  /usr/local/bin/install-verified-playwright-browser --arch "$arch" --install-external
 
 # A separate container uses the same volume without network access or writes.
 installed=$(run --network none --mount "$mount,readonly" "$image" -- \
