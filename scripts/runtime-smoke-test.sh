@@ -161,6 +161,7 @@ for _ in $(seq 1 30); do
           test "$?" -eq 1
         fi
         grep -F "ERROR: isolated browser MCP unavailable (IsolationError)" /tmp/mcp-result
+        grep -F "ERROR: installed browser missing or damaged" /tmp/mcp-result
         echo "Damaged browser launch refused: PASS"
       '
 
