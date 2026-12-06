@@ -13,6 +13,7 @@ import stat
 import tempfile
 import unittest
 import zipfile
+from unittest import mock
 
 SCRIPT = Path(__file__).with_name("install-verified-playwright-browser.py")
 spec = importlib.util.spec_from_file_location("verified_playwright_browser", SCRIPT)
@@ -164,6 +165,31 @@ class BrowserArchiveContractTests(unittest.TestCase):
             resource.unlink()
             with self.assertRaisesRegex(installer.InvalidBrowserArchive, "missing or extra"):
                 installer.verify_tree(root, expected, owner=owner)
+
+    def test_external_mount_is_exact_writable_and_executable(self):
+        root = installer.BROWSER_ROOT
+        valid = f"10 1 0:42 / {root} rw,nosuid,nodev - zfs pool rw"
+        self.assertTrue(installer.external_mount_allowed(root, valid))
+        for bad in (valid.replace(" rw,", " ro,"),
+                    valid.replace("nodev", "nodev,noexec"),
+                    valid.replace(str(root), str(root / "nested")),
+                    valid + "\n" + valid, ""):
+            with self.subTest(bad=bad):
+                self.assertFalse(installer.external_mount_allowed(root, bad))
+
+    def test_external_lock_rejects_concurrent_install(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            root.chmod(0o755)
+            with (mock.patch.dict(os.environ, {"REMOTE_DEV_ROLE": "codex"}),
+                  mock.patch.object(installer, "external_mount_allowed", return_value=True),
+                  mock.patch.object(installer, "checked_entry", return_value=root.stat())):
+                with installer.locked_external_root(root):
+                    with self.assertRaisesRegex(installer.InvalidBrowserArchive, "another browser"):
+                        with installer.locked_external_root(root):
+                            self.fail("concurrent install admitted")
+                with installer.locked_external_root(root):
+                    pass
 
     def test_zip_path_traversal_is_blocked(self):
         with tempfile.TemporaryDirectory() as tmp:
