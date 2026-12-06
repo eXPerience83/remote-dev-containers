@@ -59,8 +59,11 @@ require_build_value PROJECT_CHANNEL "$PROJECT_CHANNEL"
 require_build_value SOURCE_REVISION "$SOURCE_REVISION"
 remote_dev_validate_image_identity "$PROJECT_CHANNEL" "$PROJECT_VERSION" "$SOURCE_REVISION"
 
+# Authorized candidate builds use the same in-image source gate as Edge/Stable.
+# Ordinary local and PR builds leave the argument empty.
 common_args=(
   --platform "$PLATFORM"
+  --build-arg "SOURCE_ARCHIVE_PUBLICATION_CHECK=${SOURCE_ARCHIVE_PUBLICATION_CHECK:-}"
   --build-arg "UBUNTU_VERSION=$UBUNTU_VERSION"
   --build-arg "UBUNTU_DIGEST=$UBUNTU_DIGEST"
   --build-arg "BASE_VERSION=$BASE_VERSION"
@@ -92,6 +95,7 @@ remote_dev_tag_compatibility_aliases \
 
 docker build \
   --platform "$PLATFORM" \
+  --build-arg "SOURCE_ARCHIVE_PUBLICATION_CHECK=${SOURCE_ARCHIVE_PUBLICATION_CHECK:-}" \
   --build-arg "BASE_IMAGE=$remote_dev_base_image" \
   --build-arg "CODEX_RELEASE_TAG=$CODEX_RELEASE_TAG" \
   --build-arg "CODEX_AMD64_SHA256=$CODEX_AMD64_SHA256" \

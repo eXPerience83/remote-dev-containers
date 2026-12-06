@@ -407,10 +407,15 @@ def validate_candidate(root: Path) -> None:
         raise ContractError("both candidate Trivy scans must disable shared cache")
     require_transfer_order(verify, "Hash and load the candidate images", "candidate verify")
     source_check = "run: python3 scripts/check-ubuntu-source-archive.py --candidate-images"
-    require(build, (source_check,), "candidate source archive before transfer")
+    gate_arg = "SOURCE_ARCHIVE_PUBLICATION_CHECK: ${{ github.run_id }}-${{ github.run_attempt }}"
+    require(build, (gate_arg, "run: ./scripts/build-local.sh"), "candidate source archive before transfer")
+    reject(build, (source_check,), "candidate build must not run a separate checkout-controlled comparator")
+    local_build = read(root, "scripts/build-local.sh")
+    if local_build.count('--build-arg "SOURCE_ARCHIVE_PUBLICATION_CHECK=${SOURCE_ARCHIVE_PUBLICATION_CHECK:-}"') != 2:
+        raise ContractError("both local image builds must forward the optional source archive gate")
     require(verify, (source_check,), "trusted candidate source archive verification")
-    if build.index(source_check) > build.index("- name: Export canonical candidate images"):
-        raise ContractError("candidate source archive check must precede export")
+    if not build.index(gate_arg) < build.index("run: ./scripts/build-local.sh") < build.index("- name: Export canonical candidate images"):
+        raise ContractError("candidate source archive gate must be passed to the build before export")
     if verify.index(source_check) < verify.index("ref: ${{ github.sha }}"):
         raise ContractError("candidate source archive check must use trusted checkout")
 

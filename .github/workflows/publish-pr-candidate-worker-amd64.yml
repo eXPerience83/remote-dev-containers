@@ -157,10 +157,8 @@ jobs:
           PROJECT_VERSION: candidate-pr-${{ steps.candidate.outputs.pr_number }}
           PROJECT_CHANNEL: dev
           SOURCE_REVISION: ${{ steps.candidate.outputs.head_sha }}
+          SOURCE_ARCHIVE_PUBLICATION_CHECK: ${{ github.run_id }}-${{ github.run_attempt }}
         run: ./scripts/build-local.sh
-
-      - name: Require Ubuntu source archive match for candidate images
-        run: python3 scripts/check-ubuntu-source-archive.py --candidate-images
 
       - name: Export canonical candidate images
         id: archive
