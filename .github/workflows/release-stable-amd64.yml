@@ -169,6 +169,7 @@ jobs:
           platforms: linux/amd64
           outputs: type=image,name=ghcr.io/${{ steps.registry.outputs.namespace }}/remote-dev-base,push-by-digest=true,name-canonical=true,push=true
           build-args: |
+            SOURCE_ARCHIVE_PUBLICATION_CHECK=${{ github.run_id }}-${{ github.run_attempt }}
             UBUNTU_VERSION=${{ steps.versions.outputs.ubuntu_version }}
             UBUNTU_DIGEST=${{ steps.versions.outputs.ubuntu_digest }}
             BASE_VERSION=${{ steps.versions.outputs.base_version }}
@@ -215,6 +216,7 @@ jobs:
           platforms: linux/amd64
           outputs: type=image,name=ghcr.io/${{ steps.registry.outputs.namespace }}/remote-dev,push-by-digest=true,name-canonical=true,push=true
           build-args: |
+            SOURCE_ARCHIVE_PUBLICATION_CHECK=${{ github.run_id }}-${{ github.run_attempt }}
             BASE_IMAGE=${{ steps.base_manifest.outputs.ref }}
             CODEX_RELEASE_TAG=${{ steps.versions.outputs.codex_tag }}
             CODEX_AMD64_SHA256=${{ steps.versions.outputs.codex_amd64_sha256 }}
@@ -395,6 +397,7 @@ jobs:
           REMOTE_DEV_DIGEST: ${{ steps.runtime.outputs.digest }}
         run: |
           set -euo pipefail
+          jq -e '.status == "matched"' ubuntu-source-archive-comparison.json >/dev/null
           python3 scripts/stable-release-policy.py --mode require-tag
           bash scripts/promote-publication-indexes.sh stable \
             "ghcr.io/${NAMESPACE}/remote-dev-base@${BASE_DIGEST}" \

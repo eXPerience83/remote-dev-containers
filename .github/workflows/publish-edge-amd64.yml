@@ -106,6 +106,7 @@ jobs:
           platforms: linux/amd64
           outputs: type=image,name=ghcr.io/${{ steps.metadata.outputs.namespace }}/remote-dev-base,push-by-digest=true,name-canonical=true,push=true
           build-args: |
+            SOURCE_ARCHIVE_PUBLICATION_CHECK=${{ github.run_id }}-${{ github.run_attempt }}
             UBUNTU_VERSION=${{ steps.metadata.outputs.ubuntu_version }}
             UBUNTU_DIGEST=${{ steps.metadata.outputs.ubuntu_digest }}
             BASE_VERSION=${{ steps.metadata.outputs.base_version }}
@@ -152,6 +153,7 @@ jobs:
           platforms: linux/amd64
           outputs: type=image,name=ghcr.io/${{ steps.metadata.outputs.namespace }}/remote-dev,push-by-digest=true,name-canonical=true,push=true
           build-args: |
+            SOURCE_ARCHIVE_PUBLICATION_CHECK=${{ github.run_id }}-${{ github.run_attempt }}
             BASE_IMAGE=${{ steps.base_manifest.outputs.ref }}
             CODEX_RELEASE_TAG=${{ steps.metadata.outputs.codex_tag }}
             CODEX_AMD64_SHA256=${{ steps.metadata.outputs.codex_amd64_sha256 }}
@@ -314,6 +316,7 @@ jobs:
           REMOTE_DEV_DIGEST: ${{ steps.runtime.outputs.digest }}
         run: |
           set -euo pipefail
+          jq -e '.status == "matched"' ubuntu-source-archive-comparison.json >/dev/null
           bash scripts/promote-publication-indexes.sh edge \
             "ghcr.io/${NAMESPACE}/remote-dev-base@${BASE_DIGEST}" \
             "ghcr.io/${NAMESPACE}/remote-dev@${REMOTE_DEV_DIGEST}" "$GITHUB_SHA"

@@ -320,6 +320,14 @@ RUN chmod 0644 /etc/tmux.conf \
     && chmod 0755 /usr/local/bin/remote-dev-base-verify \
     && remote-dev-base-verify
 
+# Public publishers pass a unique run identity so a cached layer cannot skip
+# the current public archive probe. Local/PR builds remain advisory.
+ARG SOURCE_ARCHIVE_PUBLICATION_CHECK=
+RUN --mount=type=bind,source=scripts/check-ubuntu-source-archive.py,target=/tmp/check-ubuntu-source-archive.py,ro \
+    if [[ -n "${SOURCE_ARCHIVE_PUBLICATION_CHECK}" ]]; then \
+      /usr/local/lib/remote-dev/python -I -B /tmp/check-ubuntu-source-archive.py --native-installed; \
+    fi
+
 WORKDIR /workspace
 ENTRYPOINT ["/usr/bin/tini", "--"]
 CMD ["bash", "--login"]
