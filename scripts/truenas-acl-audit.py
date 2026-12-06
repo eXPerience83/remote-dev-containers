@@ -11,7 +11,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from lib.data_layout import canonical_path, directory_specs, validate_layout
+from lib.data_layout import BROWSER_ASSETS_TARGET, canonical_path, directory_specs, validate_layout
 
 
 @dataclass(frozen=True)
@@ -188,8 +188,8 @@ def structural_paths(root: Path, *, include_antigravity: bool) -> tuple[Path, ..
         for part in parts[:-1]:
             current /= part
             paths.add(current)
-        # Workspace leaves use 0755 by design, unlike 0700 private leaves.
-        if spec.mode == 0o755:
+        # Browser leaves have a stricter, separate executable-assets policy.
+        if spec.mode == 0o755 and spec.target != BROWSER_ASSETS_TARGET:
             paths.add(root / spec.suffix)
     return tuple(sorted(paths, key=lambda path: (len(path.parts), str(path))))
 
@@ -314,6 +314,26 @@ def audit(root: Path, *, include_antigravity: bool) -> tuple[list[str], list[Fin
                 f"Structural directory OK: {path} "
                 "(root-owned, group/other not writable, POSIX1E trivial)"
             )
+
+    # A browser UID must traverse the mounted root, unlike credential state.
+    # Require exact 0755 and trivial POSIX ACL, not a permissive recursive chmod.
+    for spec in directory_specs(include_antigravity=include_antigravity):
+        if spec.target != BROWSER_ASSETS_TARGET:
+            continue
+        path = root / spec.suffix
+        mode = stat.S_IMODE(path.stat().st_mode)
+        acl_payload, acl_error = read_effective_acl(path)
+        if acl_error:
+            findings.append(Finding("ERROR", acl_error))
+            continue
+        assert acl_payload is not None
+        path_errors = validate_structural_acl(acl_payload)
+        if mode != 0o755:
+            path_errors.append(f"browser mount mode is {mode:04o}, expected 0755")
+        if path_errors:
+            findings.extend(Finding("WARNING", f"{path}: {message}") for message in path_errors)
+        else:
+            info.append(f"Browser assets OK: {path} (root-owned, 0755, POSIX1E trivial)")
 
     private_specs = tuple(
         spec
