@@ -22,8 +22,36 @@ sobrescriben archivos privados inválidos o inseguros ni se genera TOML no váli
 Los agentes no comparten configuraciones.
 Los comandos pasivos como `--help` no alteran estos archivos.
 
-La imagen no incluye FFmpeg: no se ofrece grabación de vídeo de sesión, pero sí navegación, JavaScript y capturas. El MCP se inicia bajo demanda mediante **stdio**, con perfil aislado, y termina al cerrar la sesión del agente. No se abre ningún puerto. Se puede comprobar
+La imagen omite el ejecutable auxiliar FFmpeg de Playwright: no ofrece grabación de vídeo de sesión, pero sí navegación, JavaScript y capturas. Esto no implica que Chromium carezca de código FFmpeg integrado. El MCP se inicia bajo demanda mediante **stdio**, con perfil aislado, y termina al cerrar la sesión del agente. No se abre ningún puerto. Se puede comprobar
 la herramienta común con `playwright --version`.
+
+## Instalación externa (fase de migración, opt-in)
+
+La imagen todavía incluye Chromium. En un contenedor de pruebas, se puede
+ocultar esa copia con un montaje dedicado de lectura/escritura en
+`/opt/remote-dev/playwright-browsers`. Nunca utilizar el workspace, el
+intercambio, un directorio de credenciales ni un origen compartido entre agentes.
+
+Para TrueNAS, los orígenes propuestos son
+`<DATA_ROOT>/state/codex/browser` y `<DATA_ROOT>/state/antigravity/browser`,
+cada uno un directorio distinto, creado explícitamente por el operador,
+propiedad de root, modo 0755, ACL POSIX trivial, sin permisos de escritura
+para otros y con ejecución permitida. No modificar ACL o montajes actuales
+automáticamente. En Compose usar un bind largo con `create_host_path: false`
+en el agente correspondiente, nunca en el launcher. Esta migración
+opt-in aún requiere aceptación en TrueNAS; el Compose canónico no cambia.
+
+En **6) MCP integrations... → 2) Playwright / Chromium...**, verificar
+la versión actual sin red o confirmar la instalación explícita. El instalador
+solo descarga la versión fijada de la imagen, verifica el ZIP y todos los
+archivos contra el recibo inmutable, bloquea instalaciones simultáneas y
+publica mediante renombrado atómico. Si ya está íntegra, no descarga;
+si está dañada, rechaza la operación sin borrar ni sobrescribir nada.
+Un montaje ausente, inseguro, de solo lectura o noexec bloquea la instalación.
+No se instalan herramientas ni se cambian credenciales/configuraciones MCP
+automáticamente. El navegador aislado no tiene permiso Landlock de escritura
+en el directorio de binarios. La instalación no es una actualización arbitraria
+de Chromium ni reemplaza la revisión de seguridad #360.
 
 ## Seguridad
 
