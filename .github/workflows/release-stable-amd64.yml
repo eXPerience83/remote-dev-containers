@@ -277,10 +277,9 @@ jobs:
           skip-setup-trivy: true
           cache: false
 
-      # Trivy omits Chromium Headless Shell when provisioned from a raw ZIP.
-      # Supplement SPDX with image-derived archive/binary/license evidence.
-      # This is provenance only, not a Chromium CVE scan.
-      - name: Record exact Chromium identity and notices in stable SPDX images
+      # Verify that Chromium is absent from every image layer and report
+      # optional archive provenance separately. This is not a browser CVE scan.
+      - name: Verify browser-free Stable layers and record optional Chromium evidence
         env:
           BASE_MANIFEST_REF: ${{ steps.base_manifest.outputs.ref }}
           REMOTE_DEV_MANIFEST_REF: ${{ steps.runtime_manifest.outputs.ref }}
@@ -296,7 +295,7 @@ jobs:
             --evidence chromium-evidence-publish-remote-dev.json
 
       # A structural self-check is not a substitute for SPDX 2.3 semantics.
-      # Enforce independent parsing of both final, Chromium-augmented documents.
+      # Enforce independent parsing of both image SPDX documents.
       - name: Validate exact stable SPDX documents with independent parser
         run: |
           set -euo pipefail
