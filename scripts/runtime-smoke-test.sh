@@ -97,25 +97,15 @@ for _ in $(seq 1 30); do
         /usr/local/bin/install-verified-playwright-browser --arch \
         "$(docker exec "$name" dpkg --print-architecture)" --verify
     }
-    echo "Browser integrity before direct launch"
+    # Exercise the production supervisor with a real headless launch via MCP.
+    # A direct root launch in a writable image can mutate the installed tree;
+    # that path is not the supported agent runtime. Keep exact verification
+    # before and after the real isolated browser session instead.
+    echo "Browser integrity before isolated launch"
     verify_browser_integrity
-    # One real headless launch verifies the bundled browser, not just the CLI.
-    timeout --kill-after=5s 90s docker exec "$name" node -e '
-      const { chromium } = require("/opt/remote-dev/playwright/node_modules/playwright");
-      (async () => {
-        const browser = await chromium.launch({headless: true, chromiumSandbox: false});
-        try {
-          const page = await browser.newPage();
-          await page.goto("data:text/html,<title>remote-dev-browser-smoke</title>");
-          if (await page.title() !== "remote-dev-browser-smoke") throw Error("browser navigation failed");
-        } finally { await browser.close(); }
-      })().catch(error => { console.error(error); process.exit(1); });
-    '
-
-    echo "Browser integrity after direct launch"
-    verify_browser_integrity
-    # Exercise the actual local MCP stdio protocol, beyond launching Chromium directly.
     docker exec "$name" node /usr/local/lib/remote-dev/browser-mcp-smoke.mjs
+    echo "Browser integrity after isolated launch"
+    verify_browser_integrity
     # Verify filesystem denial, clean env, UID/caps and inherited FDs using
     # a real sandboxed Node process with only synthetic secrets.
     docker exec "$name" /usr/local/lib/remote-dev/python -I \
