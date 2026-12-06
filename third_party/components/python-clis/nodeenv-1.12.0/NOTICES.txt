@@ -1,5 +1,5 @@
 
-===== nodeenv-1.11.0-py2.py3-none-any.whl/nodeenv-1.11.0.dist-info/licenses/AUTHORS =====
+===== nodeenv-1.12.0-py3-none-any.whl/nodeenv-1.12.0.dist-info/licenses/AUTHORS =====
 Nodeenv is written and maintained by Eugene Kalinin.
 
 Patches and Suggestions
@@ -10,12 +10,14 @@ Patches and Suggestions
 -  anatoly techtonik
 -  ivan hilkov
 -  Vincent Bernat
+-  Zhaoqi Xu
 -  Kyle P Davis
 -  Kefu Chai
 -  Elias Kunnas
 -  Avimitin
 -  Adam Johnson
 -  Pierre Le Marre
+-  joo00der
 -  Eashwar Ranganathan
 -  Doug Turnbull
 -  Anton Parkhomenko
@@ -41,7 +43,6 @@ Patches and Suggestions
 -  Alex Couper
 -  0Xellos
 -  zjeuhpiung liu
--  Zhaoqi Xu
 -  Zenobius Jiricek
 -  zbw
 -  Yi-Feng Tzeng
@@ -58,7 +59,9 @@ Patches and Suggestions
 -  Tim Gates
 -  Thomas Bechtold
 -  Terseus
+-  Tejesh
 -  Stan Seibert
+-  Sorin Sbarnea
 -  Shubhang Mani
 -  Sam James
 -  sam
@@ -96,6 +99,7 @@ Patches and Suggestions
 -  Hugo
 -  Han Yeong-woo
 -  Geoffrey Huntley
+-  fly1d
 -  Fabricio C Zuardi
 -  Eashwar Ranganathan
 -  Duncan Bellamy
@@ -116,7 +120,7 @@ Patches and Suggestions
 -  Aarni Koskela
 
 
-===== nodeenv-1.11.0-py2.py3-none-any.whl/nodeenv-1.11.0.dist-info/licenses/LICENSE =====
+===== nodeenv-1.12.0-py3-none-any.whl/nodeenv-1.12.0.dist-info/licenses/LICENSE =====
 Copyright (c) 2011, Eugene Kalinin.
 
 Some rights reserved.

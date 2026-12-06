@@ -370,12 +370,12 @@
       "id": "python-cli-filelock",
       "name": "filelock",
       "image_scope": "both",
-      "version": "4.2.4",
-      "source": "https://pypi.org/project/filelock/4.2.4/",
+      "version": "4.3.3",
+      "source": "https://pypi.org/project/filelock/4.3.3/",
       "license": "MIT",
       "notices": [
         {
-          "path": "components/python-clis/filelock-4.2.4/",
+          "path": "components/python-clis/filelock-4.3.3/",
           "source": "artifact"
         }
       ]
@@ -412,12 +412,12 @@
       "id": "python-cli-nodeenv",
       "name": "nodeenv",
       "image_scope": "both",
-      "version": "1.11.0",
-      "source": "https://pypi.org/project/nodeenv/1.11.0/",
+      "version": "1.12.0",
+      "source": "https://pypi.org/project/nodeenv/1.12.0/",
       "license": "BSD",
       "notices": [
         {
-          "path": "components/python-clis/nodeenv-1.11.0/",
+          "path": "components/python-clis/nodeenv-1.12.0/",
           "source": "artifact"
         }
       ]
@@ -426,12 +426,12 @@
       "id": "python-cli-packaging",
       "name": "packaging",
       "image_scope": "both",
-      "version": "26.3",
-      "source": "https://pypi.org/project/packaging/26.3/",
+      "version": "26.4",
+      "source": "https://pypi.org/project/packaging/26.4/",
       "license": "Apache-2.0 OR BSD-2-Clause",
       "notices": [
         {
-          "path": "components/python-clis/packaging-26.3/",
+          "path": "components/python-clis/packaging-26.4/",
           "source": "artifact"
         }
       ]
@@ -440,12 +440,12 @@
       "id": "python-cli-platformdirs",
       "name": "platformdirs",
       "image_scope": "both",
-      "version": "4.13.6",
-      "source": "https://pypi.org/project/platformdirs/4.13.6/",
+      "version": "4.14.9",
+      "source": "https://pypi.org/project/platformdirs/4.14.9/",
       "license": "MIT",
       "notices": [
         {
-          "path": "components/python-clis/platformdirs-4.13.6/",
+          "path": "components/python-clis/platformdirs-4.14.9/",
           "source": "artifact"
         }
       ]
@@ -512,12 +512,12 @@
       "id": "python-cli-python-discovery",
       "name": "python-discovery",
       "image_scope": "both",
-      "version": "1.6.6",
-      "source": "https://pypi.org/project/python-discovery/1.6.6/",
+      "version": "1.9.10",
+      "source": "https://pypi.org/project/python-discovery/1.9.10/",
       "license": "MIT",
       "notices": [
         {
-          "path": "components/python-clis/python-discovery-1.6.6/",
+          "path": "components/python-clis/python-discovery-1.9.10/",
           "source": "artifact"
         }
       ]
@@ -526,12 +526,12 @@
       "id": "python-cli-pyyaml",
       "name": "pyyaml",
       "image_scope": "both",
-      "version": "6.0.3",
-      "source": "https://pypi.org/project/pyyaml/6.0.3/",
+      "version": "6.0.4",
+      "source": "https://pypi.org/project/pyyaml/6.0.4/",
       "license": "MIT",
       "notices": [
         {
-          "path": "components/python-clis/pyyaml-6.0.3/",
+          "path": "components/python-clis/pyyaml-6.0.4/",
           "source": "artifact"
         }
       ]
@@ -555,12 +555,12 @@
       "id": "python-cli-virtualenv",
       "name": "virtualenv",
       "image_scope": "both",
-      "version": "21.15.0",
-      "source": "https://pypi.org/project/virtualenv/21.15.0/",
+      "version": "21.16.0",
+      "source": "https://pypi.org/project/virtualenv/21.16.0/",
       "license": "MIT",
       "notices": [
         {
-          "path": "components/python-clis/virtualenv-21.15.0/",
+          "path": "components/python-clis/virtualenv-21.16.0/",
           "source": "artifact"
         }
       ],
