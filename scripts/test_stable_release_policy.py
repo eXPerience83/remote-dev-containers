@@ -552,6 +552,60 @@ class FinalizationTests(unittest.TestCase):
             write.assert_not_called()
 
 
+class StableEvidenceTests(unittest.TestCase):
+    def fixtures(self):
+        artifacts, archives = [], {}
+        for number, (name, names) in enumerate(policy.STABLE_REPORTS.items(), 1):
+            buffer = io.BytesIO()
+            with zipfile.ZipFile(buffer, "w") as bundle:
+                for filename in sorted(names):
+                    bundle.writestr(filename, "{}")
+            archive = buffer.getvalue()
+            archives[number] = archive
+            artifacts.append({
+                "name": name, "id": number, "expired": False, "size_in_bytes": len(archive),
+                "digest": "sha256:" + hashlib.sha256(archive).hexdigest(),
+                "workflow_run": {"id": 123, "head_sha": SHA, "head_branch": "main",
+                                 "repository_id": 1309214441, "head_repository_id": 1309214441},
+            })
+        return artifacts, archives
+
+    def test_exact_run_reports_and_reject_mismatch(self):
+        artifacts, archives = self.fixtures()
+        with patch.object(policy, "api", return_value=[{"artifacts": artifacts}]), \
+             patch.object(policy.subprocess, "check_output", side_effect=list(archives.values())):
+            reports = policy.read_stable_reports(SHA, 123)
+        self.assertEqual(list(reports.values()), list(archives.values()))
+        for invalid in ([artifacts[0]], [dict(artifacts[0], expired=True), artifacts[1]],
+                        [dict(artifacts[0], digest="sha256:" + "0" * 64), artifacts[1]],
+                        [dict(artifacts[0], workflow_run={}), artifacts[1]]):
+            with patch.object(policy, "api", return_value=[{"artifacts": invalid}]), \
+                 patch.object(policy.subprocess, "check_output", side_effect=list(archives.values())):
+                with self.assertRaises(policy.ReleasePolicyError):
+                    policy.read_stable_reports(SHA, 123)
+
+    def test_upload_to_verified_draft_and_never_overwrite(self):
+        reports = {name + ".zip": name.encode() for name in policy.STABLE_REPORTS}
+        assets = [{"name": name, "state": "uploaded", "size": len(data),
+                   "digest": "sha256:" + hashlib.sha256(data).hexdigest()}
+                  for name, data in reports.items()]
+        release = {"draft": True, "id": 42, "assets": []}
+        with patch.object(policy.subprocess, "check_output",
+                          side_effect=[json.dumps(asset) for asset in assets]) as upload:
+            policy.attach_stable_reports(release, reports)
+            self.assertEqual(upload.call_count, 2)
+            for args in upload.call_args_list:
+                self.assertIn("/releases/42/assets?name=", args.args[0][4])
+        release["assets"] = assets
+        with patch.object(policy.subprocess, "check_output") as upload:
+            policy.attach_stable_reports(release, reports)
+            upload.assert_not_called()
+            assets[0]["digest"] = "sha256:" + "0" * 64
+            with self.assertRaises(policy.ReleasePolicyError):
+                policy.attach_stable_reports(release, reports)
+            upload.assert_not_called()
+
+
 class ReleaseFlowTests(unittest.TestCase):
     """Exercise the CLI flow with fake external commands, never GitHub/GHCR."""
 
@@ -671,15 +725,23 @@ class ReleaseFlowTests(unittest.TestCase):
     def invoke(self, mode, dry_run=False):
         env = dict(ENV, DRY_RUN="true" if dry_run else "false",
                    ACCEPTED_EDGE_DIGEST=self.runtime, STABLE_BASE_DIGEST=self.stable_base,
-                   STABLE_RUNTIME_DIGEST=self.stable_runtime)
+                   STABLE_RUNTIME_DIGEST=self.stable_runtime, GITHUB_RUN_ID="123")
         if mode == "validate":
             env.pop("RELEASE_TAG")
             env.pop("ACCEPTED_EDGE_DIGEST")
         with patch.dict(policy.os.environ, env, clear=True), \
              patch.object(policy.Path, "read_text", return_value=PINS), \
              patch.object(policy.subprocess, "check_output", side_effect=self.command), \
-             patch.object(policy.subprocess, "run", side_effect=self.preflight):
+             patch.object(policy.subprocess, "run", side_effect=self.preflight), \
+             patch.object(policy, "read_stable_reports", return_value={}) as evidence, \
+             patch.object(policy, "attach_stable_reports") as attach:
             policy.main(["--mode", mode])
+            if mode == "finalize":
+                evidence.assert_called_once_with(SHA, 123)
+                attach.assert_called_once_with(self.release, {})
+            else:
+                evidence.assert_not_called()
+                attach.assert_not_called()
 
     def assert_exact_aliases(self):
         self.assertEqual(set(self.alias_reads), {

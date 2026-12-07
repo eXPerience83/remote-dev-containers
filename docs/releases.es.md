@@ -212,6 +212,10 @@ construcción, análisis y promoción protegida de Stable en un job con escritur
 de paquetes; y un job separado
 de finalización con escritura de contenidos que relee de forma independiente
 los seis alias antes de crear y verificar el borrador exacto de GitHub Release.
+El job de finalización adjunta automáticamente `stable-publication-reports.zip` y
+`stable-promotion-journal.zip` de la misma ejecución tras verificar sus hashes.
+Incluye los enlaces de acceso a fuentes y no sobrescribe un archivo existente
+con contenido distinto. Un borrador correcto no necesita subidas manuales.
 Como en Pollen Levels, revisa el borrador en GitHub Releases y pulsa Publish release
 manualmente. Los alias Stable de GHCR ya se han promocionado en el workflow
 autorizado; publicar el borrador no vuelve a moverlos. No se prevén tokens adicionales

@@ -206,6 +206,10 @@ verification of the exact lightweight tag in the existing contents-write job;
 independent Stable image build,
 scan and guarded promotion in a packages-write job; then a separate contents-write finalization job that independently reads
 all six aliases before creating and verifying the exact GitHub Release draft.
+The finalization job automatically attaches `stable-publication-reports.zip` and
+`stable-promotion-journal.zip` from the exact same run after verifying their
+artifact hashes. It includes the source-access links and never overwrites an
+existing asset with different bytes. A successful draft needs no manual file upload.
 As in Pollen Levels, review the draft in GitHub Releases and click Publish release
 manually. GHCR Stable aliases are already promoted by the authorized workflow;
 publishing the GitHub draft does not move them again. No additional long-lived token

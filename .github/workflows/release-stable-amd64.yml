@@ -426,6 +426,7 @@ jobs:
     permissions:
       contents: write
       packages: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -439,7 +440,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Verify all six aliases and prepare GitHub Release draft
+      - name: Verify all six aliases and prepare GitHub Release draft with evidence
         env:
           GH_TOKEN: ${{ github.token }}
           STABLE_BASE_DIGEST: ${{ needs.publish.outputs.base_digest }}
@@ -447,6 +448,6 @@ jobs:
         run: |
           set -euo pipefail
           python3 scripts/stable-release-policy.py --mode finalize
-          printf 'Draft %s verified. Review and publish it manually: https://github.com/%s/releases\n' \
+          printf 'Draft %s and both evidence ZIPs verified. Review and publish it manually: https://github.com/%s/releases\n' \
             "$RELEASE_TAG" "$GITHUB_REPOSITORY" >> "$GITHUB_STEP_SUMMARY"
 
