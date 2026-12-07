@@ -159,7 +159,21 @@ class ArchiveTests(unittest.TestCase):
         for name, version, binary in (
                 ("libmd", "1.1.0-2build4", "libmd0"),
                 ("pcre2", "10.46-1ubuntu0.1", "libpcre2-8-0"),
-                ("zlib", "1:1.3.dfsg+really1.3.1-1ubuntu3.2", "zlib1g")):
+                ("zlib", "1:1.3.dfsg+really1.3.1-1ubuntu3.2", "zlib1g"),
+                ("zlib", "1:1.3.dfsg+really1.3.1-1ubuntu3.2", "zlib1g-dev"),
+                ("brotli", "1.2.0-3ubuntu0.1", "libbrotli1"),
+                ("jansson", "2.14-2build4", "libjansson4"),
+                ("jemalloc", "5.3.0-4", "libjemalloc2"),
+                ("libcbor", "0.10.2-2ubuntu3", "libcbor0.10"),
+                ("libedit", "3.1-20251016-1", "libedit2"),
+                ("libfido2", "1.16.0-2build1", "libfido2-1"),
+                ("libssh2", "1.11.1-1ubuntu0.26.04.4", "libssh2-1t64"),
+                ("libxdmcp", "1:1.1.5-2", "libxdmcp6"),
+                ("netcat-openbsd", "1.234-1", "netcat-openbsd"),
+                ("openssh", "1:10.2p1-2ubuntu3.8", "openssh-client"),
+                ("pixman", "0.46.4-1", "libpixman-1-0"),
+                ("tmux", "3.6a-2ubuntu0.2", "tmux"),
+                ):
             pair = (name, version)
             _, _, digest = module.NOTICE_ONLY_RULES[name]
             row = "\t".join(("installed", name, version, binary, "amd64", "none", digest))
@@ -168,6 +182,7 @@ class ArchiveTests(unittest.TestCase):
                 for bad in (row.replace(binary, "unknown-binary"),
                             row.replace(version, "9.0-1"),
                             row.replace("\tnone\t", "\tpresent\t"),
+                            row.replace("\tamd64\t", "\tarm64\t"),
                             row.replace(digest, "-")):
                     self.assertEqual(module.source_scope(bad)[1], set())
 
