@@ -33,7 +33,7 @@ jobs:
     steps:
       - name: Check public archive and trusted latest failure
         id: check
-        uses: eXPerience83/third-party-sources/.github/actions/recover-edge@b5e3cbeadd9c28d096f6333d2e61899a734db425
+        uses: eXPerience83/third-party-sources/.github/actions/recover-edge@3994e3f0bcac37b2cfbae1c372d0164b430fdefc
 
   retry:
     needs: inspect
