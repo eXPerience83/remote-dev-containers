@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import tempfile
 import time
 import zipfile
 from urllib.parse import quote
@@ -361,10 +362,111 @@ def verify_stable_aliases(tag, base, runtime):
                 raise ReleasePolicyError(f"Stable alias differs from published digest: {image}:{alias}")
 
 
+STABLE_REPORTS = {
+    "stable-publication-reports": {
+        "sbom-publish-base.spdx.json", "sbom-publish-remote-dev.spdx.json",
+        "ubuntu-sources-base.json", "ubuntu-sources-remote-dev.json",
+        "ubuntu-source-archive-comparison.json", "chromium-evidence-publish-base.json",
+        "chromium-evidence-publish-remote-dev.json", "trivy-publish-base.json",
+        "trivy-publish-remote-dev.json",
+    },
+    "stable-promotion-journal": {"stable-promotion-preflight.json"},
+}
+
+
+def read_stable_reports(selected, run_id):
+    """Preserve the exact ZIPs from this run, not reports from another build."""
+    if type(run_id) is not int or run_id <= 0:
+        raise ReleasePolicyError("Invalid Stable run identity")
+    pages = api(f"actions/runs/{run_id}/artifacts?per_page=100", paginate=True)
+    reports = {}
+    for name, required in STABLE_REPORTS.items():
+        matches = [item for page in pages for item in page["artifacts"] if item["name"] == name]
+        if len(matches) != 1 or matches[0].get("expired") is not False:
+            raise ReleasePolicyError(f"Exact Stable evidence missing, ambiguous or expired: {name}")
+        artifact = matches[0]
+        size, digest, artifact_id = (artifact.get(key) for key in ("size_in_bytes", "digest", "id"))
+        run = artifact.get("workflow_run") or {}
+        if (type(size) is not int or not 0 < size <= 64 * 1024 * 1024
+                or not isinstance(digest, str) or not re.fullmatch(DIGEST, digest)
+                or type(artifact_id) is not int or artifact_id <= 0
+                or run.get("id") != run_id or run.get("head_sha") != selected
+                or run.get("head_branch") != "main" or run.get("repository_id") != 1309214441
+                or run.get("head_repository_id") != 1309214441):
+            raise ReleasePolicyError(f"Invalid Stable evidence metadata: {name}")
+        archive = subprocess.check_output(
+            ["gh", "api", "--method", "GET", f"repos/{REPOSITORY}/actions/artifacts/{artifact_id}/zip"],
+            timeout=120,
+        )
+        if len(archive) != size or "sha256:" + hashlib.sha256(archive).hexdigest() != digest:
+            raise ReleasePolicyError(f"Stable evidence digest or size mismatch: {name}")
+        try:
+            with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+                names = bundle.namelist()
+                actual = set(names)
+                # Idempotent promotion records preflight only; fresh records both results.
+                permitted = required | {"base-promotion.json", "runtime-promotion.json"} \
+                    if name == "stable-promotion-journal" else required
+                if len(names) != len(actual) or actual not in (required, permitted):
+                    raise ReleasePolicyError(f"Unexpected or incomplete Stable evidence: {name}")
+        except zipfile.BadZipFile as exc:
+            raise ReleasePolicyError(f"Invalid Stable evidence ZIP: {name}") from exc
+        reports[name + ".zip"] = archive
+    return reports
+
+
+def attach_stable_reports(release, reports):
+    """Upload to the already verified draft ID, with no overwrite."""
+    if (release.get("draft") is not True or type(release.get("id")) is not int
+            or release["id"] <= 0 or set(reports) != {name + ".zip" for name in STABLE_REPORTS}):
+        raise ReleasePolicyError("Invalid Stable evidence attachment target")
+    assets = release.get("assets", [])
+    existing = {asset["name"]: asset for asset in assets}
+    if len(assets) != len(existing):
+        raise ReleasePolicyError("Duplicate draft assets")
+    with tempfile.TemporaryDirectory() as tmp:
+        for name, archive in reports.items():
+            digest = "sha256:" + hashlib.sha256(archive).hexdigest()
+            asset = existing.get(name)
+            if asset is None:
+                path = Path(tmp) / name
+                path.write_bytes(archive)
+                asset = json.loads(subprocess.check_output(
+                    ["gh", "api", "--method", "POST",
+                     f"https://uploads.github.com/repos/{REPOSITORY}/releases/{release['id']}/assets?name={name}",
+                     "-H", "Content-Type: application/zip", "--input", str(path)],
+                    text=True, timeout=180,
+                ))
+            if (asset.get("name") != name or asset.get("state") != "uploaded"
+                    or asset.get("size") != len(archive)):
+                raise ReleasePolicyError(f"Stable evidence asset differs; never overwrite: {name}")
+            actual_digest = asset.get("digest")
+            if actual_digest is None:
+                # The API permits a null digest. Verify the stored bytes once
+                # by numeric asset ID instead of accepting an unchecked upload.
+                asset_id = asset.get("id")
+                if type(asset_id) is not int or asset_id <= 0:
+                    raise ReleasePolicyError(f"Invalid Stable evidence asset ID: {name}")
+                stored = subprocess.check_output(
+                    ["gh", "api", "--method", "GET",
+                     f"repos/{REPOSITORY}/releases/assets/{asset_id}",
+                     "-H", "Accept: application/octet-stream"],
+                    timeout=120,
+                )
+                if len(stored) != len(archive):
+                    raise ReleasePolicyError(f"Stable evidence asset size differs: {name}")
+                actual_digest = "sha256:" + hashlib.sha256(stored).hexdigest()
+            if actual_digest != digest:
+                raise ReleasePolicyError(f"Stable evidence asset differs; never overwrite: {name}")
+            print(f"Draft asset verified: {name} {digest}")
+
+
 def release_fields(tag, selected, base, runtime, accepted_edge):
     body = (
         f"Reviewed source: {selected}\n\n"
-        f"[Changelog](https://github.com/{REPOSITORY}/blob/{selected}/CHANGELOG.md)\n\n"
+        f"[Changelog](https://github.com/{REPOSITORY}/blob/{selected}/CHANGELOG.md) · "
+        f"[Third-party source guide](https://github.com/{REPOSITORY}/blob/{selected}/third_party/README.md) · "
+        "[Source archives](https://github.com/eXPerience83/third-party-sources/releases)\n\n"
         f"- Verified Edge runtime: {accepted_edge}\n"
         f"- Stable base: ghcr.io/experience83/remote-dev-base@{base}\n"
         f"- Stable runtime: ghcr.io/experience83/remote-dev@{runtime}\n"
@@ -412,11 +514,7 @@ def finalize_release(tag, selected, base, runtime, accepted_edge):
                 raise
             time.sleep(2)
     require_current_main(selected)
-    message = (
-        f"Draft {tag} verified. Stable images are already available in GHCR. "
-        f"Review and publish the draft manually: https://github.com/{REPOSITORY}/releases"
-    )
-    print(message)
+    return actual
 
 
 def main(argv=None):
@@ -473,8 +571,13 @@ def main(argv=None):
             raise ReleasePolicyError("Release already exists; no duplicate publication")
         require_tag(tag, selected)
     else:
-        finalize_release(tag, selected, os.environ["STABLE_BASE_DIGEST"],
-                         os.environ["STABLE_RUNTIME_DIGEST"], accepted_edge)
+        reports = read_stable_reports(selected, int(os.environ["GITHUB_RUN_ID"]))
+        release = finalize_release(tag, selected, os.environ["STABLE_BASE_DIGEST"],
+                                   os.environ["STABLE_RUNTIME_DIGEST"], accepted_edge)
+        attach_stable_reports(release, reports)
+        require_current_main(selected)
+        print(f"Draft {tag} and both evidence ZIPs verified. "
+              f"Review and publish manually: https://github.com/{REPOSITORY}/releases")
 
 
 if __name__ == "__main__":

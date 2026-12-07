@@ -656,7 +656,7 @@ jobs:
     reject(publisher.split("    steps:\n", 1)[0], ("\n    continue-on-error:",), "stable publication job")
     finalize = active(bounded(stable, "  finalize:\n", None, "stable finalization"))
     require_job_gate(finalize, gate, "stable finalization")
-    require(finalize, ("needs: [validate, publish]", "contents: write", "packages: read", "docker/login-action@", "--mode finalize",
+    require(finalize, ("needs: [validate, publish]", "contents: write", "packages: read", "actions: read", "docker/login-action@", "--mode finalize",
                        "STABLE_BASE_DIGEST: ${{ needs.publish.outputs.base_digest }}",
                        "STABLE_RUNTIME_DIGEST: ${{ needs.publish.outputs.runtime_digest }}"),
             "stable finalization")
