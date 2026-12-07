@@ -438,7 +438,25 @@ def attach_stable_reports(release, reports):
                     text=True, timeout=180,
                 ))
             if (asset.get("name") != name or asset.get("state") != "uploaded"
-                    or asset.get("digest") != digest or asset.get("size") != len(archive)):
+                    or asset.get("size") != len(archive)):
+                raise ReleasePolicyError(f"Stable evidence asset differs; never overwrite: {name}")
+            actual_digest = asset.get("digest")
+            if actual_digest is None:
+                # The API permits a null digest. Verify the stored bytes once
+                # by numeric asset ID instead of accepting an unchecked upload.
+                asset_id = asset.get("id")
+                if type(asset_id) is not int or asset_id <= 0:
+                    raise ReleasePolicyError(f"Invalid Stable evidence asset ID: {name}")
+                stored = subprocess.check_output(
+                    ["gh", "api", "--method", "GET",
+                     f"repos/{REPOSITORY}/releases/assets/{asset_id}",
+                     "-H", "Accept: application/octet-stream"],
+                    timeout=120,
+                )
+                if len(stored) != len(archive):
+                    raise ReleasePolicyError(f"Stable evidence asset size differs: {name}")
+                actual_digest = "sha256:" + hashlib.sha256(stored).hexdigest()
+            if actual_digest != digest:
                 raise ReleasePolicyError(f"Stable evidence asset differs; never overwrite: {name}")
             print(f"Draft asset verified: {name} {digest}")
 
