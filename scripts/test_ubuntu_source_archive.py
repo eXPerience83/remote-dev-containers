@@ -155,6 +155,22 @@ class ArchiveTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             module.compare({("bash", "1.0")}, notice_only={pair})
 
+    def test_grouped_native_rules_keep_unknown_binaries_and_versions_archived(self):
+        for name, version, binary in (
+                ("libmd", "1.1.0-2build4", "libmd0"),
+                ("pcre2", "10.46-1ubuntu0.1", "libpcre2-8-0"),
+                ("zlib", "1:1.3.dfsg+really1.3.1-1ubuntu3.2", "zlib1g")):
+            pair = (name, version)
+            _, _, digest = module.NOTICE_ONLY_RULES[name]
+            row = "\t".join(("installed", name, version, binary, "amd64", "none", digest))
+            with self.subTest(name=name):
+                self.assertEqual(module.source_scope(row), ({pair}, {pair}))
+                for bad in (row.replace(binary, "unknown-binary"),
+                            row.replace(version, "9.0-1"),
+                            row.replace("\tnone\t", "\tpresent\t"),
+                            row.replace(digest, "-")):
+                    self.assertEqual(module.source_scope(bad)[1], set())
+
     def test_bad_manifest(self):
         for raw in (b"", b"../bash\t1.0\n", b"bash\t1.0\nbash\t1.0\n"):
             with self.subTest(raw=raw), self.assertRaises(ValueError):

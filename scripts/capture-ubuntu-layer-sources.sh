@@ -12,8 +12,9 @@ dpkg-query -W -f='${db:Status-Status}\t${source:Package}\t${source:Version}\t${P
     END { if (!count) exit 1 }' |
   while IFS=$'\t' read -r status source version binary arch built; do
     digest=-
-    # No generic license classifier: only obtain the reviewed family notice.
-    if [[ "$source" == expat && "$binary" =~ ^(expat|libexpat1|libexpat1-dev)$ ]]; then
+    # Capture notice hashes generically; eligibility is decided only by the
+    # small reviewed rule table in the comparator, not by this collection.
+    if [[ "$binary" =~ ^[a-z0-9][a-z0-9+.-]*$ ]]; then
       notice="/usr/share/doc/$binary/copyright"
       if [[ -f "$notice" && -r "$notice" ]]; then
         digest="$(sha256sum -- "$notice")"

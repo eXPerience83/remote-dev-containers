@@ -86,22 +86,39 @@ LAYER_SOURCES = "/usr/share/remote-dev/ubuntu-layer-sources.tsv"
 CAPTURE = Path(__file__).with_name("capture-ubuntu-layer-sources.sh")
 LOCAL_IMAGES = ("remote-dev-base:local", "remote-dev:local")
 
-# Exact source package evidence: #455 and archive run 47931719026.
-# Limit to the reviewed Ubuntu AMD64 upstream release family and unchanged
-# installed MIT notice. Other versions, binaries or embedded build dependencies
-# require the existing archive route. This is not a generic SPDX classifier.
+# Reviewed native notice-only families. Keep this small and grouped, not a
+# universal license classifier. Evidence: #455, source review run 47931719026,
+# official inherited Ubuntu image review run 47937036509.
 EXPAT_NOTICE = "60919fe1a156395ff14511bb6ff79756c50ade2fff59ac60c9bae1d8a7fe6292"
+NOTICE_ONLY_RULES = {
+    # MIT, including Ubuntu packaging.
+    "expat": (r"2\.7\.4-1ubuntu0\.[1-9][0-9]*",
+              {"expat", "libexpat1", "libexpat1-dev"}, EXPAT_NOTICE),
+    # BSD/ISC/Beerware/public-domain native digest library.
+    "libmd": (r"1\.1\.0-2(?:build4|ubuntu0\.[1-9][0-9]*)",
+              {"libmd0"},
+              "4365ef6255ad553fce69dd4bc0e093472c5d0e41b8ea493a545cc926ce171aa6"),
+    # BSD/X11/public-domain native regex library.
+    "pcre2": (r"10\.46-1ubuntu0\.[1-9][0-9]*",
+              {"libpcre2-8-0"},
+              "e915cde4251f96ec6af107ecd2e194440a4e69440893b0c982802f8a1e4ae40a"),
+    # zlib license, including packaging. Unknown binaries retain archive route.
+    "zlib": (r"1:1\.3\.dfsg\+really1\.3\.1-1ubuntu3\.[1-9][0-9]*",
+             {"zlib1g"},
+             "9e5b96d63773a5d177ba264254390f792be07e41748ebd94730981c6cac31cc6"),
+}
 
 
 def notice_only_record(fields):
     if len(fields) != 7:
         return False  # Historical three-column evidence never qualifies.
     _, name, version, binary, arch, built, digest = fields
-    return (name == "expat"
-            and re.fullmatch(r"2\.7\.4-1ubuntu0\.[1-9][0-9]*", version) is not None
-            and binary in {"expat", "libexpat1", "libexpat1-dev"}
-            and arch == "amd64" and built == "none" and digest == EXPAT_NOTICE)
-
+    rule = NOTICE_ONLY_RULES.get(name)
+    if rule is None or arch != "amd64" or built != "none":
+        return False
+    version_pattern, binaries, reviewed_notice = rule
+    return (re.fullmatch(version_pattern, version) is not None
+            and binary in binaries and digest == reviewed_notice)
 
 def source_scope(rows):
     required, archive_required = set(), set()
@@ -158,6 +175,7 @@ def candidate_installed_scope(images=LOCAL_IMAGES):
             [*common, "--entrypoint", "/bin/cat", image, LAYER_SOURCES],
             text=True, timeout=60))
     return merge_scopes(states)
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
