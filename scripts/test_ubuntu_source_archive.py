@@ -84,25 +84,25 @@ class ArchiveTests(unittest.TestCase):
         original = "installed\tbash\t1.0\n"
         with mock.patch.object(module.subprocess, "check_output", return_value=rows), mock.patch.object(
                 module.Path, "read_text", return_value=original):
-            self.assertEqual(module.native_installed_pairs(), {("bash", "1.0"), ("bash", "2.0")})
+            self.assertEqual(module.native_installed_scope()[0], {("bash", "1.0"), ("bash", "2.0")})
         for rows in ("", "installed\t../bash\t1.0\n", "installed\tbash\t\n"):
             with self.subTest(rows=rows), self.assertRaises(ValueError):
                 module.installed_pairs(rows)
         with mock.patch.object(module.subprocess, "check_output", return_value=original), mock.patch.object(
                 module.Path, "read_text", side_effect=FileNotFoundError):
             with self.assertRaises(FileNotFoundError):
-                module.native_installed_pairs()
+                module.native_installed_scope()[0]
 
     def test_candidate_images_source_union(self):
         original = "installed\tbash\t1.0\n"
         final = "installed\tbash\t2.0\n"
         with mock.patch.object(module.subprocess, "check_output",
                                side_effect=[final, original, final, original]) as run:
-            self.assertEqual(module.candidate_installed_pairs(), {("bash", "1.0"), ("bash", "2.0")})
+            self.assertEqual(module.candidate_installed_scope()[0], {("bash", "1.0"), ("bash", "2.0")})
             for call in run.call_args_list:
                 self.assertIn("--network", call.args[0])
                 self.assertIn("--read-only", call.args[0])
-        with mock.patch.object(module, "candidate_installed_pairs", return_value={("bash", "1.0")}), mock.patch.object(
+        with mock.patch.object(module, "candidate_installed_scope", return_value=({("bash", "1.0")}, set())), mock.patch.object(
                 module, "compare", return_value={"status": "unmatched", "matched_pairs": 0,
                                                 "unmatched_pairs": [["bash", "1.0"]]}), mock.patch(
                 "sys.argv", ["check-ubuntu-source-archive.py", "--candidate-images"]):
@@ -112,11 +112,48 @@ class ArchiveTests(unittest.TestCase):
         required = {("bash", "1.0")}
         for status in ("matched", "unmatched", "unknown"):
             with self.subTest(status=status), mock.patch.object(
-                    module, "native_installed_pairs", return_value=required), mock.patch.object(
+                    module, "native_installed_scope", return_value=(required, set())), mock.patch.object(
                     module, "compare", return_value={"status": status, "matched_pairs": 1 if status == "matched" else 0,
                                                     "unmatched_pairs": [] if status == "matched" else [["bash", "1.0"]]}), mock.patch(
                     "sys.argv", ["check-ubuntu-source-archive.py", "--native-installed"]):
                 self.assertEqual(module.main(), 0 if status == "matched" else 1)
+
+    def test_notice_only_requires_exact_reviewed_scope(self):
+        pair = ("expat", "2.7.4-1ubuntu0.6")
+        row = "\t".join(("installed", *pair, "libexpat1", "amd64", "none", module.EXPAT_NOTICE))
+        self.assertEqual(module.source_scope(row), ({pair}, {pair}))
+        for invalid in (
+                row.replace("2.7.4", "2.7.5"),
+                row.replace("libexpat1", "unknown"),
+                row.replace("amd64", "arm64"),
+                row.replace("\tnone\t", "\tpresent\t"),
+                row.replace(module.EXPAT_NOTICE, "-"),
+                "\t".join(("installed", *pair)),
+                row.replace("expat", "other")):
+            with self.subTest(invalid=invalid):
+                self.assertEqual(module.source_scope(invalid)[1], set())
+
+    def test_one_unreviewed_occurrence_preserves_archive_requirement(self):
+        pair = ("expat", "2.7.4-1ubuntu0.5")
+        row = "\t".join(("installed", *pair, "libexpat1", "amd64", "none", module.EXPAT_NOTICE))
+        legacy = "\t".join(("installed", *pair))
+        self.assertEqual(module.merge_scopes([row, row]), ({pair}, {pair}))
+        self.assertEqual(module.merge_scopes([row, legacy]), ({pair}, set()))
+        self.assertEqual(module.source_scope(row + "\n" + row.replace("none", "present"))[1], set())
+
+    def test_notice_only_not_reported_as_archived_or_missing(self):
+        raw = b"bash\t1.0\n"
+        pair = ("expat", "2.7.4-1ubuntu0.6")
+        report = module.compare({("bash", "1.0"), pair},
+                                retrieve([entry("one", raw)], {"one": raw}), notice_only={pair})
+        self.assertEqual(report["status"], "matched")
+        self.assertEqual(report["matched_pairs"], 2)
+        self.assertEqual(report["archived_pairs"], 1)
+        self.assertEqual(report["notice_only_pairs"], [list(pair)])
+        self.assertEqual(report["unmatched_pairs"], [])
+        self.assertFalse(report["source_access_verified"])
+        with self.assertRaises(ValueError):
+            module.compare({("bash", "1.0")}, notice_only={pair})
 
     def test_bad_manifest(self):
         for raw in (b"", b"../bash\t1.0\n", b"bash\t1.0\nbash\t1.0\n"):

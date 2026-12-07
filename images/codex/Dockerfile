@@ -334,6 +334,7 @@ RUN --network=none \
 # the current public archive probe. Local/PR builds remain advisory.
 ARG SOURCE_ARCHIVE_PUBLICATION_CHECK=
 RUN --mount=type=bind,source=scripts/check-ubuntu-source-archive.py,target=/tmp/check-ubuntu-source-archive.py,ro \
+    --mount=type=bind,source=scripts/capture-ubuntu-layer-sources.sh,target=/tmp/capture-ubuntu-layer-sources.sh,ro \
     if [[ -n "${SOURCE_ARCHIVE_PUBLICATION_CHECK}" ]]; then \
       /usr/local/lib/remote-dev/python -I -B /tmp/check-ubuntu-source-archive.py --native-installed; \
     fi

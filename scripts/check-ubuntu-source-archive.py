@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare installed Ubuntu source identities with public archives."""
+"""Compare Ubuntu identities with public archives or reviewed notice-only scope."""
 import argparse
 import hashlib
 from http.client import HTTPException
@@ -35,7 +35,11 @@ def parse_pairs(raw):
     return {tuple(line.split("\t")) for line in lines}
 
 
-def compare(required, retrieve=fetch):
+def compare(required, retrieve=fetch, *, notice_only=()):
+    notice_only = set(notice_only)
+    if not notice_only <= required:
+        raise ValueError("Notice-only evidence is outside the required source set")
+    archive_required = required - notice_only
     available = set()
     checked = []
     unavailable = 0
@@ -65,55 +69,95 @@ def compare(required, retrieve=fetch):
             checked.append(tag)
     except (OSError, HTTPException, ValueError, KeyError, TypeError, AttributeError):
         unavailable += 1
-    unmatched = required - available
+    unmatched = archive_required - available
     status = "unknown" if unavailable or not checked else ("unmatched" if unmatched else "matched")
-    return {"scope": "installed Ubuntu source identity comparison only",
+    archived = archive_required & available
+    return {"scope": "installed Ubuntu source identity and reviewed notice-only comparison",
             "status": status, "checked_release_tags": sorted(checked),
             "unavailable_sets_or_catalog": unavailable,
-            "required_pairs": len(required), "matched_pairs": len(required & available),
+            "required_pairs": len(required), "matched_pairs": len(archived | notice_only),
+            "archived_pairs": len(archived),
+            "notice_only_pairs": [list(pair) for pair in sorted(notice_only)],
             "unmatched_pairs": [list(pair) for pair in sorted(unmatched)],
             "source_access_verified": False}
 
 
 LAYER_SOURCES = "/usr/share/remote-dev/ubuntu-layer-sources.tsv"
-DPKG_QUERY = ["/usr/bin/dpkg-query", "-W",
-              "-f=${db:Status-Status}\\t${source:Package}\\t${source:Version}\\n"]
+CAPTURE = Path(__file__).with_name("capture-ubuntu-layer-sources.sh")
+LOCAL_IMAGES = ("remote-dev-base:local", "remote-dev:local")
+
+# Exact source package evidence: #455 and archive run 47931719026.
+# Limit to the reviewed Ubuntu AMD64 upstream release family and unchanged
+# installed MIT notice. Other versions, binaries or embedded build dependencies
+# require the existing archive route. This is not a generic SPDX classifier.
+EXPAT_NOTICE = "60919fe1a156395ff14511bb6ff79756c50ade2fff59ac60c9bae1d8a7fe6292"
 
 
-def installed_pairs(rows):
-    pairs = set()
+def notice_only_record(fields):
+    if len(fields) != 7:
+        return False  # Historical three-column evidence never qualifies.
+    _, name, version, binary, arch, built, digest = fields
+    return (name == "expat"
+            and re.fullmatch(r"2\.7\.4-1ubuntu0\.[1-9][0-9]*", version) is not None
+            and binary in {"expat", "libexpat1", "libexpat1-dev"}
+            and arch == "amd64" and built == "none" and digest == EXPAT_NOTICE)
+
+
+def source_scope(rows):
+    required, archive_required = set(), set()
     for line in rows.splitlines():
-        status, name, version = line.split("\t")
+        fields = line.split("\t")
+        if len(fields) not in (3, 7):
+            raise ValueError("Invalid source identity record")
+        status, name, version = fields[:3]
         if status != "installed":
             continue
         if not IDENTITY.fullmatch(f"{name}\t{version}"):
             raise ValueError("Invalid installed Ubuntu source identity")
-        pairs.add((name, version))
-    if not pairs:
+        pair = (name, version)
+        required.add(pair)
+        if not notice_only_record(fields):
+            archive_required.add(pair)
+    if not required:
         raise ValueError("No installed Ubuntu source identities")
-    return pairs
+    return required, required - archive_required
 
 
-def native_installed_pairs():
+def installed_pairs(rows):
+    return source_scope(rows)[0]
+
+
+def merge_scopes(states):
+    required, archive_required = set(), set()
+    for rows in states:
+        pairs, notice_only = source_scope(rows)
+        required.update(pairs)
+        archive_required.update(pairs - notice_only)
+    return required, required - archive_required
+
+
+def native_installed_scope():
     """Cover the original base, first APT transaction and final installed state."""
-    rows = subprocess.check_output(DPKG_QUERY, text=True)
-    return installed_pairs(rows) | installed_pairs(Path(LAYER_SOURCES).read_text(encoding="utf-8"))
+    rows = subprocess.check_output(["/bin/bash", str(CAPTURE)], text=True, timeout=60)
+    return merge_scopes([rows, Path(LAYER_SOURCES).read_text(encoding="utf-8")])
 
 
-def candidate_installed_pairs():
-    """Read both exact local candidate images with no network or elevated capabilities."""
-    pairs = set()
-    for image in ("remote-dev-base:local", "remote-dev:local"):
-        common = ["docker", "run", "--rm", "--network", "none", "--read-only",
-                  "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true"]
-        for command in (DPKG_QUERY, ["/bin/cat", LAYER_SOURCES]):
-            rows = subprocess.check_output(
-                [*common, "--entrypoint", command[0], image, *command[1:]],
-                text=True, timeout=60,
-            )
-            pairs.update(installed_pairs(rows))
-    return pairs
-
+def candidate_installed_scope(images=LOCAL_IMAGES):
+    """Read exact images with the trusted capture script; no network or elevated capabilities."""
+    states = []
+    script = CAPTURE.read_text(encoding="utf-8")
+    common = ["docker", "run", "--rm", "--network", "none", "--read-only",
+              "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true"]
+    for image in images:
+        if not image or image.startswith("-"):
+            raise ValueError("Invalid image reference")
+        states.append(subprocess.check_output(
+            [*common, "-i", "--entrypoint", "/bin/bash", image, "-s"],
+            input=script, text=True, timeout=60))
+        states.append(subprocess.check_output(
+            [*common, "--entrypoint", "/bin/cat", image, LAYER_SOURCES],
+            text=True, timeout=60))
+    return merge_scopes(states)
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -123,12 +167,16 @@ def main():
                         help="Require a complete match for the current dpkg database")
     parser.add_argument("--candidate-images", action="store_true",
                         help="Require a match for the exact local Dev candidate images")
+    parser.add_argument("--image-ref", action="append", default=[],
+                        help="Exact built image for native evidence alongside SPDX indexes (twice)")
     args = parser.parse_args()
     strict = args.native_installed or args.candidate_images
+    notice_only = set()
     if strict:
-        if args.indexes or (args.native_installed and args.candidate_images):
+        if args.indexes or args.image_ref or (args.native_installed and args.candidate_images):
             parser.error("Choose one publication check without SPDX indexes")
-        required = native_installed_pairs() if args.native_installed else candidate_installed_pairs()
+        required, notice_only = (native_installed_scope() if args.native_installed
+                                 else candidate_installed_scope())
     else:
         if not args.indexes or args.output is None:
             parser.error("indexes and --output are required for advisory comparison")
@@ -138,13 +186,22 @@ def main():
             if index.get("dpkg_source_records_verified") is not True:
                 raise ValueError("Expected native-verified source index")
             required.update((row["name"], row["version"]) for row in index["sources"])
+        if args.image_ref:
+            if len(args.image_ref) != 2:
+                parser.error("Two exact image references are required")
+            native, notice_only = candidate_installed_scope(args.image_ref)
+            if not required <= native:
+                raise ValueError("SPDX source identities differ from native image evidence")
+            required = native
     if not required:
         raise ValueError("No source identities to compare")
-    report = compare(required)
-    if strict:
-        report["scope"] = "Ubuntu source identities at original, first APT and final installed states"
+    report = compare(required, notice_only=notice_only)
+    if strict or args.image_ref:
+        report["scope"] = "Ubuntu source identities and notice-only evidence at original, first APT and final installed states"
     if args.output is not None:
         args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    for name, version in sorted(notice_only):
+        print(f"Reviewed notice-only source: {name}\t{version}")
     summary = f"Ubuntu archive identity comparison: {report['status']} ({report['matched_pairs']}/{len(required)} matched)"
     if report["status"] == "matched":
         print(summary)

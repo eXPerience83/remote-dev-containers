@@ -33,6 +33,12 @@ Context7 follows the same non-distribution accounting boundary for its optional 
 
 The broader human review is tracked by the standing six-month maintenance issue #53, with additional reviews before stable releases and when distribution terms, packaging, authentication or optional-agent policies change. The owner's **2026-11-14** support decision and the strict distinction between **no proprietary CLI redistribution** and **Google's separate third-party service-access terms** are documented in the [source-backed official-CLI remote-terminal policy](../docs/antigravity-remote-terminal-policy.md) ([español](../docs/antigravity-remote-terminal-policy.es.md)). This human optional-provider disposition is not a review of all current image license notices and does not advance `third_party/inventory.json.reviewed_on`.
 
+## Ubuntu source access: narrow notice-only pilot
+
+The shared archive remains required for unknown, mixed or corresponding-source obligations. For the reviewed Expat 2.7.4 Ubuntu 26.04 AMD64 revision family only, the verified exact source package copyright declares MIT for upstream and Debian packaging (archive review run [47931719026](https://github.com/eXPerience83/third-party-sources/actions/runs/47931719026), #455). A source pair can qualify as notice-only only if every observed installed binary from that pair in the original base, first APT and final states is an approved Expat binary, has no Built-Using or Static-Built-Using field, and preserves the exact reviewed installed copyright SHA-256. This relies on official Ubuntu package provenance and unchanged declared scope for ordinary same-upstream security revisions. New upstream releases, missing/changed notices, other architectures, unknown binaries and historical three-column evidence retain the existing archive requirement. Do not treat package names or a license scanner result alone as approval. Git LFS's static Go dependencies and Zstd's mixed/dual terms remain outside this pilot. Existing archived versions stay available.
+
+The existing publication report distinguishes archive matches from notice-only pairs; all source identities, notices, SBOM, vulnerability and publication checks remain. No new workflow or general-purpose license parser is introduced. This is bounded technical evidence, not a legal certification.
+
 ## Maintenance contract
 
 For a version update to a **distributed image component**, the same pull request must:

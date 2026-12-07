@@ -64,8 +64,9 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # packages does not remove their earlier bytes from the inherited image layers.
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
+    --mount=type=bind,source=scripts/capture-ubuntu-layer-sources.sh,target=/tmp/capture-ubuntu-layer-sources.sh,ro \
     install -d -m 0755 /usr/share/remote-dev \
-    && dpkg-query -W -f='${db:Status-Status}\t${source:Package}\t${source:Version}\n' > /usr/share/remote-dev/ubuntu-layer-sources.tsv \
+    && /bin/bash /tmp/capture-ubuntu-layer-sources.sh > /usr/share/remote-dev/ubuntu-layer-sources.tsv \
     && apt-get update \
     && apt-get install -y --no-install-recommends \
         bash \
@@ -116,7 +117,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
         zstd \
     && ln -sf /usr/bin/fdfind /usr/local/bin/fd \
     && git lfs install --system \
-    && dpkg-query -W -f='${db:Status-Status}\t${source:Package}\t${source:Version}\n' >> /usr/share/remote-dev/ubuntu-layer-sources.tsv \
+    && /bin/bash /tmp/capture-ubuntu-layer-sources.sh >> /usr/share/remote-dev/ubuntu-layer-sources.tsv \
     && rm -rf /var/lib/apt/lists/*
 
 # Validate the human inventory and optional-agent policy against only the files
@@ -329,6 +330,7 @@ RUN chmod 0644 /etc/tmux.conf \
 # the current public archive probe. Local/PR builds remain advisory.
 ARG SOURCE_ARCHIVE_PUBLICATION_CHECK=
 RUN --mount=type=bind,source=scripts/check-ubuntu-source-archive.py,target=/tmp/check-ubuntu-source-archive.py,ro \
+    --mount=type=bind,source=scripts/capture-ubuntu-layer-sources.sh,target=/tmp/capture-ubuntu-layer-sources.sh,ro \
     if [[ -n "${SOURCE_ARCHIVE_PUBLICATION_CHECK}" ]]; then \
       /usr/local/lib/remote-dev/python -I -B /tmp/check-ubuntu-source-archive.py --native-installed; \
     fi
