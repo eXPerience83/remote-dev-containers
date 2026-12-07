@@ -229,6 +229,7 @@ jobs:
             -shellcheck= -pyflakes= \
             /review/.github/workflows/build-amd64.yml \
             /review/.github/workflows/publish-edge-amd64.yml \
+            /review/.github/workflows/recover-edge-sources.yml \
             /review/.github/workflows/release-stable-amd64.yml
 
       - name: Measure PR2 before/after image delta
