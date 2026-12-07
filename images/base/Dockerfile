@@ -66,7 +66,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
     --mount=type=bind,source=scripts/capture-ubuntu-layer-sources.sh,target=/tmp/capture-ubuntu-layer-sources.sh,ro \
     install -d -m 0755 /usr/share/remote-dev \
-    && /bin/bash /tmp/capture-ubuntu-layer-sources.sh > /usr/share/remote-dev/ubuntu-layer-sources.tsv \
+    && /bin/bash /tmp/capture-ubuntu-layer-sources.sh > /usr/share/remote-dev/ubuntu-layer-notices.tsv \
     && apt-get update \
     && apt-get install -y --no-install-recommends \
         bash \
@@ -117,7 +117,8 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
         zstd \
     && ln -sf /usr/bin/fdfind /usr/local/bin/fd \
     && git lfs install --system \
-    && /bin/bash /tmp/capture-ubuntu-layer-sources.sh >> /usr/share/remote-dev/ubuntu-layer-sources.tsv \
+    && /bin/bash /tmp/capture-ubuntu-layer-sources.sh >> /usr/share/remote-dev/ubuntu-layer-notices.tsv \
+    && cut -f1-3 /usr/share/remote-dev/ubuntu-layer-notices.tsv > /usr/share/remote-dev/ubuntu-layer-sources.tsv \
     && rm -rf /var/lib/apt/lists/*
 
 # Validate the human inventory and optional-agent policy against only the files

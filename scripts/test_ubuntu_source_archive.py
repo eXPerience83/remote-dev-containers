@@ -83,7 +83,7 @@ class ArchiveTests(unittest.TestCase):
         rows = "installed\tbash\t2.0\ninstalled\tbash\t2.0\nconfig-files\told\t2.0\n"
         original = "installed\tbash\t1.0\n"
         with mock.patch.object(module.subprocess, "check_output", return_value=rows), mock.patch.object(
-                module.Path, "read_text", return_value=original):
+                module.Path, "read_text", side_effect=[original, FileNotFoundError()]):
             self.assertEqual(module.native_installed_scope()[0], {("bash", "1.0"), ("bash", "2.0")})
         for rows in ("", "installed\t../bash\t1.0\n", "installed\tbash\t\n"):
             with self.subTest(rows=rows), self.assertRaises(ValueError):
@@ -97,7 +97,7 @@ class ArchiveTests(unittest.TestCase):
         original = "installed\tbash\t1.0\n"
         final = "installed\tbash\t2.0\n"
         with mock.patch.object(module.subprocess, "check_output",
-                               side_effect=[final, original, final, original]) as run:
+                               side_effect=[final, original, "", final, original, ""]) as run:
             self.assertEqual(module.candidate_installed_scope()[0], {("bash", "1.0"), ("bash", "2.0")})
             for call in run.call_args_list:
                 self.assertIn("--network", call.args[0])
@@ -107,6 +107,38 @@ class ArchiveTests(unittest.TestCase):
                                                 "unmatched_pairs": [["bash", "1.0"]]}), mock.patch(
                 "sys.argv", ["check-ubuntu-source-archive.py", "--candidate-images"]):
             self.assertEqual(module.main(), 1)
+
+    def test_historical_notice_sidecar_preserves_legacy_inventory(self):
+        pair = ("expat", "2.7.4-1ubuntu0.5")
+        legacy = "\t".join(("installed", *pair)) + "\n"
+        evidence = "\t".join(("installed", *pair, "libexpat1", "amd64", "none",
+                              module.EXPAT_NOTICE)) + "\n"
+        # This is the existing trusted main parser's exact three-column contract.
+        self.assertEqual(tuple(legacy.strip().split("\t")), ("installed", *pair))
+        self.assertEqual(module.source_scope(module.historical_rows(legacy, evidence)),
+                         ({pair}, {pair}))
+        self.assertEqual(module.source_scope(module.historical_rows(legacy, "")),
+                         ({pair}, set()))
+        for invalid in (evidence.replace("0.5", "0.6"), evidence + evidence,
+                        evidence.strip().rsplit("\t", 1)[0]):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                module.historical_rows(legacy, invalid)
+        with self.assertRaises(ValueError):
+            module.historical_rows(legacy + legacy, evidence)
+        with self.assertRaises(ValueError):
+            module.historical_rows(evidence, evidence)
+
+    def test_candidate_images_with_notice_sidecars(self):
+        pair = ("expat", "2.7.4-1ubuntu0.5")
+        legacy = "\t".join(("installed", *pair)) + "\n"
+        evidence = "\t".join(("installed", *pair, "libexpat1", "amd64", "none",
+                              module.EXPAT_NOTICE)) + "\n"
+        with mock.patch.object(module.subprocess, "check_output",
+                               side_effect=[evidence, legacy, evidence] * 2):
+            self.assertEqual(module.candidate_installed_scope(), ({pair}, {pair}))
+        with mock.patch.object(module.subprocess, "check_output",
+                               side_effect=[evidence, legacy, evidence, evidence, legacy, ""]):
+            self.assertEqual(module.candidate_installed_scope(), ({pair}, set()))
 
     def test_native_publication_gate(self):
         required = {("bash", "1.0")}

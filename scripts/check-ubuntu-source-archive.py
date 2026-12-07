@@ -83,6 +83,7 @@ def compare(required, retrieve=fetch, *, notice_only=()):
 
 
 LAYER_SOURCES = "/usr/share/remote-dev/ubuntu-layer-sources.tsv"
+LAYER_NOTICES = "/usr/share/remote-dev/ubuntu-layer-notices.tsv"
 CAPTURE = Path(__file__).with_name("capture-ubuntu-layer-sources.sh")
 LOCAL_IMAGES = ("remote-dev-base:local", "remote-dev:local")
 
@@ -169,6 +170,7 @@ def notice_only_record(fields):
     return (re.fullmatch(version_pattern, version) is not None
             and binary in binaries and digest == reviewed_notice)
 
+
 def source_scope(rows):
     required, archive_required = set(), set()
     for line in rows.splitlines():
@@ -202,10 +204,28 @@ def merge_scopes(states):
     return required, required - archive_required
 
 
+def historical_rows(legacy, evidence):
+    """Keep the original inventory authoritative and accept only a matching sidecar."""
+    records = [line.split("\t") for line in legacy.splitlines()]
+    if not records or any(len(fields) != 3 for fields in records):
+        raise ValueError("Invalid historical source inventory")
+    if not evidence:
+        return legacy  # Old images still require archives for all historical pairs.
+    reviewed = [line.split("\t") for line in evidence.splitlines()]
+    if any(len(fields) != 7 for fields in reviewed) or [f[:3] for f in reviewed] != records:
+        raise ValueError("Historical notice evidence differs from source inventory")
+    return evidence
+
+
 def native_installed_scope():
     """Cover the original base, first APT transaction and final installed state."""
     rows = subprocess.check_output(["/bin/bash", str(CAPTURE)], text=True, timeout=60)
-    return merge_scopes([rows, Path(LAYER_SOURCES).read_text(encoding="utf-8")])
+    legacy = Path(LAYER_SOURCES).read_text(encoding="utf-8")
+    try:
+        evidence = Path(LAYER_NOTICES).read_text(encoding="utf-8")
+    except FileNotFoundError:
+        evidence = ""
+    return merge_scopes([rows, historical_rows(legacy, evidence)])
 
 
 def candidate_installed_scope(images=LOCAL_IMAGES):
@@ -220,9 +240,14 @@ def candidate_installed_scope(images=LOCAL_IMAGES):
         states.append(subprocess.check_output(
             [*common, "-i", "--entrypoint", "/bin/bash", image, "-s"],
             input=script, text=True, timeout=60))
-        states.append(subprocess.check_output(
+        legacy = subprocess.check_output(
             [*common, "--entrypoint", "/bin/cat", image, LAYER_SOURCES],
-            text=True, timeout=60))
+            text=True, timeout=60)
+        evidence = subprocess.check_output(
+            [*common, "--entrypoint", "/bin/bash", image, "-c",
+             'if [ -e "$1" ]; then exec /bin/cat "$1"; fi', "notice", LAYER_NOTICES],
+            text=True, timeout=60)
+        states.append(historical_rows(legacy, evidence))
     return merge_scopes(states)
 
 
