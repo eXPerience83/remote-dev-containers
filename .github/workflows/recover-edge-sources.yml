@@ -1,0 +1,79 @@
+name: Recover Edge after source archiving
+
+on:
+  workflow_run:
+    workflows: ["Publish edge AMD64"]
+    types: [completed]
+    branches: [main]
+  schedule:
+    - cron: "23,53 * * * *"
+
+permissions: {}
+
+concurrency:
+  group: recover-edge-sources
+  cancel-in-progress: false
+
+jobs:
+  inspect:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'schedule' ||
+       (github.event.workflow_run.conclusion == 'failure' &&
+        github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run_id: ${{ steps.check.outputs.run_id }}
+      source: ${{ steps.check.outputs.source }}
+      attempt: ${{ steps.check.outputs.attempt }}
+    steps:
+      - name: Check public archive and trusted latest failure
+        id: check
+        uses: eXPerience83/third-party-sources/.github/actions/recover-edge@36f3adb74d0f5727b0dd1206889c275e9445606c
+
+  retry:
+    needs: inspect
+    if: needs.inspect.outputs.run_id != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - name: Revalidate and retry only the failed Edge run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ needs.inspect.outputs.run_id }}
+          SOURCE: ${{ needs.inspect.outputs.source }}
+          ATTEMPT: ${{ needs.inspect.outputs.attempt }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REPOSITORY" == "eXPerience83/remote-dev-containers" &&
+             "$GITHUB_REF" == "refs/heads/main" &&
+             "$RUN_ID" =~ ^[1-9][0-9]*$ &&
+             "$SOURCE" =~ ^[a-f0-9]{40}$ &&
+             "$ATTEMPT" =~ ^[12]$ ]]
+          if [[ "$(gh api "repos/${GITHUB_REPOSITORY}/branches/main" --jq '.commit.sha')" != "$SOURCE" ]]; then
+            echo "Main changed; leave publication to the new source."
+            exit 0
+          fi
+          latest="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/publish-edge-amd64.yml/runs?branch=main&per_page=5" |
+            jq -c --arg source "$SOURCE" --arg repo "$GITHUB_REPOSITORY" '
+              [.workflow_runs[] |
+                select(.head_sha == $source and .head_branch == "main" and
+                       (.head_repository.full_name | ascii_downcase) == ($repo | ascii_downcase) and
+                       (.path | split("@")[0]) == ".github/workflows/publish-edge-amd64.yml" and
+                       (.event == "push" or .event == "schedule" or .event == "workflow_dispatch"))] |
+              max_by(.id)')"
+          if ! jq -e --argjson run "$RUN_ID" --argjson attempt "$ATTEMPT" '
+              .id == $run and .run_attempt == $attempt and
+              .status == "completed" and .conclusion == "failure"' <<< "$latest" >/dev/null; then
+            echo "Publication changed; no retry requested."
+            exit 0
+          fi
+          gh api --method POST "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}/rerun-failed-jobs"
+          echo "Requested bounded retry of Edge run $RUN_ID (attempt $((ATTEMPT + 1)))."
