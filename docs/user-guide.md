@@ -146,6 +146,74 @@ Inside the Remote Dev menu:
 
 The project selection is menu/tmux process state. A normal browser disconnect/reconnect to the same live tmux session can retain it. A full container/tmux recreation may start a new menu process and therefore require selecting the project again; that does not imply the project directories or agent history were lost.
 
+### Work on several projects with tmux windows
+
+A window is another terminal inside the **same running role container**, not another container or an isolation boundary. A pane is a subdivision of a window. Switching windows leaves the other processes running. The bundled configuration enables mouse interaction and retains the standard tmux prefix.
+
+Press `Ctrl+B`, release both keys, then press the indicated key (lowercase, without Shift, for letter shortcuts).
+
+| Key after prefix | Action |
+| --- | --- |
+| `c` | Create a window with a shell. |
+| `w` | List/select windows; use arrows and Enter. |
+| `n` / `p` | Next / previous window. |
+| `0`–`9` | Select a numbered window. |
+| `,` | Rename the current window. |
+| `%` / `"` | Split into left/right or top/bottom panes. |
+| Arrow keys | Move between panes. |
+| `z` | Toggle zoom of the active pane. |
+
+On desktop, clicking the window name in the tmux status bar may also select it. For example, leave Codex working in the original window, press `Ctrl+B` then `c`, and run:
+
+```bash
+cd /workspace
+/usr/local/bin/remote-dev-menu
+```
+
+In this new menu, use **Projects...** to explicitly select another existing project, then use the usual approval settings and Start/Resume actions for the current role. This preserves the existing launch path instead of starting the raw vendor CLI with ad-hoc flags. Check `Project:` and the agent's working directory before starting writes. To use a shell only, change to the intended project directory and run your commands there. Use `tmux list-windows` from a shell to see the running windows. To close an extra window, first finish its agent or job, then exit its shell. Avoid the menu's session-exit action while other work is running; closing the last pane/window or terminating the tmux server ends the corresponding session. Reconnecting to the role endpoint can rename the currently active window to the default `remote-dev`; check the window index and running process rather than relying solely on its name.
+
+Parallel work is useful for different project directories or a separate shell for inspection, logs or a bounded local timer. Windows of the same role share workspace access, agent state, credentials, configuration, caches, resources and provider usage limits. Different directories are not a security sandbox. Do not have two writers sharing a Git checkout or virtual environment, or two agents integrating PRs into the same repository without coordination. Separate Git worktrees can isolate working copies for advanced use, but still share repository refs; coordinate merges and avoid shared ports and mutable test databases. Do not change global agent settings, credentials or runtime versions, or restart/recreate the role container while another window needs them. Use the existing role boundary when separate Codex/Antigravity state is required. Starting a new container is a separate host-side operation; no Docker socket or additional permissions are needed for tmux windows.
+
+These are standard tmux controls; the precise browser/keyboard interaction can vary. See the [tmux getting started guide](https://github.com/tmux/tmux/wiki/Getting-Started). A browser disconnect does not intentionally stop the running windows, but a container or tmux restart can terminate them; persist project work and do not assume timers or running processes survive.
+
+### Long-running Codex Goals and external review waits
+
+For an owner-authorized long task, use the installed Codex CLI's native `/goal` lifecycle. On supported versions, `/goal pause` and `/goal resume` pause and resume the existing objective; `/status` and `/model` help inspect usage and choose an available model. Use the actual installed CLI's command help if labels or syntax change. Prefer the least expensive suitable model for routine integration, normal speed, and a stronger model for sensitive or complex changes. A model change does not create another usage allowance. See [Codex Goals](https://developers.openai.com/cookbook/examples/codex/using_goals_in_codex).
+
+An external review quota is different from the agent's own quota. Let an ordinary shell wait/check external state, not the model. In this deployment a short controlled resumption test and subsequent real PR integrations succeeded using a separate tmux window; an earlier one-shot timer declined to send input because it could not establish the panel was idle. This is an optional operating technique, not a bundled scheduler, a guarantee of unattended completion or an automatic merge feature.
+
+From a shell in the **same tmux server**, inspect the targets:
+
+```bash
+tmux list-panes -a -F '#{session_id} #{window_id} #{pane_id} #{pane_pid} #{pane_current_command} #{pane_current_path}'
+tmux list-windows
+```
+
+Record the exact session/pane, actual Codex process identity (the pane PID alone may be its parent shell), project directory and authorized goal. Do not copy example pane IDs from another session. To create a separate waiting shell without switching the active window:
+
+```bash
+# session_id is the ID verified above (for example '$0', not a fixed default).
+tmux new-window -d -t "${session_id}:" -n review-wait
+```
+
+Select the waiting window using the window list when needed. A plain shell can use `sleep` until a recorded deadline without invoking the AI. Prefer an explicit UTC deadline and log it in UTC; for external review renewal allow a small buffer (our starting value is three minutes). Use bounded read-only checks to distinguish review pending, completed, quota exhausted, and unexpected error. Do not wake the model merely to check a countdown. Do not trigger paid usage or repeatedly request full reviews.
+
+The following is the **manual, guarded input sequence**, not a ready-made unattended script. Set `pane` to the verified original pane ID and inspect the live state before sending anything:
+
+```bash
+tmux display-message -p -t "$pane" '#{session_id} #{pane_id} #{pane_pid} #{pane_in_mode}'
+tmux capture-pane -p -t "$pane"
+# Only after checking all guards below:
+tmux send-keys -t "$pane" -l '/goal resume'
+sleep 1
+# Recheck that the intended text, and nothing else, is in the input field.
+tmux send-keys -t "$pane" Enter
+```
+
+The two separate sends matter: `-l` sends literal text, not an Enter key. Confirm the original panel transitions to active goal execution. Do not rely on an old occurrence of "Goal stalled" in scrollback. Before each send verify the original process/goal and current project, current footer/input (empty before typing), no copy mode, no running action, no pending human approval, no quota restriction, and no competing user or timer. Never send keys to an ambiguous target or auto-accept approval prompts. If a check fails, log its specific reason; transient busy/uncertain state may be checked again after a bounded delay, not by blindly injecting keys. Stop on lost/replaced process, changed goal, human approval, unknown quota reset, expiry or completed goal.
+
+For any local automation built around this pattern, keep one waiting process/lock per authorized task and coordinate shared provider/reviewer quota across repositories. Record deadlines, attempts and outcomes locally without raw terminal captures, credentials or sensitive logs. Re-arm only after confirming the preceding attempt and current authorized state. Test on a short harmless wait, then several real cycles; explicitly test busy pane, replaced process, pending approval, quota and clean cancellation. Stop the waiting job in its own window with Ctrl+C and exit that shell when finished; inspect exact window identity before any destructive tmux command. Closing/restarting tmux or its container can kill the timer. Do not disable sandboxing, spawn a nested agent to evade limits, add permissions, or assume this method survives a restart. The exact local helper and quota-reset edge cases require their own verification before any reusable implementation is shipped.
+
 ### Native Codex `/copy` and remaining clipboard/mobile work
 
 Remote Dev's ttyd 1.7.7 compatibility asset handles bounded, write-only OSC 52 clipboard updates. In Codex, run `/copy`, choose the whole response or an offered code block, and press `Enter`; on supported clients that places the selected text directly in the device clipboard without another Remote Dev button. The text stays client-side, clipboard-read requests are not supported, and the normal tmux `set-clipboard external` boundary is unchanged.
