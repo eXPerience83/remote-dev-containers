@@ -1,0 +1,44 @@
+name: Workflow Security
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: "53 5 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: workflow-security-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  zizmor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Audit workflow security and known vulnerable Actions
+        # The pinned action's latest lock resolves to zizmor 1.33.1 with wheel
+        # SHA-256 hashes. Renovate updates the action and its lock together.
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          version: latest
+          inputs: .
+          collect: workflows
+          strict-collection: true
+          online-audits: true
+          token: ${{ github.token }}
+          min-severity: high
+          min-confidence: medium
+          advanced-security: false
+          annotations: true
+          fail-on-no-inputs: true
