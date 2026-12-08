@@ -75,13 +75,15 @@ def parse_file_manifest(raw):
     return records
 
 
-def direct_source_pairs(entry, retrieve, asset_checks):
+def direct_source_pairs(entry, retrieve, asset_checks, required):
     tag = entry["release_tag"]
     require(re.fullmatch(r"ubuntu-files-[0-9a-f]{12}", tag), "Invalid direct release tag")
     raw = retrieve(f"{RELEASES}/{tag}/source-files.tsv")
     require(hashlib.sha256(raw).hexdigest() == entry["manifest_sha256"],
             "Direct source manifest mismatch")
     records = parse_file_manifest(raw)
+    # Validate the entire manifest before selecting the candidate's source files.
+    records = {identity: files for identity, files in records.items() if identity in required}
     locators = {(tag, digest) for files in records.values()
                 for _, digest, tag in files.values()}
     for release, digest in sorted(locators):
@@ -104,6 +106,7 @@ def compare(required, retrieve=fetch, *, notice_only=()):
     archive_required = required - notice_only
     available = set()
     checked = []
+    manifest_checked = False
     asset_checks = {}
     unavailable = 0
     try:
@@ -119,7 +122,7 @@ def compare(required, retrieve=fetch, *, notice_only=()):
             try:
                 tag = entry["release_tag"]
                 if entry["scope"] == "installed-source-files":
-                    pairs = direct_source_pairs(entry, retrieve, asset_checks)
+                    pairs = direct_source_pairs(entry, retrieve, asset_checks, archive_required)
                 else:
                     archive = entry["archive"]
                     if not TOKEN.fullmatch(tag) or not TOKEN.fullmatch(archive):
@@ -128,17 +131,20 @@ def compare(required, retrieve=fetch, *, notice_only=()):
                     raw = retrieve(f"{base}/source-pairs.tsv")
                     if hashlib.sha256(raw).hexdigest() != entry["manifest_sha256"]:
                         raise ValueError("Source manifest hash mismatch")
-                    pairs = parse_pairs(raw)
-                    retrieve(f"{base}/{archive}", head=True)
+                    pairs = parse_pairs(raw) & archive_required
+                    if pairs:
+                        retrieve(f"{base}/{archive}", head=True)
             except (OSError, HTTPException, ValueError, KeyError, TypeError):
                 unavailable += 1
                 continue
+            manifest_checked = True
             available.update(pairs)
-            checked.append(tag)
+            if pairs:
+                checked.append(tag)
     except (OSError, HTTPException, ValueError, KeyError, TypeError, AttributeError):
         unavailable += 1
     unmatched = archive_required - available
-    status = "unknown" if unavailable or not checked else ("unmatched" if unmatched else "matched")
+    status = "unknown" if unavailable or not manifest_checked else ("unmatched" if unmatched else "matched")
     archived = archive_required & available
     return {"scope": "installed Ubuntu source identity and reviewed notice-only comparison",
             "status": status, "checked_release_tags": sorted(checked),

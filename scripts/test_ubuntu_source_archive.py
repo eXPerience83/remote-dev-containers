@@ -88,6 +88,57 @@ class ArchiveTests(unittest.TestCase):
         self.assertEqual(module.compare(wanted, fetch)["status"], "matched")
         self.assertEqual(calls.count(f"{module.RELEASES}/{old}/sha256-{shared}"), 1)
 
+    def test_candidate_checks_only_required_payloads_but_all_public_manifests(self):
+        tag = "ubuntu-files-" + "a" * 12
+        old = "ubuntu-files-" + "b" * 12
+        required = ("demo", "1.0-2")
+        notice = ("expat", "2.7.4-1ubuntu0.6")
+        shared, dsc, unused = ("1" * 64, "2" * 64, "3" * 64)
+        direct = (f"demo\t1.0-2\tdemo.orig.tar.gz\t100\t{shared}\t{old}\n"
+                  f"demo\t1.0-2\tdemo.dsc\t20\t{dsc}\t{tag}\n"
+                  f"demo\t1.0-1\tdemo.orig.tar.gz\t100\t{shared}\t{old}\n"
+                  f"demo\t1.0-1\tdemo.dsc\t19\t{unused}\t{old}\n").encode()
+        legacy = b"bash\t1.0\n"
+        rows = [entry("legacy", legacy), entry(tag, direct, scope="installed-source-files")]
+        original = retrieve(rows, {"legacy": legacy, tag: direct})
+        calls = []
+
+        def fetch(url, *, head=False):
+            calls.append((url, head))
+            if head and (url.endswith("sources.tar") or url.endswith(unused)):
+                raise OSError("Unrelated historical asset unavailable")
+            return original(url, head=head)
+
+        report = module.compare({required, notice}, fetch, notice_only={notice})
+        self.assertEqual(report["status"], "matched")
+        self.assertEqual(report["archived_pairs"], 1)
+        self.assertEqual(report["checked_release_tags"], [tag])
+        self.assertEqual({url for url, head in calls if not head}, {
+            module.CATALOG, f"{module.RELEASES}/legacy/source-pairs.tsv",
+            f"{module.RELEASES}/{tag}/source-files.tsv"})
+        self.assertEqual({url for url, head in calls if head}, {
+            f"{module.RELEASES}/{old}/sha256-{shared}", f"{module.RELEASES}/{tag}/sha256-{dsc}"})
+
+        calls.clear()
+        report = module.compare({("new", "1")}, fetch)
+        self.assertEqual(report["status"], "unmatched")
+        self.assertEqual(report["unmatched_pairs"], [["new", "1"]])
+        self.assertFalse(any(head for _, head in calls))
+
+        calls.clear()
+        report = module.compare({notice}, fetch, notice_only={notice})
+        self.assertEqual(report["status"], "matched")
+        self.assertEqual(report["checked_release_tags"], [])
+        self.assertFalse(any(head for _, head in calls))
+
+        # A corrupt or inaccessible manifest cannot prove disjointness.
+        for broken in (retrieve(rows, {"legacy": b"wrong", tag: direct}),
+                       retrieve(rows, {"legacy": legacy, tag: direct}, unavailable=("legacy",))):
+            self.assertEqual(module.compare({required}, broken)["status"], "unknown")
+
+        self.assertEqual(module.compare({("bash", "1.0")}, fetch)["status"], "unknown")
+        self.assertEqual(module.compare({("demo", "1.0-1")}, fetch)["status"], "unknown")
+
     def test_direct_manifest_invalid_or_unpublished(self):
         tag = "ubuntu-files-" + "a" * 12
         digest = "1" * 64
