@@ -34,6 +34,17 @@ All grouped upstream maintenance shares the single `automation/update-upstreams`
 
 `scripts/validate-renovate-ownership.py` enforces the Renovate boundary offline. It requires the exact two approved Ubuntu custom managers, synchronizes the changelog state anchor with both runtime pin locations, verifies that the anchor remains inside its machine-owned `Unreleased` boundary, and keeps the existing native-Dockerfile/default-deny and no-automerge guarantees. Regression tests cover a runtime-affecting Ubuntu digest update, deterministic refresh/append behavior, and a GitHub Action SHA-only change that must leave runtime changelog provenance untouched. Adding another manager or transferring a dependency requires a focused review of this contract.
 
+## Workflow security audit
+
+The CI-only `workflow-security.yml` runs online Zizmor on PRs, main, manual dispatches and weekly. The official Action is pinned to a full commit; its immutable latest lock pins the engine and wheel hashes. Renovate owns the Action update. The scan uses strict workflow collection, high severity / medium confidence, read-only permissions, no persisted checkout credentials and no SARIF write. CodeQL remains the sole general-purpose SAST; Actionlint and the existing secret and image gates remain independent.
+
+Phase 2 (#460) reviews two intentional dangerous-trigger findings from the initial scan ([run 48145042968](https://github.com/eXPerience83/remote-dev-containers/actions/runs/48145042968)). The proposed inline exceptions are confined to the trigger and the `dangerous-triggers` rule:
+
+- `publish-pr-candidate-amd64.yml`: the owner-only issue-comment dispatcher validates a full exact PR SHA, open state, same-repository head and main target; it dispatches the fixed worker at main without checking out PR code. The worker revalidates the owner comment and SHA, separates candidate execution into read-only build/verify jobs with caches disabled, verifies same-attempt artifact identity/hash, and revalidates authorization before publishing and promoting the exact dev digest. The write-capable publication job does not run candidate code. Owner review of candidate code, trusted runners, Actions and artifact/image parsers remain trust assumptions.
+- `recover-edge-sources.yml`: workflow-run is a wake-up signal only; a read-only composite Action pinned at `dd4c6dd6ac4d644ae4fecf6f7e8d13a639ca7328` independently selects the current main same-repo failed Edge publication, validates the source-gate failure and public archive availability, enforces retry age/attempt limits, and treats logs as data. The separate retry job validates identity, current main and latest run/attempt again before a bounded retry. No triggering-run artifact or code is executed; the existing scheduled fallback remains. Archive catalog correctness, upstream Action code and the runner remain trust assumptions.
+
+These are risk dispositions, not a claim that the trigger types are harmless. No rule is globally disabled. Re-review each exception if the trigger, authorization, permissions, artifact handoff, retry logic or pinned recovery implementation changes. The first run verified scanner execution, not exhaustive advisory coverage. Require exact-head CI and independent review before accepting the exceptions and make the new check required only after validation.
+
 ## Periodic published-image vulnerability monitoring
 
 `.github/workflows/rescan-published-images.yml` is a separate **read/scan/alert** maintenance boundary. It does not own versions, rebuild images or publish packages.
