@@ -14,6 +14,9 @@ RELEASES = "https://github.com/eXPerience83/third-party-sources/releases/downloa
 IDENTITY = re.compile(r"[a-z0-9][a-z0-9+.-]*\t[0-9][A-Za-z0-9.+:~\-]*")
 TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 LIMIT = 1024 * 1024
+MAX_ARCHIVE = 1800 * 1024 * 1024
+SAFE_FILE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+~\-]*")
+HASH = re.compile(r"[0-9a-f]{64}")
 
 
 def fetch(url, *, head=False):
@@ -35,6 +38,58 @@ def parse_pairs(raw):
     return {tuple(line.split("\t")) for line in lines}
 
 
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def pair(name, version):
+    require(IDENTITY.fullmatch(f"{name}\t{version}"), "Invalid source identity")
+    return name, version
+
+
+# Keep the wire contract aligned with third-party-sources #12 (dd4c6dd).
+def parse_file_manifest(raw):
+    """Native source filenames, exact bytes and direct release asset locators."""
+    records = {}
+    locations = {}
+    for line in raw.decode("utf-8").splitlines():
+        name, version, filename, size, digest, tag = line.split("\t")
+        identity = pair(name, version)
+        require(SAFE_FILE.fullmatch(filename) and size.isascii() and size.isdecimal()
+                and 0 < int(size) <= MAX_ARCHIVE and HASH.fullmatch(digest)
+                and re.fullmatch(r"ubuntu-files-[0-9a-f]{12}", tag),
+                "Invalid direct source file record")
+        files = records.setdefault(identity, {})
+        require(filename not in files, "Duplicate native source filename")
+        files[filename] = (int(size), digest, tag)
+        locator = (tag, digest)
+        require(locations.setdefault(locator, int(size)) == int(size),
+                "Conflicting direct source file size")
+    require(records, "Empty direct source manifest")
+    for files in records.values():
+        require(len(files) >= 2 and sum(n.endswith(".dsc") for n in files) == 1,
+                "Incomplete native source set")
+        require(sum(size for size, _, _ in files.values()) <= MAX_ARCHIVE,
+                "Direct source set exceeds size limit")
+    return records
+
+
+def direct_source_pairs(entry, retrieve, checked_assets):
+    tag = entry["release_tag"]
+    require(re.fullmatch(r"ubuntu-files-[0-9a-f]{12}", tag), "Invalid direct release tag")
+    raw = retrieve(f"{RELEASES}/{tag}/source-files.tsv")
+    require(hashlib.sha256(raw).hexdigest() == entry["manifest_sha256"],
+            "Direct source manifest mismatch")
+    records = parse_file_manifest(raw)
+    locators = {(tag, digest) for files in records.values()
+                for _, digest, tag in files.values()}
+    for release, digest in sorted(locators - checked_assets):
+        retrieve(f"{RELEASES}/{release}/sha256-{digest}", head=True)
+        checked_assets.add((release, digest))
+    return set(records)
+
+
 def compare(required, retrieve=fetch, *, notice_only=()):
     notice_only = set(notice_only)
     if not notice_only <= required:
@@ -42,26 +97,32 @@ def compare(required, retrieve=fetch, *, notice_only=()):
     archive_required = required - notice_only
     available = set()
     checked = []
+    checked_assets = set()
     unavailable = 0
     try:
         catalog = json.loads(retrieve(CATALOG))
         if catalog["schema_version"] != 1 or not isinstance(catalog["sets"], list):
             raise ValueError("Unsupported source catalog")
         for entry in catalog["sets"]:
-            if entry.get("distribution") != "ubuntu" or entry.get("scope") != "installed-source-pairs":
+            if entry.get("distribution") != "ubuntu" or entry.get("scope") not in (
+                    "installed-source-pairs", "installed-source-files"):
                 continue
             if entry.get("state") != "published" or not entry.get("public_download_verified_on"):
                 continue
             try:
-                tag, archive = entry["release_tag"], entry["archive"]
-                if not TOKEN.fullmatch(tag) or not TOKEN.fullmatch(archive):
-                    raise ValueError("Invalid release asset identity")
-                base = f"{RELEASES}/{tag}"
-                raw = retrieve(f"{base}/source-pairs.tsv")
-                if hashlib.sha256(raw).hexdigest() != entry["manifest_sha256"]:
-                    raise ValueError("Source manifest hash mismatch")
-                pairs = parse_pairs(raw)
-                retrieve(f"{base}/{archive}", head=True)
+                tag = entry["release_tag"]
+                if entry["scope"] == "installed-source-files":
+                    pairs = direct_source_pairs(entry, retrieve, checked_assets)
+                else:
+                    archive = entry["archive"]
+                    if not TOKEN.fullmatch(tag) or not TOKEN.fullmatch(archive):
+                        raise ValueError("Invalid release asset identity")
+                    base = f"{RELEASES}/{tag}"
+                    raw = retrieve(f"{base}/source-pairs.tsv")
+                    if hashlib.sha256(raw).hexdigest() != entry["manifest_sha256"]:
+                        raise ValueError("Source manifest hash mismatch")
+                    pairs = parse_pairs(raw)
+                    retrieve(f"{base}/{archive}", head=True)
             except (OSError, HTTPException, ValueError, KeyError, TypeError):
                 unavailable += 1
                 continue
