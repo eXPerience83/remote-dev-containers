@@ -31,6 +31,84 @@ def retrieve(entries, manifests, *, unavailable=()):
 
 
 class ArchiveTests(unittest.TestCase):
+    def test_direct_sources_and_legacy_tar_share_catalog(self):
+        old = "ubuntu-files-" + "a" * 12
+        new = "ubuntu-files-" + "b" * 12
+        shared, dsc1, dsc2 = ("1" * 64, "2" * 64, "3" * 64)
+        first = (f"demo\t1.0-1\tdemo_1.0.orig.tar.gz\t100\t{shared}\t{old}\n"
+                 f"demo\t1.0-1\tdemo_1.0-1.dsc\t20\t{dsc1}\t{old}\n").encode()
+        second = (f"demo\t1.0-2\tdemo_1.0.orig.tar.gz\t100\t{shared}\t{old}\n"
+                  f"demo\t1.0-2\tdemo_1.0-2.dsc\t21\t{dsc2}\t{new}\n").encode()
+        legacy = b"bash\t1.0\n"
+        rows = [entry("legacy", legacy),
+                entry(old, first, scope="installed-source-files"),
+                entry(new, second, scope="installed-source-files")]
+        for row in rows[1:]:
+            del row["archive"]
+        original = retrieve(rows, {"legacy": legacy, old: first, new: second})
+        calls = []
+
+        def fetch(url, *, head=False):
+            if head:
+                calls.append(url)
+            return original(url, head=head)
+
+        wanted = {("bash", "1.0"), ("demo", "1.0-1"), ("demo", "1.0-2")}
+        report = module.compare(wanted, fetch)
+        self.assertEqual(report["status"], "matched")
+        self.assertEqual(report["archived_pairs"], 3)
+        self.assertEqual(len(calls), 4)
+        self.assertEqual(set(calls), {
+            f"{module.RELEASES}/legacy/sources.tar",
+            f"{module.RELEASES}/{old}/sha256-{shared}",
+            f"{module.RELEASES}/{old}/sha256-{dsc1}",
+            f"{module.RELEASES}/{new}/sha256-{dsc2}"})
+        self.assertFalse(report["source_access_verified"])
+
+        for error in (OSError("Shared original unavailable"), IncompleteRead(b"partial")):
+            with self.subTest(error=error):
+                calls.clear()
+
+                def missing(url, *, head=False):
+                    if head:
+                        calls.append(url)
+                        if url.endswith(shared):
+                            raise error
+                    return original(url, head=head)
+
+                report = module.compare(wanted, missing)
+                self.assertEqual(report["status"], "unknown")
+                self.assertEqual(report["unavailable_sets_or_catalog"], 2)
+                self.assertEqual(report["archived_pairs"], 1)
+                self.assertEqual(report["unmatched_pairs"], [["demo", "1.0-1"], ["demo", "1.0-2"]])
+                self.assertEqual(calls.count(f"{module.RELEASES}/{old}/sha256-{shared}"), 1)
+
+        # Failed probes are cached only for this comparison, never across runs.
+        calls.clear()
+        self.assertEqual(module.compare(wanted, fetch)["status"], "matched")
+        self.assertEqual(calls.count(f"{module.RELEASES}/{old}/sha256-{shared}"), 1)
+
+    def test_direct_manifest_invalid_or_unpublished(self):
+        tag = "ubuntu-files-" + "a" * 12
+        digest = "1" * 64
+        raw = (f"demo\t1.0-1\tdemo.dsc\t20\t{'2' * 64}\t{tag}\n"
+               f"demo\t1.0-1\tdemo.orig.tar.gz\t100\t{digest}\t{tag}\n").encode()
+        wanted = {("demo", "1.0-1")}
+        for bad in (b"", raw + raw, raw.splitlines()[0] + b"\n",
+                    raw.replace(b"demo.orig.tar.gz", b"../orig.tar.gz"),
+                    raw.replace(tag.encode(), b"https://outside.example"),
+                    raw.replace(b"\t100\t", b"\t0\t"),
+                    raw.replace(b"\t100\t", b"\t99999999999\t")):
+            with self.subTest(bad=bad):
+                row = entry(tag, bad, scope="installed-source-files")
+                report = module.compare(wanted, retrieve([row], {tag: bad}))
+                self.assertEqual(report["status"], "unknown")
+                self.assertEqual(report["archived_pairs"], 0)
+        row = entry(tag, raw, scope="installed-source-files")
+        self.assertEqual(module.compare(wanted, retrieve([row], {tag: raw + b"\n"}))["status"], "unknown")
+        draft = {**row, "state": "staged"}
+        self.assertEqual(module.compare(wanted, retrieve([draft], {tag: raw}))["status"], "unknown")
+
     def test_match_and_delta(self):
         raw = b"bash\t1.0\n"
         fetch = retrieve([entry("one", raw)], {"one": raw})
