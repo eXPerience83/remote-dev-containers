@@ -8,7 +8,7 @@ Before changing runtime architecture or support claims, read the current code an
 
 Current high-level ownership:
 
-- #31 is the experimental-release/support tracker and should list only genuinely remaining release blockers.
+- #462 is the active v0.4.3 stabilization tracker; #31 is closed historical release/support evidence. Use the current release tracker for genuinely remaining blockers, not historical checklists.
 - #24/#25 are completed single-image, single-stack, isolated-service/role-neutral runtime foundations.
 - #36 records the completed TrueNAS outer-isolation and no-system-Bubblewrap decision.
 - #42 records completed outer-container hardening and cross-service canaries.
@@ -166,7 +166,7 @@ Use synthetic credentials/state in automated tests. Never require a real vendor 
 ## Documentation and issue hygiene
 
 - Update the owning issue with the completed slice and genuinely remaining work.
-- Update #31 when a tracked release dependency changes state.
+- Update the active release tracker (currently #462) when a tracked release dependency changes state.
 - Keep English/Spanish user documentation equivalent in meaning for user-visible behavior.
 - Record compatibility aliases, defaults, migration effects, authentication boundaries and removal points explicitly.
 - Do not mark optional software as bundled, vendor-supported, certified or covered by the project Apache-2.0 license unless that exact claim has completed the corresponding review.

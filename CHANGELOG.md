@@ -6,13 +6,38 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-### Added
-
-- Add an offline source-access guide to the existing About & licenses menu, with version-specific Ubuntu, Python and Berkeley DB archive links and checksum verification instructions (#426).
-
 ### Automated upstream refreshes
 
 <!-- remote-dev-upstream-refreshes -->
+
+### Renovate image refreshes
+
+<!-- remote-dev-renovate-runtime-refreshes:start -->
+<!-- remote-dev-renovate-ubuntu: datasource=docker depName=ubuntu versioning=ubuntu UBUNTU_VERSION=26.04 UBUNTU_DIGEST=sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd -->
+<!-- remote-dev-renovate-runtime-refreshes:end -->
+
+## [0.4.3] - 2026-12-09
+
+### Release scope
+
+Maintenance source cut for AMD64, single-user, private-network deployments (#462), consolidating changes since the last published GitHub Release v0.4.0. The v0.4.2 tag is immutable; its Stable promotion succeeded in run 47784875933 and its GitHub Release remained a draft at this cut. The v0.4.2 section below is historical source-cut documentation, not the complete delta of that tag. Current registry aliases, applicable distribution review, exact-source CI/Edge and TrueNAS migration acceptance must be verified before an explicit owner-authorized Stable dispatch. No publication or deployment is claimed by this cut.
+
+### Added / changed
+
+- Keep Playwright MCP/Core in the image; move Chromium Headless Shell to explicit, verified installation via the shared MCP menu and dedicated per-role persistent browser mounts (#435–#440). No automatic browser download at agent startup. Existing installations must follow the host layout/preflight and TrueNAS ACL instructions in the [browser guide](docs/browser-automation.md); retain the prior image and Compose for rollback. The disposable pilot passed; full migrated deployment and cross-version rollback are not claimed.
+- Add an offline source-access guide to the existing About & licenses menu, with version-specific Ubuntu, Python and Berkeley DB archive links and checksum verification instructions (#426/#427/#432). Preserve ttyd native library, musl and compiler runtime notices (#434/#441).
+- Attach exact-run Stable publication reports and promotion journal automatically to the GitHub Release draft (#451); manual publication remains the owner's action.
+- Explain native tmux windows and safe parallel project work in both user guides (#450).
+
+### Security and maintenance
+
+- Detect independent Chromium advisory signals even when Playwright MCP does not change (#436); applicability and coverage remain bounded (#360).
+- Require exact Ubuntu source archive matches before public image export, including inherited layers and reviewed Dev candidates (#442/#444). Add reviewed notice-only group evidence, support deduplicated archives and probe only required payloads (#456/#457/#458). Preserve publication gates, historical sources and distribution review (#53).
+- Recover failed Edge publication after shared source archiving with bounded, current-main checks (#454); first natural full cron recovery remains an operational observation (#453).
+- Refresh pinned PyPI transitive dependency graphs during grouped maintenance (#446); pre-commit's filelock lock is now 4.3.3. Dependabot reconciliation remains tracked in #445.
+- Align CodeRabbit review policy and explicit Renovate branch rebasing (#443/#448/#449); add online Zizmor workflow security audit (#461). Preserve existing security and review gates.
+
+### Automated upstream refreshes
 
 - 2026-12-08 — Context7 CLI (transient) 0.13.1 → 0.13.2.
 
@@ -23,12 +48,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 2026-12-04 — mise 2026.12.2 → 2026.12.3; uv 0.13.12 → 0.13.13.
 
 - 2026-12-04 — Codex CLI 0.173.0 → 0.174.0; GitHub CLI 2.106.0 → 2.106.1.
-
-### Renovate image refreshes
-
-<!-- remote-dev-renovate-runtime-refreshes:start -->
-<!-- remote-dev-renovate-ubuntu: datasource=docker depName=ubuntu versioning=ubuntu UBUNTU_VERSION=26.04 UBUNTU_DIGEST=sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd -->
-<!-- remote-dev-renovate-runtime-refreshes:end -->
 
 ## [0.4.2] - 2026-12-03
 

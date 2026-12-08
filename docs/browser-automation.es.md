@@ -1,6 +1,6 @@
 # Navegador común para todos los agentes
 
-La nueva Edge experimental fija las versiones de Playwright MCP y Playwright Core
+El código actual (candidato de estabilización v0.4.3, #462) fija las versiones de Playwright MCP y Playwright Core
 e instala las bibliotecas nativas desde los repositorios de Ubuntu durante la
 compilación. Chromium Headless Shell es opcional y se instala explícitamente
 desde el menú.
@@ -30,7 +30,7 @@ la herramienta común con `playwright --version`.
 
 ## Instalación externa y persistencia
 
-**Migración experimental tras #439:** la estable v0.4.0 y las Edge anteriores
+**Migración tras #439 (aceptación en #462):** v0.4.0 y las Edge anteriores
 siguen incluyendo Chromium. El nuevo Compose monta un directorio dedicado por
 rol en `/opt/remote-dev/playwright-browsers`, inicialmente vacío si es nuevo.
 Antes de recrear un despliegue existente, conserva su imagen y configuración anteriores,
