@@ -316,7 +316,7 @@ jobs:
             --entrypoint /usr/bin/dpkg-query "$REMOTE_DEV_MANIFEST_REF" -W -f='${db:Status-Status}\t${source:Package}\t${source:Version}\n' > "$RUNNER_TEMP/ubuntu-dpkg-remote-dev.tsv"
           python3 scripts/ubuntu-source-index.py sbom-publish-base.spdx.json ubuntu-sources-base.json --dpkg "$RUNNER_TEMP/ubuntu-dpkg-base.tsv"
           python3 scripts/ubuntu-source-index.py sbom-publish-remote-dev.spdx.json ubuntu-sources-remote-dev.json --dpkg "$RUNNER_TEMP/ubuntu-dpkg-remote-dev.tsv"
-          python3 scripts/check-ubuntu-source-archive.py ubuntu-sources-base.json ubuntu-sources-remote-dev.json --output ubuntu-source-archive-comparison.json
+          python3 scripts/check-ubuntu-source-archive.py ubuntu-sources-base.json ubuntu-sources-remote-dev.json --output ubuntu-source-archive-comparison.json --image-ref "$BASE_MANIFEST_REF" --image-ref "$REMOTE_DEV_MANIFEST_REF"
 
       - name: Scan exact stable base candidate for critical vulnerabilities
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
