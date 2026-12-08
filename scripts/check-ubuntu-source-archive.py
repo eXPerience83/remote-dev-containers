@@ -75,7 +75,7 @@ def parse_file_manifest(raw):
     return records
 
 
-def direct_source_pairs(entry, retrieve, checked_assets):
+def direct_source_pairs(entry, retrieve, asset_checks):
     tag = entry["release_tag"]
     require(re.fullmatch(r"ubuntu-files-[0-9a-f]{12}", tag), "Invalid direct release tag")
     raw = retrieve(f"{RELEASES}/{tag}/source-files.tsv")
@@ -84,9 +84,16 @@ def direct_source_pairs(entry, retrieve, checked_assets):
     records = parse_file_manifest(raw)
     locators = {(tag, digest) for files in records.values()
                 for _, digest, tag in files.values()}
-    for release, digest in sorted(locators - checked_assets):
-        retrieve(f"{RELEASES}/{release}/sha256-{digest}", head=True)
-        checked_assets.add((release, digest))
+    for release, digest in sorted(locators):
+        locator = (release, digest)
+        if locator not in asset_checks:
+            try:
+                retrieve(f"{RELEASES}/{release}/sha256-{digest}", head=True)
+            except (OSError, HTTPException, ValueError, KeyError, TypeError):
+                asset_checks[locator] = False
+                raise
+            asset_checks[locator] = True
+        require(asset_checks[locator], "Previously unavailable direct source asset")
     return set(records)
 
 
@@ -97,7 +104,7 @@ def compare(required, retrieve=fetch, *, notice_only=()):
     archive_required = required - notice_only
     available = set()
     checked = []
-    checked_assets = set()
+    asset_checks = {}
     unavailable = 0
     try:
         catalog = json.loads(retrieve(CATALOG))
@@ -112,7 +119,7 @@ def compare(required, retrieve=fetch, *, notice_only=()):
             try:
                 tag = entry["release_tag"]
                 if entry["scope"] == "installed-source-files":
-                    pairs = direct_source_pairs(entry, retrieve, checked_assets)
+                    pairs = direct_source_pairs(entry, retrieve, asset_checks)
                 else:
                     archive = entry["archive"]
                     if not TOKEN.fullmatch(tag) or not TOKEN.fullmatch(archive):

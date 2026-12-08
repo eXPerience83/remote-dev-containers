@@ -65,14 +65,28 @@ class ArchiveTests(unittest.TestCase):
             f"{module.RELEASES}/{new}/sha256-{dsc2}"})
         self.assertFalse(report["source_access_verified"])
 
-        def missing(url, *, head=False):
-            if head and url.endswith(shared):
-                raise OSError("Shared original unavailable")
-            return original(url, head=head)
+        for error in (OSError("Shared original unavailable"), IncompleteRead(b"partial")):
+            with self.subTest(error=error):
+                calls.clear()
 
-        report = module.compare(wanted, missing)
-        self.assertEqual(report["status"], "unknown")
-        self.assertEqual(report["unmatched_pairs"], [["demo", "1.0-1"], ["demo", "1.0-2"]])
+                def missing(url, *, head=False):
+                    if head:
+                        calls.append(url)
+                        if url.endswith(shared):
+                            raise error
+                    return original(url, head=head)
+
+                report = module.compare(wanted, missing)
+                self.assertEqual(report["status"], "unknown")
+                self.assertEqual(report["unavailable_sets_or_catalog"], 2)
+                self.assertEqual(report["archived_pairs"], 1)
+                self.assertEqual(report["unmatched_pairs"], [["demo", "1.0-1"], ["demo", "1.0-2"]])
+                self.assertEqual(calls.count(f"{module.RELEASES}/{old}/sha256-{shared}"), 1)
+
+        # Failed probes are cached only for this comparison, never across runs.
+        calls.clear()
+        self.assertEqual(module.compare(wanted, fetch)["status"], "matched")
+        self.assertEqual(calls.count(f"{module.RELEASES}/{old}/sha256-{shared}"), 1)
 
     def test_direct_manifest_invalid_or_unpublished(self):
         tag = "ubuntu-files-" + "a" * 12
