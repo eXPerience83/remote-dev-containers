@@ -3,8 +3,8 @@ name: Request reviewed PR candidate AMD64
 on:
   # #460: owner-only exact-SHA dispatch; no PR checkout in this job. The trusted
   # worker revalidates the comment and isolates build/verify from registry writes.
-  issue_comment: # zizmor: ignore[dangerous-triggers] reviewed owner-authorized dispatcher
-    types: [created]
+  issue_comment:
+    types: [created] # zizmor: ignore[dangerous-triggers] reviewed owner-authorized dispatcher
 
 permissions:
   contents: read
