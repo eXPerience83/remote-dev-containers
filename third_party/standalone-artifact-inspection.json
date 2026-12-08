@@ -144,7 +144,7 @@
     },
     {
       "id": "mise",
-      "version": "2026.12.4",
+      "version": "2026.12.5",
       "packaging": "raw-binary",
       "repository_notices": [
         {
@@ -156,16 +156,16 @@
       "architecture_legal_sets_equal": true,
       "architectures": {
         "amd64": {
-          "asset_url": "https://github.com/jdx/mise/releases/download/v2026.12.4/mise-v2026.12.4-linux-x64",
-          "asset_sha256": "afd33f0ecd6682a1760541af388d3b3edb005b7b225193af87221cba0bc45128",
-          "asset_size": 205213040,
+          "asset_url": "https://github.com/jdx/mise/releases/download/v2026.12.5/mise-v2026.12.5-linux-x64",
+          "asset_sha256": "144e9d71401f86e975375a1b466e8ee419f2e0c3f7a5d5d217e436545e1cc624",
+          "asset_size": 205352896,
           "archive_member_count": null,
           "legal_members": []
         },
         "arm64": {
-          "asset_url": "https://github.com/jdx/mise/releases/download/v2026.12.4/mise-v2026.12.4-linux-arm64",
-          "asset_sha256": "ddf0f92897d024ee839a6c06358df6a7a2563cf04f33f7fd4d27618dfa525a46",
-          "asset_size": 175427672,
+          "asset_url": "https://github.com/jdx/mise/releases/download/v2026.12.5/mise-v2026.12.5-linux-arm64",
+          "asset_sha256": "6a229559d0f862ab0d336bea6878fe969b4833c3ee334506fb1c9b20c65365c6",
+          "asset_size": 175555456,
           "archive_member_count": null,
           "legal_members": []
         }
