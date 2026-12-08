@@ -14,6 +14,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 <!-- remote-dev-upstream-refreshes -->
 
+- 2026-12-08 — mise 2026.12.4 → 2026.12.5.
+
 - 2026-12-06 — mise 2026.12.3 → 2026.12.4.
 
 - 2026-12-04 — mise 2026.12.2 → 2026.12.3; uv 0.13.12 → 0.13.13.
