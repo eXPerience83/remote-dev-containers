@@ -146,6 +146,74 @@ Dentro del menú de Remote Dev:
 
 La selección del proyecto es estado del proceso menú/tmux. Una desconexión/reconexión normal del navegador al mismo tmux vivo puede conservarla. Una recreación completa del contenedor/tmux puede iniciar un proceso de menú nuevo y, por tanto, exigir seleccionar el proyecto otra vez; eso no implica que se hayan perdido los directorios de proyecto ni el historial del agente.
 
+### Trabajar en varios proyectos con ventanas de tmux
+
+Una ventana es otro terminal dentro del **mismo contenedor del rol en ejecución**, no otro contenedor ni un límite de aislamiento. Un panel es una subdivisión de una ventana. Cambiar de ventana deja los demás procesos en marcha. La configuración integrada habilita el ratón y conserva el prefijo estándar de tmux.
+
+Pulsa `Ctrl+B`, suelta ambas teclas y después pulsa la tecla indicada (minúscula, sin Mayús, para los atajos con letras).
+
+| Tecla tras el prefijo | Acción |
+| --- | --- |
+| `c` | Crear una ventana con una shell. |
+| `w` | Listar/elegir ventanas; usa flechas y Enter. |
+| `n` / `p` | Ventana siguiente / anterior. |
+| `0`–`9` | Seleccionar una ventana por número. |
+| `,` | Renombrar la ventana actual. |
+| `%` / `"` | Dividir en paneles izquierda/derecha o arriba/abajo. |
+| Flechas | Moverse entre paneles. |
+| `z` | Ampliar/restaurar el panel activo. |
+
+En escritorio, pulsar el nombre de una ventana en la barra inferior de tmux también puede seleccionarla. Por ejemplo, deja Codex trabajando en la ventana original, pulsa `Ctrl+B` y después `c`, y ejecuta:
+
+```bash
+cd /workspace
+/usr/local/bin/remote-dev-menu
+```
+
+En este nuevo menú, usa **Projects...** para seleccionar explícitamente otro proyecto existente y después los ajustes habituales de permisos y las acciones Start/Resume del rol actual. Así conservas la ruta de lanzamiento existente en lugar de iniciar el CLI del proveedor directamente con opciones improvisadas. Comprueba `Project:` y el directorio de trabajo del agente antes de iniciar escrituras. Si solo necesitas una shell, cambia al directorio del proyecto deseado y ejecuta allí tus comandos. Usa `tmux list-windows` desde una shell para ver las ventanas activas. Para cerrar una ventana adicional, finaliza primero su agente o tarea y sal después de su shell. Evita la acción de salida de sesión del menú mientras haya otros trabajos activos; cerrar el último panel/ventana o terminar el servidor tmux finaliza la sesión correspondiente. Al reconectar al endpoint del rol, la ventana que esté activa puede recuperar el nombre por defecto `remote-dev`; comprueba su número y proceso en ejecución y no te fíes solo del nombre.
+
+El trabajo en paralelo resulta útil para diferentes directorios de proyecto o una shell separada para consultas, logs o un temporizador local acotado. Las ventanas de un mismo rol comparten acceso al workspace, estado del agente, credenciales, configuración, cachés, recursos y límites de uso del proveedor. Los directorios distintos no son un sandbox de seguridad. Evita dos escritores sobre el mismo checkout Git o entorno virtual, o dos agentes integrando PR del mismo repositorio sin coordinación. Los worktrees de Git pueden separar las copias de trabajo en usos avanzados, pero comparten referencias del repositorio; coordina las fusiones y evita puertos y bases de datos de pruebas mutables compartidos. No cambies ajustes globales del agente, credenciales ni versiones del runtime, ni reinicies o recrees el contenedor del rol mientras otra ventana los necesite. Usa la separación existente entre roles si necesitas estados de Codex/Antigravity distintos. Iniciar otro contenedor es una operación separada en el host; las ventanas de tmux no necesitan un socket Docker ni permisos adicionales.
+
+Son controles estándar de tmux; la interacción exacta depende del navegador y teclado. Consulta la [guía inicial de tmux](https://github.com/tmux/tmux/wiki/Getting-Started). Desconectar el navegador no detiene intencionadamente las ventanas activas, pero reiniciar el contenedor o tmux puede terminarlas; guarda el trabajo del proyecto y no des por hecho que los temporizadores o procesos en ejecución sobrevivirán.
+
+### Goals largos de Codex y esperas de revisiones externas
+
+Para una tarea larga autorizada por el mantenedor, usa el ciclo nativo de `/goal` del CLI de Codex instalado. En versiones compatibles, `/goal pause` y `/goal resume` pausan y reanudan el objetivo existente; `/status` y `/model` ayudan a consultar consumo y elegir un modelo disponible. Si cambia la sintaxis o las etiquetas, consulta la ayuda del CLI instalado. Prioriza el modelo más económico que resulte adecuado para integrar PR rutinarios, velocidad normal y un modelo más capaz para cambios sensibles o complejos. Cambiar de modelo no crea otra cuota de uso. Consulta [Goals de Codex](https://developers.openai.com/cookbook/examples/codex/using_goals_in_codex).
+
+La cuota del revisor externo es distinta de la cuota del agente. Deja las esperas y comprobaciones externas a una shell normal, no al modelo. En este despliegue funcionaron una prueba corta controlada de reanudación y sucesivas integraciones reales de PR mediante una ventana independiente de tmux; un temporizador anterior de un solo intento no envió teclas porque no pudo comprobar que el panel estuviera libre. Es una técnica operativa opcional, no un programador incluido, una garantía de ejecución desatendida ni una función de fusión automática.
+
+Desde una shell del **mismo servidor tmux**, inspecciona los destinos:
+
+```bash
+tmux list-panes -a -F '#{session_id} #{window_id} #{pane_id} #{pane_pid} #{pane_current_command} #{pane_current_path}'
+tmux list-windows
+```
+
+Registra sesión/panel exactos, identidad real del proceso de Codex (el PID del panel puede corresponder a su shell padre), directorio de proyecto y objetivo autorizado. No copies identificadores de panel de otra sesión. Para crear una shell de espera independiente sin cambiar la ventana activa:
+
+```bash
+# session_id es el ID verificado arriba (p. ej. '$0', no un valor fijo).
+tmux new-window -d -t "${session_id}:" -n review-wait
+```
+
+Selecciona la ventana de espera mediante el listado cuando lo necesites. Una shell normal puede usar `sleep` hasta un plazo registrado sin invocar a la IA. Usa preferentemente un plazo explícito en UTC y regístralo en UTC; al renovarse la cuota externa, deja un pequeño margen (nuestro valor inicial es tres minutos). Realiza comprobaciones de solo lectura y acotadas para distinguir revisión pendiente, completada, cuota agotada y error inesperado. No despiertes al modelo solo para consultar una cuenta atrás. No actives consumo de pago ni solicites repetidamente revisiones completas.
+
+La secuencia siguiente es **manual y condicionada a comprobaciones**, no un script desatendido listo para copiar. Asigna a `pane` el ID verificado del panel original e inspecciona el estado actual antes de enviar nada:
+
+```bash
+tmux display-message -p -t "$pane" '#{session_id} #{pane_id} #{pane_pid} #{pane_in_mode}'
+tmux capture-pane -p -t "$pane"
+# Solo tras verificar todas las condiciones indicadas abajo:
+tmux send-keys -t "$pane" -l '/goal resume'
+sleep 1
+# Comprueba otra vez que el campo contiene solo el texto esperado.
+tmux send-keys -t "$pane" Enter
+```
+
+Los dos envíos separados importan: `-l` envía texto literal, no la tecla Enter. Confirma que el panel original pasa a ejecutar activamente el objetivo. No te fíes de una aparición antigua de «Goal stalled» en el historial visible. Antes de cada envío verifica proceso/objetivo original y proyecto actual, pie de pantalla/campo de entrada actual (vacío antes de escribir), ausencia de modo copia, tareas activas, aprobación humana pendiente, límite de cuota o intervención concurrente de usuario/temporizador. Nunca envíes teclas a un destino ambiguo ni aceptes automáticamente diálogos de aprobación. Si falla una condición, registra el motivo concreto; un estado ocupado o incierto transitorio puede volver a consultarse tras una espera acotada, no mediante inyección ciega de teclas. Detén el mecanismo ante pérdida/sustitución del proceso, cambio de objetivo, aprobación humana, renovación de cuota desconocida, caducidad o finalización del objetivo.
+
+Si construyes una automatización local con este patrón, conserva un único proceso/bloqueo de espera por tarea autorizada y coordina las cuotas compartidas de proveedor/revisor entre repositorios. Registra plazos, intentos y resultados localmente, sin capturas completas del terminal, credenciales ni logs sensibles. Rearma solo tras confirmar el intento anterior y el estado autorizado vigente. Prueba primero una espera corta inocua y después varios ciclos reales; prueba expresamente panel ocupado, proceso sustituido, aprobación pendiente, cuota y cancelación limpia. Detén el trabajo de espera con Ctrl+C en su propia ventana y sal de esa shell al finalizar; inspecciona el ID exacto antes de cualquier comando destructivo de tmux. Cerrar/reiniciar tmux o su contenedor puede terminar el temporizador. No desactives el sandbox, lances un agente anidado para eludir límites, añadas permisos ni supongas que sobrevivirá a un reinicio. El helper local exacto y los casos límite de renovación de cuota requieren su propia verificación antes de distribuir una implementación reutilizable.
+
 ### `/copy` nativo de Codex y trabajo restante de portapapeles/móvil
 
 El asset de compatibilidad de Remote Dev para ttyd 1.7.7 procesa actualizaciones OSC 52 acotadas y de solo escritura. En Codex, ejecuta `/copy`, elige la respuesta completa o uno de los bloques de código ofrecidos y pulsa `Enter`; en los clientes compatibles, el texto seleccionado llega directamente al portapapeles del dispositivo sin otro botón de Remote Dev. El texto permanece en el cliente, no se admiten solicitudes de lectura del portapapeles y se mantiene el límite normal `set-clipboard external` de tmux.
