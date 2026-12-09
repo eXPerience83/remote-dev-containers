@@ -13,24 +13,24 @@
     {
       "arch": "amd64",
       "target": "x86_64-unknown-linux-gnu",
-      "python_version": "3.15.2",
-      "release": "20261026",
-      "install_asset_url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261026/cpython-3.15.2+20261026-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz",
-      "full_asset_name": "cpython-3.15.2+20261026-x86_64-unknown-linux-gnu-pgo+lto-full.tar.zst",
-      "full_asset_url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261026/cpython-3.15.2%2B20261026-x86_64-unknown-linux-gnu-pgo%2Blto-full.tar.zst",
-      "full_asset_sha256": "3488eafeae3c25a44895df9fd52a9be1f2fa11a45cb0580279e03c2bce5339b4",
-      "full_asset_size": 122721644
+      "python_version": "3.15.3",
+      "release": "20261208",
+      "install_asset_url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261208/cpython-3.15.3+20261208-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz",
+      "full_asset_name": "cpython-3.15.3+20261208-x86_64-unknown-linux-gnu-pgo+lto-full.tar.zst",
+      "full_asset_url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261208/cpython-3.15.3%2B20261208-x86_64-unknown-linux-gnu-pgo%2Blto-full.tar.zst",
+      "full_asset_sha256": "dffc58305769b27f534fb0ad88744b5310e5a140c8cf7ae531666fc76a82fc10",
+      "full_asset_size": 113067138
     },
     {
       "arch": "arm64",
       "target": "aarch64-unknown-linux-gnu",
-      "python_version": "3.15.2",
-      "release": "20261026",
-      "install_asset_url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261026/cpython-3.15.2+20261026-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz",
-      "full_asset_name": "cpython-3.15.2+20261026-aarch64-unknown-linux-gnu-pgo+lto-full.tar.zst",
-      "full_asset_url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261026/cpython-3.15.2%2B20261026-aarch64-unknown-linux-gnu-pgo%2Blto-full.tar.zst",
-      "full_asset_sha256": "b3fc351d2271f6c0b3c6d2b423043771dfcb5267053512b8aebba195dad110e9",
-      "full_asset_size": 106685012
+      "python_version": "3.15.3",
+      "release": "20261208",
+      "install_asset_url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261208/cpython-3.15.3+20261208-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz",
+      "full_asset_name": "cpython-3.15.3+20261208-aarch64-unknown-linux-gnu-pgo+lto-full.tar.zst",
+      "full_asset_url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261208/cpython-3.15.3%2B20261208-aarch64-unknown-linux-gnu-pgo%2Blto-full.tar.zst",
+      "full_asset_sha256": "e4be04eb79d063998c3f820888313ecbc23f1e804050a6a0032ad73920ca98e7",
+      "full_asset_size": 98969086
     }
   ]
 }

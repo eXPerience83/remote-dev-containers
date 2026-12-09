@@ -1,9 +1,9 @@
 version = 1
 revision = 5
-requires-python = "==3.14.10"
+requires-python = "==3.14.11"
 
 [options]
-exclude-newer = "2026-11-20T09:29:48.211532736Z"
+exclude-newer = "2026-12-08T18:57:26.117239029Z"
 
 [[package]]
 name = "mise-pypi-tool-environment"

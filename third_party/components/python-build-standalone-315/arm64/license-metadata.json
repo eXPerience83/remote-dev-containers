@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "python_version": "3.15.2",
+  "python_version": "3.15.3",
   "target_triple": "aarch64-unknown-linux-gnu",
   "implementation_licenses": [
     "CNRI-Python",
@@ -12,8 +12,12 @@
     "licenses/LICENSE.bzip2.txt",
     "licenses/LICENSE.cpython.txt",
     "licenses/LICENSE.expat.txt",
+    "licenses/LICENSE.fontconfig.txt",
+    "licenses/LICENSE.freetype.txt",
     "licenses/LICENSE.libX11.txt",
     "licenses/LICENSE.libXau.txt",
+    "licenses/LICENSE.libXft.txt",
+    "licenses/LICENSE.libXrender.txt",
     "licenses/LICENSE.libedit.txt",
     "licenses/LICENSE.libffi.txt",
     "licenses/LICENSE.liblzma.txt",
@@ -140,14 +144,20 @@
     "_tkinter": [
       {
         "licenses": [
+          "FTL",
           "MIT",
           "TCL",
           "X11",
           "Zlib"
         ],
         "license_paths": [
+          "licenses/LICENSE.expat.txt",
+          "licenses/LICENSE.fontconfig.txt",
+          "licenses/LICENSE.freetype.txt",
           "licenses/LICENSE.libX11.txt",
           "licenses/LICENSE.libXau.txt",
+          "licenses/LICENSE.libXft.txt",
+          "licenses/LICENSE.libXrender.txt",
           "licenses/LICENSE.libxcb.txt",
           "licenses/LICENSE.tcl.txt",
           "licenses/LICENSE.zlib-ng.txt",

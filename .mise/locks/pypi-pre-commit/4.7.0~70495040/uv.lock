@@ -1,9 +1,9 @@
 version = 1
 revision = 5
-requires-python = "==3.14.10"
+requires-python = "==3.14.11"
 
 [options]
-exclude-newer = "2026-12-05T19:21:15.20052555Z"
+exclude-newer = "2026-12-08T18:57:26.117239029Z"
 
 [[package]]
 name = "cfgv"
