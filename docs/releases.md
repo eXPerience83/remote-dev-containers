@@ -345,7 +345,7 @@ Before the owner dispatch creates the **Git stable-version tag**, verify the exa
 10. Optional external integrations included in the support claim retain their documented privacy/credential boundaries.
 11. `CHANGELOG.md` has a dated stable section derived from the reviewed `Unreleased` content.
 12. Repository/release evidence contains no credentials, private infrastructure paths or sensitive account/session data.
-13. #31 has no unresolved issue that contradicts the stable support claim actually being made.
+13. The active release tracker (#462 at this cut) has no unresolved issue that contradicts the stable support claim actually being made.
 
 **After creating the reviewed Git tag: stable-candidate gates, promotion and post-publication acceptance** (in that order):
 
@@ -355,7 +355,7 @@ Before the owner dispatch creates the **Git stable-version tag**, verify the exa
 4. Independently reread all six aliases, create and verify the exact GitHub Release draft, then review and publish it manually in GitHub Releases; verify the published release and latest designation. If a tag exists without a completed release or promotion was partial, reconcile the recorded digests before a new attempt; never blindly rebuild, overwrite or rerun the historical publisher.
 5. Test the resulting stable image on TrueNAS under the operator's acceptance plan before declaring the release complete.
 
-Optional/future #181/#170/#124/#95/#159/#71/#112/#121/#148/#151 work is not automatically a stable blocker unless #31 or the corresponding issue identifies a concrete dependency for the release claim.
+Optional/future #181/#170/#124/#95/#159/#71/#112/#121/#148/#151 work is not automatically a stable blocker unless the active release tracker or the corresponding issue identifies a concrete dependency for the release claim.
 
 ## Rollback
 

@@ -1,8 +1,8 @@
 # Roadmap
 
-**Current published stable:** [v0.3.1](https://github.com/eXPerience83/remote-dev-containers/releases/tag/v0.3.1) (2026-11-24; maintenance tracker [#377](https://github.com/eXPerience83/remote-dev-containers/issues/377)). Next planned feature releases: **v0.4.0 [#366](https://github.com/eXPerience83/remote-dev-containers/issues/366)**, then **v0.5.0 [#367](https://github.com/eXPerience83/remote-dev-containers/issues/367)**.
+**Current published GitHub Release:** [v0.4.0](https://github.com/eXPerience83/remote-dev-containers/releases/tag/v0.4.0) (2026-12-02; #366 closed). The v0.4.2 tag was promoted by Stable run 47784875933; its GitHub Release remained a draft at this checkpoint. Current registry aliases and deployment remain separate checks. **Next: v0.4.3 [#462](https://github.com/eXPerience83/remote-dev-containers/issues/462)**, then **v0.5.0 [#367](https://github.com/eXPerience83/remote-dev-containers/issues/367)** and **v0.6.0 [#394](https://github.com/eXPerience83/remote-dev-containers/issues/394)**.
 
-This document is the high-level plan. Per-feature issues own design and acceptance; trackers #366 and #367 own release scope and exit gates. The older #31 contains historical release/support discussion; older checklists must not supersede the completed #346 outcome.
+This document is the high-level plan. Per-feature issues own design and acceptance; #462, #367 and #394 own current release scope and exit gates. #31/#346/#366 are closed historical trackers; old checklists do not supersede current release evidence.
 
 ## Published baseline — v0.3.0
 
@@ -74,7 +74,7 @@ The [#369 audit](https://github.com/eXPerience83/remote-dev-containers/issues/36
 
 Residual risks are recorded in #369 and #377. Menu-parity #358 is merged; #357 remains open for operational acceptance of the final menus. #327 closure audit at `3bb037c` found no justified further active refactor; independent Build/Edge and security gates remain intact. #157 remains separate compatibility UX. #380 implementation and administrative transition are recorded; the publisher resolves identity and creates the protected tag on explicit owner dispatch; dry run is optional. #386 security baseline is closed and #404 Mise admission/pin update integrated. Documentation and version cut are complete; next is final exact-source Edge acceptance and independent Stable publication. #360 is optional/manual; v0.5.0 scope remains unchanged.
 
-## Planned next — v0.4.0: shared file exchange and maintenance
+## Historical delivery — v0.4.0: shared file exchange and maintenance
 
 **Tracker: [#366](https://github.com/eXPerience83/remote-dev-containers/issues/366).** The #369 source audit and v0.3.1 publication prerequisites have completed. Priority is a safe new feature without changing existing project layout or weakening container isolation.
 
@@ -89,13 +89,18 @@ Residual risks are recorded in #369 and #377. Menu-parity #358 is merged; #357 r
 
 **Explicitly deferred to v0.5.0:** web terminal/frontend/mobile controls #247/#97/#90/#91/#152/#87. A security fix may be expedited independently when risk warrants, without quietly expanding release scope.
 
-## Planned following — v0.5.0: browser terminal and mobile UX
+## Current gate — v0.4.3: stabilization and maintenance
+
+**Tracker #462.** Freeze new functionality; reconcile historical release/issue evidence and remaining Dependabot, distribution and browser advisory checks. Prepare one reviewed source cut, require exact-head and exact-main Build/Edge, validate the Chromium per-role mount migration and core terminal/agent/Exchange persistence on TrueNAS, then dry run and obtain explicit owner authorization for independent Stable publication. Keep the v0.4.2 tag immutable and reconcile its draft separately. No forced source migration, new workflows, or additional generic optimization. #53 remains standing distribution maintenance; #269 owns artifact/workflow inventory without deleting publication evidence.
+
+## Planned following — v0.5.0: private HTTPS, browser terminal and mobile UX
 
 **Tracker: [#367](https://github.com/eXPerience83/remote-dev-containers/issues/367).** Do not assume a new ttyd client is necessary until the alternative is measured.
 
 ### Design gate and delivery sequence
 
-1. **[#247](https://github.com/eXPerience83/remote-dev-containers/issues/247) — WeTTY research/prototype first.** Compare an exact stable WeTTY candidate with existing ttyd/tmux on auth, origin, maximum clients, role isolation, reconnection, `/copy` OSC 52, selection/paste, mobile UI, base path, licensing, image cost and TrueNAS lifecycle. Record an explicit go/no-go decision.
+0. **[#181](https://github.com/eXPerience83/remote-dev-containers/issues/181) — private HTTPS/Tailscale Serve first, after #462.** Keep it independent of the frontend replacement; preserve the trusted private-network deployment boundary.
+1. **[#247](https://github.com/eXPerience83/remote-dev-containers/issues/247) — WeTTY 4.2.1 research/prototype.** Compare an exact stable WeTTY candidate with existing ttyd/tmux on auth, origin, maximum clients, role isolation, reconnection, `/copy` OSC 52, selection/paste, mobile UI, base path, licensing, image cost and TrueNAS lifecycle. Preserve native tmux windows (0/1) and the lightweight terminal; no independent session manager or IDE. Record an explicit go/no-go decision.
 2. **[#97](https://github.com/eXPerience83/remote-dev-containers/issues/97) — frontend foundation, conditional.** If WeTTY does not pass, build one reproducible, pinned, project-owned `ttyd --index` client with compatibility tests. If WeTTY *does* pass, use a focused migration implementation instead and explicitly disposition/supersede the ttyd-specific foundation; **never maintain two clients for the same job**.
 3. **[#90](https://github.com/eXPerience83/remote-dev-containers/issues/90) — mobile terminal keys:** Esc, Ctrl, Alt, Tab, arrows, Home/End, PgUp/PgDn, tested with Samsung Keyboard and Gboard, without breaking keyboard focus, modifier state, AltGr or terminal navigation.
 4. **[#91](https://github.com/eXPerience83/remote-dev-containers/issues/91) — reliable terminal copy:** explicit selection Copy, browser-permission fallback and honest confirmation; preserve `Ctrl+C` interrupt, Unicode input and native Codex `/copy`/OSC 52 on existing supported clients.
@@ -110,19 +115,21 @@ Residual risks are recorded in #369 and #377. Menu-parity #358 is merged; #357 r
 - Ubuntu/base-image and CI pin updates remain Renovate-owned; CI-only action changes are not claimed as bundled runtime upgrades.
 - #386: Gitleaks PR scan and CodeQL are integrated and required alongside Build; historical sanitized baseline, missing native settings evidence and targeted Semgrep CE evaluation remain separate follow-up. No redundant scanners by default.
 - #53 remains the standing third-party licensing, vendor terms and privacy review log; revisit for a material new frontend or service boundary.
-- Green Trivy results do not prove a bundled Chromium ZIP is patched. #360 is deferred as an optional enhancement: manually review official Chromium/Playwright advisories before stable releases, on Playwright updates or serious advisories; keep the official MCP/Core/browser pairing. Do not add a separate monitor or daily transitive updater (#384).
+- Green Trivy results do not establish Chromium patch status. Chromium is now optional, with independent advisory signal monitoring (#436); #360 tracks remaining vendor applicability/coverage. Keep the official reviewed MCP/Core/browser pairing and avoid another scanner/updater.
 - #93 scheduled Edge rebuild hardening and broader failure-injection/rollback checks remain separately tracked; do not claim they were completed solely because v0.3.0 was published.
 
 ## Deferred / separate roadmap
 
-These issues do not block the planned v0.4.0 or v0.5.0 scope unless a newly identified critical security/regression issue demands a separately documented decision:
+## Planned v0.6.0 — optional developer capabilities
 
-- #181 — private-mesh/HTTPS/auth-gateway improvements and stronger access identity; the supported baseline remains trusted private network.
+#394 owns demand research (#393), optional persistent toolchains (#180; Go then Rust pilot if justified), and isolated build/test feasibility (#151). The core environment contract #242 is complete. #179 stays conditional on actual project browser-testing demand.
+
+Deferred ideas below do not block #462 or #367 unless a concrete security/regression dependency is documented:
+
 - #170 — native TrueNAS Community App / ixVolumes research; current Custom App YAML remains canonical.
 - #124 — role-scoped inbound SSH / remote clients.
 - #112 — ARM64 support, distinct from presently supported AMD64.
 - #179 — optional project-owned browser E2E toolchains (distinct from bundled Playwright MCP).
-- #180 and #242 — project-scoped language toolchains and developer-environment contract.
 - #148 — concurrent Codex sessions/worktrees.
 - #151 — isolated agent container build/test without exposing the host Docker socket.
 - #246 — code-server as a longer-term research option.

@@ -1,6 +1,6 @@
 # Browser automation shared by all coding agents
 
-The experimental Edge candidate pins Playwright MCP and Playwright Core and
+The current source (v0.4.3 stabilization candidate, #462) pins Playwright MCP and Playwright Core and
 installs native libraries from Ubuntu repositories at build time. Chromium
 Headless Shell is an optional vendor download installed explicitly from the
 shared menu. Published Stable v0.4.0 still bundles the browser. No Snap, Docker
@@ -32,7 +32,7 @@ profile, does not expose a listening port, and stops with its agent session.
 
 ## External installation and persistence
 
-**Experimental migration after #439:** stable v0.4.0 and earlier Edge
+**Migration after #439 (acceptance tracked by #462):** v0.4.0 and earlier Edge
 images still bundle Chromium. New Compose mounts a dedicated per-role
 folder at `/opt/remote-dev/playwright-browsers`, empty on first use.
 Before recreating an existing deployment, preserve its previous image and

@@ -354,7 +354,7 @@ Antes del lanzamiento que crea el tag Git estable, comprueba la evidencia CI/Edg
 10. Las integraciones externas opcionales incluidas en el soporte anunciado mantienen sus límites documentados de privacidad/credenciales.
 11. `CHANGELOG.md` tiene una sección estable fechada derivada del contenido revisado de `Unreleased`.
 12. La evidencia del repositorio/release no contiene credenciales, rutas de infraestructura privada ni datos sensibles de cuenta/sesión.
-13. #31 no contiene ningún issue pendiente que contradiga la afirmación estable que realmente se va a realizar.
+13. El tracker de release activo (#462 en este corte) no contiene ningún issue pendiente que contradiga la afirmación estable que realmente se va a realizar.
 
 **Después de crear el tag Git revisado: controles del candidato stable, promoción y aceptación posterior** (en ese orden):
 
@@ -364,7 +364,7 @@ Antes del lanzamiento que crea el tag Git estable, comprueba la evidencia CI/Edg
 4. Releer de forma independiente los seis alias, crear y verificar el borrador exacto de GitHub Release y, después, revisarlo y publicarlo manualmente en GitHub Releases; verificar la release publicada y su condición latest. Si existe el tag sin release completada o la promoción fue parcial, reconciliar los digests registrados antes de otro intento; no reconstruir, sobrescribir ni relanzar el publicador histórico a ciegas.
 5. Comprobar la imagen estable resultante en TrueNAS conforme a la aceptación del operador antes de dar la release por completada.
 
-El trabajo opcional/futuro #181/#170/#124/#95/#159/#71/#112/#121/#148/#151 no se convierte automáticamente en bloqueo estable salvo que #31 o su issue correspondiente identifique una dependencia concreta para la release.
+El trabajo opcional/futuro #181/#170/#124/#95/#159/#71/#112/#121/#148/#151 no se convierte automáticamente en bloqueo estable salvo que el tracker de release activo o su issue correspondiente identifique una dependencia concreta para la release.
 
 ## Rollback
 

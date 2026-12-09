@@ -1,6 +1,6 @@
 # Project status
 
-> **Current release state (2026-12-03):** [Stable v0.4.0](https://github.com/eXPerience83/remote-dev-containers/releases/tag/v0.4.0) is published for AMD64/single-user/private-network use (#366); deployment verification remains separate. The v0.4.2 source cut supersedes unpublished v0.4.1 and combines publisher alignment (#380/#413/#414), the grouped upstream updater correction and runtime refresh (#416/#417/#421/#422), offline license access (#418/#419), and synchronous deletion feedback (#406/#423). Publication requires fresh exact-source CI/Edge, applicable acceptance and an explicit owner dispatch. The workflow promotes Stable images, creates/verifies the tag and prepares a draft for manual GitHub publication. Previously recorded browser risk and distribution-review limitations (#360, #53) are unchanged. [v0.5.0 (#367)](https://github.com/eXPerience83/remote-dev-containers/issues/367) remains the frontend/mobile phase. Historical snapshots below are not current status.
+> **Current release state (2026-12-09):** [v0.4.0](https://github.com/eXPerience83/remote-dev-containers/releases/tag/v0.4.0) is the last published GitHub Release. The protected v0.4.2 tag was promoted by Stable run 47784875933, but its GitHub Release is still a draft at this checkpoint; current registry aliases and deployed identities are separate checks. The v0.4.3 source cut (#462) consolidates the optional Chromium migration, source-archive gates/recovery, dependency and workflow security maintenance, and automated Stable report attachment. Exact-source CI/Edge, applicable distribution disposition (#53), TrueNAS migration acceptance and explicit owner authorization are required before publication. No new functionality before this Stable: #367 (v0.5.0) starts with private HTTPS #181, then WeTTY #247; #394 (v0.6.0) follows. Historical snapshots below are not current status.
 
 ## Locked foundations
 
@@ -91,7 +91,7 @@ Remote Dev is a single-user/homelab appliance, not a multi-tenant enterprise bou
 
 ## Release and update state
 
-The `v0.2.0` stable image was published after its accepted beta phase, followed by `v0.3.0` and `v0.3.1` (see #377). Stable v0.4.0 is published (#366). The v0.4.2 source cut will not itself move the published stable channel. Experimental Edge retains dated identities; only the authorized, successful guarded publisher for the reviewed exact SemVer tag matching `BASE_VERSION` may advance `stable`/`latest`, after the release gates in `docs/releases.md` are satisfied. The stable OCI index need not share Edge's digest and must contain the same AMD64 runtime manifest tested by the stable publisher.
+The `v0.2.0` stable image was published after its accepted beta phase, followed by `v0.3.0` and `v0.3.1` (see #377). Stable v0.4.0 is published (#366). A source cut alone never moves the published stable channel; v0.4.2 was promoted by the historical successful run, and v0.4.3 requires independent gates (#462). Experimental Edge retains dated identities; only the authorized, successful guarded publisher for the reviewed exact SemVer tag matching `BASE_VERSION` may advance `stable`/`latest`, after the release gates in `docs/releases.md` are satisfied. The stable OCI index need not share Edge's digest and must contain the same AMD64 runtime manifest tested by the stable publisher.
 
 Current channel semantics are:
 
@@ -116,9 +116,9 @@ Exact mutable component versions remain authoritative in `versions.env` and runt
 The first-stable release checklist was reconciled and published for `v0.2.0`. The historical acceptance bullets below describe that first release; for `v0.3.0`, require fresh exact-head CI, new Edge acceptance, and independent tagged stable build, smoke, notices, SPDX, scan, OCI-index digest verification and post-publication operator confirmation. Do not claim host restoration/backup tests were performed under the #95 waiver.
 
 - [done] TrueNAS PR2/#121 functional tools, both role sessions, private mounts and persistence accepted without repeating unnecessary deployment resets;
-- reconcile #31, explicitly deferring #93's unproven fault-injection scenarios while preserving its successful scheduled rebuild evidence;
+- reconcile the active release tracker (#462 at this cut), explicitly deferring #93's unproven fault-injection scenarios while preserving its successful scheduled rebuild evidence;
 - pass the stable-release checklist in `docs/releases.md` on an exact `main` revision/digest;
-- complete any open maintenance/security item that #31 identifies as blocking the claimed stable support level;
+- complete any open maintenance/security item that the active release tracker identifies as blocking the claimed stable support level;
 - validate the dated `v0.2.0` changelog/source cut on exact-head CI, then create the exact tag on reviewed main and verify the independent stable publisher and digest-alias equality.
 
 At the time of the **v0.2.0 first-stable baseline**, optional/future work such as #181 stronger browser access, #170 native Community App research, #124 inbound key-only SSH, #95 Context7 for Antigravity, #71 SMB, #112 ARM64, #180 persistent on-demand toolchains, #148 concurrent sessions/worktrees and #151 isolated container build/test tooling **was not shipped merely because PR2's universal baseline had been integrated**. **Later status (2026-11-15):** the #95 Context7 implementation shipped on **experimental Edge** after [PR #324](https://github.com/eXPerience83/remote-dev-containers/pull/324) merged and real Codex/Antigravity MCP calls passed; **recreation/rollback acceptance and Context7 hosted-service/privacy sign-off remain pending**, so this is **not** v0.3.0 stable acceptance.
