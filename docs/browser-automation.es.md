@@ -44,6 +44,19 @@ de root, modo 0755, ACL POSIX trivial y montaje ejecutable. El inicializador
 no cambia permisos ni contenido preexistente. No compartas orígenes entre
 roles ni uses workspace, intercambio o credenciales para estos binarios.
 
+**Diagnóstico de despliegues existentes (#468):** si solo cambiaste la imagen en el YAML anterior, puede faltar el montaje dedicado aunque los agentes arranquen. Desde el shell del host (no dentro de un agente), comprueba los contenedores habilitados sin imprimir su entorno ni secretos:
+
+~~~bash
+for c in codex-remote-dev antigravity-remote-dev; do
+  echo "=== $c ==="
+  sudo docker inspect --format '{{range .Mounts}}{{if eq .Destination "/opt/remote-dev/playwright-browsers"}}{{.Source}} -> {{.Destination}} RW={{.RW}}{{println}}{{end}}{{end}}' "$c"
+  sudo docker exec "$c" awk '$5 == "/opt/remote-dev/playwright-browsers" {print $5, $6}' /proc/self/mountinfo
+  sudo docker exec "$c" stat -c '%u:%g %a' /opt/remote-dev/playwright-browsers
+done
+~~~
+
+Omite AGY solo si no está desplegado. Debe haber un origen distinto por rol, exactamente un montaje por contenedor, `RW=true`, opción `rw` sin `noexec` y propiedad root con modo 0755. Si falta, aplica la [migración TrueNAS](truenas-install.es.md#6-actualización-rollback-y-limpieza) con los nuevos orígenes y recrea; si es `ro` o `noexec`, revisa el almacenamiento dedicado con el administrador. No cambies permisos de todo el dataset ni desactives la protección de la raíz de la imagen. Una verificación de una revisión aún no instalada debe fallar sin descargar nada.
+
 Un montaje nuevo y vacío requiere confirmar la instalación en
 **6) MCP integrations... → 2) Playwright / Chromium...**. La sesión del
 agente no descarga Chromium al arrancar. La verificación offline no instala
