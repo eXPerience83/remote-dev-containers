@@ -53,12 +53,12 @@ use workspace, exchange or credential directories for executable assets.
 for c in codex-remote-dev antigravity-remote-dev; do
   echo "=== $c ==="
   sudo docker inspect --format '{{range .Mounts}}{{if eq .Destination "/opt/remote-dev/playwright-browsers"}}{{.Source}} -> {{.Destination}} RW={{.RW}}{{println}}{{end}}{{end}}' "$c"
-  sudo docker exec "$c" awk '$5 == "/opt/remote-dev/playwright-browsers" {print $5, $6}' /proc/self/mountinfo
-  sudo docker exec "$c" stat -c '%u:%g %a' /opt/remote-dev/playwright-browsers
+  sudo docker exec "$c" awk '$5 == "/opt/remote-dev/playwright-browsers" {print $5, $6, $NF}' /proc/self/mountinfo
+  sudo docker exec "$c" stat -c '%u:%g %a %d:%i' /opt/remote-dev/playwright-browsers
 done
 ~~~
 
-Omit AGY only if not deployed. Expect distinct role sources, exactly one mount per container, `RW=true`, `rw` without `noexec`, and root ownership with mode 0755. If missing, follow the [TrueNAS migration](truenas-install.md#6-upgrade-rollback-and-cleanup) and recreate with the new binds; for `ro` or `noexec`, review the dedicated storage with the administrator. Never loosen permissions recursively or disable the read-only image root. Verifying a not-yet-installed revision must fail without downloading anything.
+Omit AGY only if not deployed. Expect exactly one mount per enabled container, `RW=true`, `rw` in both mount and superblock options (last column of the `mountinfo` diagnostic), no `ro` in either and no `noexec` in the mount options, and root ownership with mode 0755. When both roles are enabled, their sources and device:inode pairs (last column from `stat`) must differ; if they match, do not install until shared storage is corrected. If missing, follow the [TrueNAS migration](truenas-install.md#6-upgrade-rollback-and-cleanup) and recreate with the new binds; for `ro` or `noexec`, review the dedicated storage with the administrator. Never loosen permissions recursively or disable the read-only image root. Verifying a not-yet-installed revision must fail without downloading anything.
 
 A fresh, empty browser mount requires explicit installation via
 **6) MCP integrations... → 2) Playwright / Chromium...**. Agent startup
