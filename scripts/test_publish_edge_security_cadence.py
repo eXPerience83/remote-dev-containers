@@ -175,8 +175,13 @@ def validate_source_recovery_boundary() -> None:
     require(workflow.count("secrets.SOURCE_RECOVERY_PRIVATE_KEY") == 1 and
             archive.count("secrets.SOURCE_RECOVERY_PRIVATE_KEY") == 1,
             "App secret belongs only to archive job")
-    require("actions: write" not in archive and "packages: write" not in workflow and
-            "contents: write" not in workflow, "no local write permission in archive job")
+    for job in (inspect, archive, after):
+        require("permissions:\n      contents: read\n      actions: read\n" in job,
+                "discovery and archive jobs must have read-only local permissions")
+        require(not any(line.strip() in {"actions: write", "packages: write", "contents: write"}
+                        for line in job.splitlines()), "no local write permission outside retry")
+    require("packages: write" not in workflow and "contents: write" not in workflow,
+            "recovery must not write packages or contents")
     require("github.actor_id == '16572400'" in archive and
             "github.triggering_actor == 'eXPerience83'" in archive,
             "only the owner can verify manually")
