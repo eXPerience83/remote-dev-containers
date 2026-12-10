@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "reviewed_on": "2026-08-29",
-  "refreshed_on": "2026-12-09",
+  "refreshed_on": "2026-12-10",
   "policy": {
     "source_of_truth": "versions.env",
     "maintenance": "Version changes require a reviewed inventory and notice update in the same pull request.",
@@ -370,12 +370,12 @@
       "id": "python-cli-filelock",
       "name": "filelock",
       "image_scope": "both",
-      "version": "4.3.3",
-      "source": "https://pypi.org/project/filelock/4.3.3/",
+      "version": "4.4.1",
+      "source": "https://pypi.org/project/filelock/4.4.1/",
       "license": "MIT",
       "notices": [
         {
-          "path": "components/python-clis/filelock-4.3.3/",
+          "path": "components/python-clis/filelock-4.4.1/",
           "source": "artifact"
         }
       ]
@@ -440,12 +440,12 @@
       "id": "python-cli-platformdirs",
       "name": "platformdirs",
       "image_scope": "both",
-      "version": "4.14.9",
-      "source": "https://pypi.org/project/platformdirs/4.14.9/",
+      "version": "4.14.10",
+      "source": "https://pypi.org/project/platformdirs/4.14.10/",
       "license": "MIT",
       "notices": [
         {
-          "path": "components/python-clis/platformdirs-4.14.9/",
+          "path": "components/python-clis/platformdirs-4.14.10/",
           "source": "artifact"
         }
       ]
@@ -512,12 +512,12 @@
       "id": "python-cli-python-discovery",
       "name": "python-discovery",
       "image_scope": "both",
-      "version": "1.9.10",
-      "source": "https://pypi.org/project/python-discovery/1.9.10/",
+      "version": "1.9.11",
+      "source": "https://pypi.org/project/python-discovery/1.9.11/",
       "license": "MIT",
       "notices": [
         {
-          "path": "components/python-clis/python-discovery-1.9.10/",
+          "path": "components/python-clis/python-discovery-1.9.11/",
           "source": "artifact"
         }
       ]
@@ -555,12 +555,12 @@
       "id": "python-cli-virtualenv",
       "name": "virtualenv",
       "image_scope": "both",
-      "version": "21.16.0",
-      "source": "https://pypi.org/project/virtualenv/21.16.0/",
+      "version": "21.17.0",
+      "source": "https://pypi.org/project/virtualenv/21.17.0/",
       "license": "MIT",
       "notices": [
         {
-          "path": "components/python-clis/virtualenv-21.16.0/",
+          "path": "components/python-clis/virtualenv-21.17.0/",
           "source": "artifact"
         }
       ],

@@ -36,7 +36,7 @@ url = "https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-x64.tar.gz"
 version = "4.7.0"
 backend = "pypi:pre-commit"
 specifiers = ["4.7.0"]
-uv = { path = ".mise/locks/pypi-pre-commit/4.7.0~70495040", digest = "sha256:657d1cdddd3bd553ebc8985acc62da27853d8997de5b428cf2e9e37236397129" }
+uv = { path = ".mise/locks/pypi-pre-commit/4.7.0~70495040", digest = "sha256:b9301cce68cab5d9ae0fa4f8834686f156f79393a278416e38ef01fbc3ec6e23" }
 
 [tools."pypi:pre-commit".options]
 python = "3.14.11"

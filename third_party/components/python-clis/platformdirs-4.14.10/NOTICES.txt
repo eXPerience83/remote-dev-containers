@@ -1,5 +1,5 @@
 
-===== platformdirs-4.14.9-py3-none-any.whl/platformdirs-4.14.9.dist-info/licenses/LICENSE =====
+===== platformdirs-4.14.10-py3-none-any.whl/platformdirs-4.14.10.dist-info/licenses/LICENSE =====
 MIT License
 
 Copyright (c) 2010-202x The platformdirs developers
