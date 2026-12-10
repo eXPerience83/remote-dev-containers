@@ -169,20 +169,33 @@ class BrowserArchiveContractTests(unittest.TestCase):
     def test_external_mount_is_exact_writable_and_executable(self):
         root = installer.BROWSER_ROOT
         valid = f"10 1 0:42 / {root} rw,nosuid,nodev - zfs pool rw"
-        self.assertTrue(installer.external_mount_allowed(root, valid))
-        for bad in (valid.replace(" rw,", " ro,"),
-                    valid.replace("nodev", "nodev,noexec"),
-                    valid.replace(str(root), str(root / "nested")),
-                    valid + "\n" + valid, ""):
+        self.assertIsNone(installer.external_mount_problem(root, valid))
+        for bad, reason in (
+            (valid.replace(" rw,", " ro,"), "read-only"),
+            (valid.replace("nodev", "nodev,noexec"), "noexec"),
+            (valid.replace(str(root), str(root / "nested")), "missing dedicated mount"),
+            (valid + "\n" + valid, "ambiguous stacked mounts"),
+            ("", "missing dedicated mount"),
+        ):
             with self.subTest(bad=bad):
-                self.assertFalse(installer.external_mount_allowed(root, bad))
+                self.assertIn(reason, installer.external_mount_problem(root, bad))
+
+    def test_missing_revision_is_reported_as_not_installed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "chromium_headless_shell-1255"
+            with self.assertRaisesRegex(installer.InvalidBrowserArchive, "not installed"):
+                installer.verify_tree(root, {}, owner=os.getuid())
+            self.assertFalse(root.exists())
+            root.symlink_to(Path(tmp) / "missing")
+            with self.assertRaisesRegex(installer.InvalidBrowserArchive, "unsafe browser payload"):
+                installer.verify_tree(root, {}, owner=os.getuid())
 
     def test_external_lock_rejects_concurrent_install(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             root.chmod(0o755)
             with (mock.patch.dict(os.environ, {"REMOTE_DEV_ROLE": "codex"}),
-                  mock.patch.object(installer, "external_mount_allowed", return_value=True),
+                  mock.patch.object(installer, "external_mount_problem", return_value=None),
                   mock.patch.object(installer, "checked_entry", return_value=root.stat())):
                 with installer.locked_external_root(root):
                     with self.assertRaisesRegex(installer.InvalidBrowserArchive, "another browser"):

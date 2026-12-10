@@ -179,8 +179,13 @@ def tree_identity(root: Path, *, owner: int = 0) -> dict:
     The browser UID cannot write this tree; host/container root is trusted.
     The immutable reference is generated only from a SHA-256 verified ZIP.
     """
-    _check(stat.S_ISDIR(checked_entry(root, owner).st_mode),
-           "missing browser payload directory")
+    try:
+        info = checked_entry(root, owner)
+    except FileNotFoundError as exc:
+        raise InvalidBrowserArchive(
+            "reviewed browser not installed; use the explicit installation menu"
+        ) from exc
+    _check(stat.S_ISDIR(info.st_mode), "missing browser payload directory")
     pending = [root]
     files = {}
     total = 0
@@ -255,20 +260,29 @@ def install_one(root: Path, name: str, entry: dict, expected: dict | None) -> No
         shutil.rmtree(scratch, ignore_errors=True)
 
 
-def external_mount_allowed(root: Path, mountinfo: str) -> bool:
-    """Require one exact writable, executable mount at the fixed asset root."""
+def external_mount_problem(root: Path, mountinfo: str) -> str | None:
+    """Explain why the exact browser mount is unsuitable without exposing host paths."""
     matches = [fields for line in mountinfo.splitlines()
                if len(fields := line.split()) >= 7 and fields[4] == str(root)]
-    return (len(matches) == 1 and "rw" in matches[0][5].split(",")
-            and "noexec" not in matches[0][5].split(","))
+    if not matches:
+        return "missing dedicated mount; migrate the host data layout and Compose"
+    if len(matches) != 1:
+        return "ambiguous stacked mounts; inspect the deployed Compose"
+    options = matches[0][5].split(",")
+    if "rw" not in options or "ro" in options:
+        return "read-only mount; inspect the browser bind and its host filesystem"
+    if "noexec" in options:
+        return "noexec mount; use dedicated executable browser storage"
+    return None
 
 
 @contextmanager
 def locked_external_root(root: Path):
     _check(os.environ.get("REMOTE_DEV_ROLE") in {"codex", "antigravity"},
            "external browser installation requires an agent role")
-    _check(external_mount_allowed(root, Path("/proc/self/mountinfo").read_text()),
-           "external browser storage requires a dedicated writable, executable mount")
+    problem = external_mount_problem(root, Path("/proc/self/mountinfo").read_text())
+    _check(problem is None,
+           f"external browser storage requires a dedicated writable, executable mount: {problem}")
     _check(stat.S_IMODE(checked_entry(root, 0).st_mode) == 0o755,
            "external browser mount must be root-owned with mode 0755")
     fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)

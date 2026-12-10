@@ -27,6 +27,7 @@ Maintenance source cut for AMD64, single-user, private-network deployments (#462
 ### Added / changed
 
 - Keep Playwright MCP/Core in the image; move Chromium Headless Shell to explicit, verified installation via the shared MCP menu and dedicated per-role persistent browser mounts (#435–#440). No automatic browser download at agent startup. Existing installations must follow the host layout/preflight and TrueNAS ACL instructions in the [browser guide](docs/browser-automation.md); retain the prior image and Compose for rollback. The disposable pilot passed; full migrated deployment and cross-version rollback are not claimed.
+- Clarify missing browser mount and not-installed diagnostics, TrueNAS migration and compatible Compose rollback; exercise separate host binds in CI and scope live MCP smoke checks to their own process tree (#468/#469).
 - Add an offline source-access guide to the existing About & licenses menu, with version-specific Ubuntu, Python and Berkeley DB archive links and checksum verification instructions (#426/#427/#432). Preserve ttyd native library, musl and compiler runtime notices (#434/#441).
 - Attach exact-run Stable publication reports and promotion journal automatically to the GitHub Release draft (#451); manual publication remains the owner's action.
 - Explain native tmux windows and safe parallel project work in both user guides (#450).

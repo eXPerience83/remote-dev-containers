@@ -219,6 +219,7 @@ jobs:
       - name: Build and smoke test
         env:
           REMOTE_DEV_TEST_EXCHANGE: "1"
+          REMOTE_DEV_TEST_BROWSER_BIND_ROOT: ${{ runner.temp }}
         run: PLATFORM=linux/amd64 ./scripts/build-local.sh
 
       - name: Lint publication workflows
