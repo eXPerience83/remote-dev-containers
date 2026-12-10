@@ -11,6 +11,7 @@ Scope: issue #357, follow-up to the **actual TrueNAS Edge screenshots** showing 
 | Main 3 Projects → 1 Select → project picker | Shared collection validation | Same implementation; role-private workspace | Picker shows **0 Back**; old N+1 alias is accepted; selected project returns to main |
 | Main 3 → 2 Create | Shared project-safe create helper | Same | Read project name; on success select it and return to main; failures stay in Projects |
 | Main 3 → 3 Delete → project picker | Shared project boundary and deletion | Same | Confirm by typing the **exact project name**, including whitespace-sensitive matching; spaces/tabs, incorrect names and EOF cannot delete anything. Immediate activity notice, elapsed time and distinct outcome; Ctrl+C may leave partial deletion. Return to Projects after success or interruption |
+| Main 3 → 5 Disk usage | Read-only role-private project inventory | Same | Explicit measurement, sorted allocated sizes, filesystem available and total if complete; Ctrl+C cancels. No symlink traversal or mounted projects. Not physical ZFS usage; shared hardlinks counted once. |
 | Main 3 → 0 Back | No mutation | Same | Return to main; old Projects 4 alias accepted invisibly |
 | Main 4 Approval → 1 Configured | One-launch override cleared | Same | No persistent write; returns to main |
 | Main 4 → 2 Autonomous | One-launch override | Same | No persistent write; returns to main |
