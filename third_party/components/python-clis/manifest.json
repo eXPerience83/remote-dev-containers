@@ -49,20 +49,20 @@
         "NOTICES.txt": "d470d3117d22149ff3c5703a9f83ef88e960d10a09346473f884e416b5ec7b54"
       }
     },
-    "filelock-4.3.3": {
+    "filelock-4.4.1": {
       "name": "filelock",
-      "version": "4.3.3",
+      "version": "4.4.1",
       "license": "MIT",
       "wheels": [
         {
-          "url": "https://files.pythonhosted.org/packages/89/27/26e0ff3ad56081f0b33527ca308ff7ca75bbb6783013f63ba4f1f6cfa894/filelock-4.3.3-py3-none-any.whl",
-          "hash": "sha256:a03c1dac54ffe24bd0e8478b37aa19d8f89186a9ccc90e2acac88ad809deb3b3",
-          "size": 245561,
-          "upload-time": "2026-12-04T18:20:47.249Z"
+          "url": "https://files.pythonhosted.org/packages/b1/af/702b9af161ea5a01c5317d045c2197ffa16e7930baf6af2eb624703be4ac/filelock-4.4.1-py3-none-any.whl",
+          "hash": "sha256:ad75cb203ffab4d77b81f1f11fa50bde1000738861b75e86aa28e101c2616e97",
+          "size": 245478,
+          "upload-time": "2026-12-09T04:12:02.912Z"
         }
       ],
       "notices": {
-        "NOTICES.txt": "9910588e9dd3bff09e3df8001c2f6be1badc222582824466dec1ed59c5112466"
+        "NOTICES.txt": "403e682f765faa011ca2d63a9e56cff7065f36f85952a171a79d83381aa8f152"
       }
     },
     "identify-2.6.20": {
@@ -129,20 +129,20 @@
         "NOTICES.txt": "c996ec07266d76ae0f2c4ae4f4edb51c48c5eb65e464a87e1acd815e3215ca26"
       }
     },
-    "platformdirs-4.14.9": {
+    "platformdirs-4.14.10": {
       "name": "platformdirs",
-      "version": "4.14.9",
+      "version": "4.14.10",
       "license": "MIT",
       "wheels": [
         {
-          "url": "https://files.pythonhosted.org/packages/3b/e7/fc53dfd2f9469cce9be9c58385bdcdb5087e790c135c9dadd4cc8401bb3d/platformdirs-4.14.9-py3-none-any.whl",
-          "hash": "sha256:d0d3a23e7ff282cfa94b77f5a22b81030dcb68ba0430f90c74f4bd8d090782ea",
-          "size": 94272,
-          "upload-time": "2026-11-27T20:53:43.511Z"
+          "url": "https://files.pythonhosted.org/packages/30/d1/e53f93d1c9aa896c5ac3519fe96f159a04b7f2c141ffe44c5791014ea0ac/platformdirs-4.14.10-py3-none-any.whl",
+          "hash": "sha256:07e98f10d92bf06a67da3ed7c0ddaf972b44d2325294e42e63bf7ac56eb98207",
+          "size": 94491,
+          "upload-time": "2026-12-09T02:06:04.913Z"
         }
       ],
       "notices": {
-        "NOTICES.txt": "db87f9b5b1cba1323a1f7ac9d0a5656545dbb3c6d6fceda15ccdc982b67a48ed"
+        "NOTICES.txt": "39dd0f2e8100816b98d70e06f5fd6bd8ecb89ae8f40fe7454d67bd7e14d81fac"
       }
     },
     "pluggy-1.7.0": {
@@ -209,20 +209,20 @@
         "NOTICES.txt": "1999c92a2fe8543295af05a6d819c28daf5db220e21f9df1eeddcf077877eeca"
       }
     },
-    "python-discovery-1.9.10": {
+    "python-discovery-1.9.11": {
       "name": "python-discovery",
-      "version": "1.9.10",
+      "version": "1.9.11",
       "license": "MIT",
       "wheels": [
         {
-          "url": "https://files.pythonhosted.org/packages/e7/2d/2ad82a254f697b28910aa18f461ad417c900e49d66c057b8cc8fcc72746c/python_discovery-1.9.10-py3-none-any.whl",
-          "hash": "sha256:c58a4bdba347a890db32a2d715025aa7445436dddd117614f1199de00a3d04b9",
-          "size": 100527,
-          "upload-time": "2026-12-04T15:44:01.173Z"
+          "url": "https://files.pythonhosted.org/packages/6a/4c/f77aa7340efc95219c48ff34a4c9f7f34808220b32e1ad7258b54c2c5e2f/python_discovery-1.9.11-py3-none-any.whl",
+          "hash": "sha256:d6807cc4100f1479bf06e0758bccd07e51781da9562cae90ab24252516f0fc66",
+          "size": 100854,
+          "upload-time": "2026-12-09T00:03:37.999Z"
         }
       ],
       "notices": {
-        "NOTICES.txt": "2651e51cf31e5974b2e57fe273fe7ad7608ab910a1add87fe3690c5874cda49f"
+        "NOTICES.txt": "3acedeae4f9e28f0d3d251ba6414b65835c10defb37b16f2d5d476527d6f79cf"
       }
     },
     "pyyaml-6.0.4": {
@@ -269,20 +269,20 @@
         "NOTICES.txt": "04a9e7d62a9ce7d160c8fb33abad026c65850b25591ed57ee437053aec829efc"
       }
     },
-    "virtualenv-21.16.0": {
+    "virtualenv-21.17.0": {
       "name": "virtualenv",
-      "version": "21.16.0",
+      "version": "21.17.0",
       "license": "MIT",
       "wheels": [
         {
-          "url": "https://files.pythonhosted.org/packages/54/9e/8fdc6e0fcd22b79a51f527651db33235c377fb0e56f7f0c465da57aca472/virtualenv-21.16.0-py3-none-any.whl",
-          "hash": "sha256:99bff8fa0105f9a18ce53d2e5e64c9c5a9014c085df3789634f794e347677623",
-          "size": 3010829,
-          "upload-time": "2026-12-05T04:35:34.37Z"
+          "url": "https://files.pythonhosted.org/packages/5f/8b/d80188e843199c927159738580335ee02c72eaeee21ad0a159b593294838/virtualenv-21.17.0-py3-none-any.whl",
+          "hash": "sha256:3556e39823d66ebc10ee1bb9e946613b4cec6d0ebc9ee1faa094c266cdeb0143",
+          "size": 3011780,
+          "upload-time": "2026-12-09T02:48:31.659Z"
         }
       ],
       "notices": {
-        "NOTICES.txt": "71347321c2a8b962aa77e697d0a690f4fc86854d64bf4062267735b53303b734"
+        "NOTICES.txt": "cc289b9f305a5b549367c85ee89ac61bdcf5fca7704472b3285e95765579ff3c"
       }
     }
   }
