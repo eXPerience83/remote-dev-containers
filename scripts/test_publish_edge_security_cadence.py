@@ -172,16 +172,20 @@ def validate_source_recovery_boundary() -> None:
     require("github.event_name == 'workflow_run'" in inspect and
             "github.event_name == 'workflow_dispatch'" not in inspect,
             "manual App verification must not authorize Edge retry")
-    require(workflow.count("secrets.SOURCE_RECOVERY_PRIVATE_KEY") == 2 and
-            archive.count("secrets.SOURCE_RECOVERY_PRIVATE_KEY") == 2,
+    require(workflow.count("secrets.SOURCE_RECOVERY_PRIVATE_KEY") == 1 and
+            archive.count("secrets.SOURCE_RECOVERY_PRIVATE_KEY") == 1,
             "App secret belongs only to archive job")
     require("actions: write" not in archive and "packages: write" not in workflow and
             "contents: write" not in workflow, "no local write permission in archive job")
     require("github.actor_id == '16572400'" in archive and
             "github.triggering_actor == 'eXPerience83'" in archive,
             "only the owner can verify manually")
-    require("permission-metadata: read" in archive and "repositories: third-party-sources" in archive
-            and "permission-actions: write" in archive, "explicit App token scopes")
+    require(archive.count("uses: actions/create-github-app-token@") == 1 and
+            "repositories: third-party-sources" in archive and
+            "permission-actions: write" in archive and "installation/repositories?per_page=100" in archive,
+            "only one explicitly scoped App token, never a full-installation token")
+    require("github.event_name == 'workflow_run' && needs.inspect.result" in archive,
+            "cron never repeatedly dispatches the archive; it remains a read-only discovery/retry fallback")
     require("steps.check.outputs.archive_run_id == needs.inspect.outputs.archive_run_id" in archive and
             "steps.check.outputs.source == needs.inspect.outputs.source" in archive and
             "steps.check.outputs.attempt == needs.inspect.outputs.attempt" in archive,
