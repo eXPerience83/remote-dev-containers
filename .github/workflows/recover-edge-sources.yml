@@ -9,6 +9,7 @@ on:
     branches: [main]
   schedule:
     - cron: "23,53 * * * *"
+  workflow_dispatch: # Owner-only App verification; never retries or publishes.
 
 permissions: {}
 
@@ -21,8 +22,149 @@ jobs:
     if: >-
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'schedule' ||
-       (github.event.workflow_run.conclusion == 'failure' &&
+       (github.event_name == 'workflow_run' &&
+        github.event.workflow_run.conclusion == 'failure' &&
         github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run_id: ${{ steps.check.outputs.run_id }}
+      archive_run_id: ${{ steps.check.outputs.archive_run_id }}
+      source: ${{ steps.check.outputs.source }}
+      attempt: ${{ steps.check.outputs.attempt }}
+    steps:
+      - name: Check public archive and trusted latest failure
+        id: check
+        uses: eXPerience83/third-party-sources/.github/actions/recover-edge@d43e7c1dccf6f329f53edfa090f8f38678eda773
+
+  archive:
+    needs: inspect
+    if: >-
+      ${{ !cancelled() && github.ref == 'refs/heads/main' &&
+      github.repository == 'eXPerience83/remote-dev-containers' &&
+      ((github.event_name == 'workflow_dispatch' && github.actor_id == '16572400' &&
+        github.triggering_actor == 'eXPerience83') ||
+       (needs.inspect.result == 'success' && needs.inspect.outputs.archive_run_id != '' &&
+        needs.inspect.outputs.run_id == '')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Recheck the exact missing-source incident
+        id: check
+        if: github.event_name != 'workflow_dispatch'
+        uses: eXPerience83/third-party-sources/.github/actions/recover-edge@d43e7c1dccf6f329f53edfa090f8f38678eda773
+      - name: Authorize only the same archive request or owner verification
+        id: gate
+        if: >-
+          github.event_name == 'workflow_dispatch' ||
+          (steps.check.outputs.archive_run_id == needs.inspect.outputs.archive_run_id &&
+           steps.check.outputs.source == needs.inspect.outputs.source &&
+           steps.check.outputs.attempt == needs.inspect.outputs.attempt &&
+           steps.check.outputs.run_id == '')
+        run: echo "proceed=true" >> "$GITHUB_OUTPUT"
+      # Only on explicit owner verification: inspect the entire installation's
+      # repository list using a metadata-only token. Never dispatch with it.
+      - name: Create metadata-only installation inspection token
+        if: github.event_name == 'workflow_dispatch' && steps.gate.outputs.proceed == 'true'
+        id: scope
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.SOURCE_RECOVERY_CLIENT_ID }}
+          private-key: ${{ secrets.SOURCE_RECOVERY_PRIVATE_KEY }}
+          owner: eXPerience83
+          permission-metadata: read
+      - name: Verify the full installation repository scope
+        if: github.event_name == 'workflow_dispatch' && steps.gate.outputs.proceed == 'true'
+        env:
+          GH_TOKEN: ${{ steps.scope.outputs.token }}
+          APP_SLUG: ${{ steps.scope.outputs.app-slug }}
+        run: |
+          set -euo pipefail
+          [[ "$APP_SLUG" == "experience83-source-recovery" ]]
+          timeout 30s gh api --paginate --slurp 'installation/repositories?per_page=100' |
+            jq -e 'length == 1 and .[0].total_count == 1 and
+                   (.[0].repositories | length == 1 and .[0].id == 1484505019 and
+                    (.[0].full_name | ascii_downcase) == "experience83/third-party-sources")' >/dev/null
+          echo "Verified installation repository scope: third-party-sources only."
+      - name: Create short-lived source archive dispatch token
+        if: steps.gate.outputs.proceed == 'true'
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.SOURCE_RECOVERY_CLIENT_ID }}
+          private-key: ${{ secrets.SOURCE_RECOVERY_PRIVATE_KEY }}
+          owner: eXPerience83
+          repositories: third-party-sources
+          permission-actions: write
+      - name: Dispatch the fixed source workflow and await its exact run
+        if: steps.gate.outputs.proceed == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+          VERIFY_ONLY: ${{ github.event_name == 'workflow_dispatch' }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REPOSITORY" == "eXPerience83/remote-dev-containers" &&
+             "$GITHUB_REF" == "refs/heads/main" &&
+             "$APP_SLUG" == "experience83-source-recovery" &&
+             "$VERIFY_ONLY" =~ ^(true|false)$ ]]
+          target="repos/eXPerience83/third-party-sources"
+          workflow="$target/actions/workflows/archive-ubuntu.yml"
+          timeout 30s gh api "$workflow" |
+            jq -e '.id == 443791133 and .state == "active" and
+                   .path == ".github/workflows/archive-ubuntu.yml"' >/dev/null
+          # API version returns the exact run ID, avoiding searches by time or actor.
+          # Never resend the POST on timeout or ambiguous response.
+          run_id="$(jq -nc --argjson dry "$VERIFY_ONLY"             '{ref:"main",inputs:{package:"",version:"",pocket:"",component:"",snapshot:"",dry_run:$dry}}' |
+            timeout 30s gh api --method POST -H 'X-GitHub-Api-Version: 2026-03-10'               "$workflow/dispatches" --input - | jq -er '.workflow_run_id | select(type == "number" and . > 0)')"
+          [[ "$run_id" =~ ^[1-9][0-9]*$ ]]
+          echo "Source archive run: https://github.com/eXPerience83/third-party-sources/actions/runs/$run_id"
+          # Bound API polling, no further dispatch; cron remains a fallback.
+          deadline=$((SECONDS + 2880))
+          errors=0
+          sleep 5
+          while (( SECONDS < deadline )); do
+            if ! run="$(timeout 30s gh api "$target/actions/runs/$run_id")"; then
+              errors=$((errors + 1))
+              if (( errors >= 3 )); then exit 1; fi
+              sleep 20
+              continue
+            fi
+            errors=0
+            jq -e --argjson id "$run_id" '
+              .id == $id and .workflow_id == 443791133 and
+              .repository.id == 1484505019 and .head_repository.id == 1484505019 and
+              .event == "workflow_dispatch" and .head_branch == "main" and
+              (.path | split("@")[0]) == ".github/workflows/archive-ubuntu.yml" and
+              .actor.id == 367443821 and .triggering_actor.id == 367443821 and .run_attempt == 1
+            ' <<< "$run" >/dev/null
+            if [[ "$(jq -r '.status' <<< "$run")" == completed ]]; then
+              jq -e '.conclusion == "success"' <<< "$run" >/dev/null
+              if [[ "$VERIFY_ONLY" == true ]]; then
+                timeout 30s gh api "$target/actions/runs/$run_id/jobs?per_page=100" |
+                  jq -e '.total_count == 2 and
+                         ([.jobs[] | select(.name == "test" and .conclusion == "success")] | length == 1) and
+                         ([.jobs[] | select(.name == "archive" and .conclusion == "skipped")] | length == 1)' >/dev/null
+                echo "App key and scoped Actions write validated by read-only discovery dispatch; archive skipped."
+              fi
+              exit 0
+            fi
+            sleep 20
+          done
+          echo "::error::Timed out waiting for the exact archive run; cron remains the fallback."
+          exit 1
+
+  after_archive:
+    needs: [inspect, archive]
+    if: >-
+      ${{ !cancelled() && needs.inspect.result == 'success' &&
+      needs.inspect.outputs.archive_run_id != '' && needs.archive.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -33,13 +175,20 @@ jobs:
       source: ${{ steps.check.outputs.source }}
       attempt: ${{ steps.check.outputs.attempt }}
     steps:
-      - name: Check public archive and trusted latest failure
+      - name: Verify the public catalog again after archiving
         id: check
-        uses: eXPerience83/third-party-sources/.github/actions/recover-edge@dd4c6dd6ac4d644ae4fecf6f7e8d13a639ca7328
+        uses: eXPerience83/third-party-sources/.github/actions/recover-edge@d43e7c1dccf6f329f53edfa090f8f38678eda773
 
   retry:
-    needs: inspect
-    if: needs.inspect.outputs.run_id != ''
+    needs: [inspect, archive, after_archive]
+    if: >-
+      ${{ !cancelled() && needs.inspect.result == 'success' &&
+      ((needs.inspect.outputs.run_id != '' && needs.archive.result == 'skipped') ||
+       (needs.after_archive.result == 'success' &&
+        needs.after_archive.outputs.run_id == needs.inspect.outputs.archive_run_id &&
+        needs.after_archive.outputs.run_id != '' &&
+        needs.after_archive.outputs.source == needs.inspect.outputs.source &&
+        needs.after_archive.outputs.attempt == needs.inspect.outputs.attempt)) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -49,7 +198,7 @@ jobs:
       - name: Revalidate and retry only the failed Edge run
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ needs.inspect.outputs.run_id }}
+          RUN_ID: ${{ needs.inspect.outputs.run_id || needs.after_archive.outputs.run_id }}
           SOURCE: ${{ needs.inspect.outputs.source }}
           ATTEMPT: ${{ needs.inspect.outputs.attempt }}
         run: |
