@@ -10,6 +10,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 <!-- remote-dev-upstream-refreshes -->
 
+- 2026-12-09 — Codex CLI 0.174.0 → 0.175.0; mise 2026.12.5 → 2026.12.6; Python 3.14.10 → 3.14.11; Python 3.15 3.15.2 → 3.15.3; Node.js 24.23.0 → 24.24.0; Context7 CLI (transient) 0.13.2 → 0.13.3.
+
 ### Renovate image refreshes
 
 <!-- remote-dev-renovate-runtime-refreshes:start -->

@@ -47,7 +47,7 @@
     },
     {
       "id": "codex-cli",
-      "version": "rust-v0.174.0",
+      "version": "rust-v0.175.0",
       "packaging": "tar.gz",
       "repository_notices": [
         {
@@ -64,16 +64,16 @@
       "architecture_legal_sets_equal": true,
       "architectures": {
         "amd64": {
-          "asset_url": "https://github.com/openai/codex/releases/download/rust-v0.174.0/codex-x86_64-unknown-linux-musl.tar.gz",
-          "asset_sha256": "f724403204e9c42ce4d4f7d4a3de15b1d7aadb267cd0dd86e1f8d6e6da54aca1",
-          "asset_size": 116702170,
+          "asset_url": "https://github.com/openai/codex/releases/download/rust-v0.175.0/codex-x86_64-unknown-linux-musl.tar.gz",
+          "asset_sha256": "9ed2110b4f0a2792faa7ee5a6bec2c56c14204470affbdef0f03c4c184299c42",
+          "asset_size": 117338284,
           "archive_member_count": 1,
           "legal_members": []
         },
         "arm64": {
-          "asset_url": "https://github.com/openai/codex/releases/download/rust-v0.174.0/codex-aarch64-unknown-linux-musl.tar.gz",
-          "asset_sha256": "0e9d1672dababe7ff0acdb78126d44faefaba7481805e7f1adad6f96e371275f",
-          "asset_size": 118341914,
+          "asset_url": "https://github.com/openai/codex/releases/download/rust-v0.175.0/codex-aarch64-unknown-linux-musl.tar.gz",
+          "asset_sha256": "c0a23098ae235cb4336e04fe86a19dc0ffc81bcbcc07f7c1cc5e39dc88e11bad",
+          "asset_size": 119105757,
           "archive_member_count": 1,
           "legal_members": []
         }
@@ -81,7 +81,7 @@
     },
     {
       "id": "codex-code-mode-host",
-      "version": "rust-v0.174.0",
+      "version": "rust-v0.175.0",
       "packaging": "tar.gz",
       "repository_notices": [
         {
@@ -98,16 +98,16 @@
       "architecture_legal_sets_equal": true,
       "architectures": {
         "amd64": {
-          "asset_url": "https://github.com/openai/codex/releases/download/rust-v0.174.0/codex-code-mode-host-x86_64-unknown-linux-musl.tar.gz",
-          "asset_sha256": "9cdd310f36f72e7cab61856a9e21820512235bd41923eab1f86cf73623d11e74",
-          "asset_size": 23121217,
+          "asset_url": "https://github.com/openai/codex/releases/download/rust-v0.175.0/codex-code-mode-host-x86_64-unknown-linux-musl.tar.gz",
+          "asset_sha256": "be7a350db0abde72fe8a945f8939852b5ef4390dc3e12be0aaa7043f23bf2bca",
+          "asset_size": 23138233,
           "archive_member_count": 1,
           "legal_members": []
         },
         "arm64": {
-          "asset_url": "https://github.com/openai/codex/releases/download/rust-v0.174.0/codex-code-mode-host-aarch64-unknown-linux-musl.tar.gz",
-          "asset_sha256": "3aa036ef5704bd69b6a879a2cd660269fb34419423773fbbe0fe491109b25198",
-          "asset_size": 23417627,
+          "asset_url": "https://github.com/openai/codex/releases/download/rust-v0.175.0/codex-code-mode-host-aarch64-unknown-linux-musl.tar.gz",
+          "asset_sha256": "04f160c7fe00678cbd307dee2287d30bfd04327a25fb6be945966c4bfa091611",
+          "asset_size": 23437862,
           "archive_member_count": 1,
           "legal_members": []
         }
@@ -144,7 +144,7 @@
     },
     {
       "id": "mise",
-      "version": "2026.12.5",
+      "version": "2026.12.6",
       "packaging": "raw-binary",
       "repository_notices": [
         {
@@ -156,16 +156,16 @@
       "architecture_legal_sets_equal": true,
       "architectures": {
         "amd64": {
-          "asset_url": "https://github.com/jdx/mise/releases/download/v2026.12.5/mise-v2026.12.5-linux-x64",
-          "asset_sha256": "144e9d71401f86e975375a1b466e8ee419f2e0c3f7a5d5d217e436545e1cc624",
-          "asset_size": 205352896,
+          "asset_url": "https://github.com/jdx/mise/releases/download/v2026.12.6/mise-v2026.12.6-linux-x64",
+          "asset_sha256": "78c52668fc94bc7e4b82a902f9a192f80296edd7a04990c4ff4da47d174ccdef",
+          "asset_size": 205841296,
           "archive_member_count": null,
           "legal_members": []
         },
         "arm64": {
-          "asset_url": "https://github.com/jdx/mise/releases/download/v2026.12.5/mise-v2026.12.5-linux-arm64",
-          "asset_sha256": "6a229559d0f862ab0d336bea6878fe969b4833c3ee334506fb1c9b20c65365c6",
-          "asset_size": 175555456,
+          "asset_url": "https://github.com/jdx/mise/releases/download/v2026.12.6/mise-v2026.12.6-linux-arm64",
+          "asset_sha256": "1ce80ad2b79f13e322c33ae25ecb221b1951fc25c85d5c52a19d05d5d6772395",
+          "asset_size": 176727632,
           "archive_member_count": null,
           "legal_members": []
         }
