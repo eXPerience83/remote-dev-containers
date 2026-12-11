@@ -1,5 +1,5 @@
 
-===== filelock-4.4.1-py3-none-any.whl/filelock-4.4.1.dist-info/licenses/LICENSE =====
+===== filelock-4.4.2-py3-none-any.whl/filelock-4.4.2.dist-info/licenses/LICENSE =====
 MIT License
 
 Copyright (c) 2025 Bernát Gábor and contributors

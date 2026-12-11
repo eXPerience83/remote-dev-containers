@@ -6,8 +6,8 @@ lockfile_platforms = ["linux-x64", "linux-arm64"]
 [tools]
 python = ["3.14.11", "3.15.3"]
 node = "24.24.0"
-uv = "0.13.13"
-"pypi:ruff" = { version = "0.17.6", python = "3.14.11" }
+uv = "0.13.14"
+"pypi:ruff" = { version = "0.17.7", python = "3.14.11" }
 "pypi:pytest" = { version = "9.2.0", python = "3.14.11" }
 "pypi:pre-commit" = { version = "4.7.0", python = "3.14.11" }
 yq = "4.54.3"

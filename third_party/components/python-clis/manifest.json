@@ -33,36 +33,36 @@
         "NOTICES.txt": "ab0aa481faf6dff9d7f1637194e6a0cef7931a90bfacb8601963ec163323be91"
       }
     },
-    "distlib-0.4.4": {
+    "distlib-0.4.5": {
       "name": "distlib",
-      "version": "0.4.4",
-      "license": "PSF-2.0",
+      "version": "0.4.5",
+      "license": "Python-2.0.1",
       "wheels": [
         {
-          "url": "https://files.pythonhosted.org/packages/c1/2b/238f02a4927fa2e27aa995371d240a468b52e42eae44a678434aff736b38/distlib-0.4.4-py2.py3-none-any.whl",
-          "hash": "sha256:cf09d55b1e85a89576b036aeb71550bfd68320f3f21761ca329eadadad918638",
-          "size": 472099,
-          "upload-time": "2026-10-16T13:56:32.053Z"
+          "url": "https://files.pythonhosted.org/packages/1d/d5/c1a09b870fda9602ec8fd697dbf9db64c326221326739df18e40dc3c8e25/distlib-0.4.5-py2.py3-none-any.whl",
+          "hash": "sha256:5ecb9de421959c555a9c322614685c4584c5875030047663ae54042ffca80a61",
+          "size": 474094,
+          "upload-time": "2026-12-10T09:04:46.775Z"
         }
       ],
       "notices": {
-        "NOTICES.txt": "d470d3117d22149ff3c5703a9f83ef88e960d10a09346473f884e416b5ec7b54"
+        "NOTICES.txt": "0a191c2853e35878950fbbc4f171f5b6587e83c037f6f78a3dfec78de1dfe514"
       }
     },
-    "filelock-4.4.1": {
+    "filelock-4.4.2": {
       "name": "filelock",
-      "version": "4.4.1",
+      "version": "4.4.2",
       "license": "MIT",
       "wheels": [
         {
-          "url": "https://files.pythonhosted.org/packages/b1/af/702b9af161ea5a01c5317d045c2197ffa16e7930baf6af2eb624703be4ac/filelock-4.4.1-py3-none-any.whl",
-          "hash": "sha256:ad75cb203ffab4d77b81f1f11fa50bde1000738861b75e86aa28e101c2616e97",
-          "size": 245478,
-          "upload-time": "2026-12-09T04:12:02.912Z"
+          "url": "https://files.pythonhosted.org/packages/9a/79/1d12bfbd90d57f163e456ee402d6624255077ad704484b03725dd0a84fa6/filelock-4.4.2-py3-none-any.whl",
+          "hash": "sha256:6387bd4d45630542a034e393a66e014c9b65a31c5f384b8bdbe383084d9ff55d",
+          "size": 248434,
+          "upload-time": "2026-12-10T00:55:43.286Z"
         }
       ],
       "notices": {
-        "NOTICES.txt": "403e682f765faa011ca2d63a9e56cff7065f36f85952a171a79d83381aa8f152"
+        "NOTICES.txt": "4e687f4046081783cc6238fcfc270e1cda315b5777e108f4286800ec8e623f5e"
       }
     },
     "identify-2.6.20": {
@@ -247,42 +247,42 @@
         "NOTICES.txt": "0efa4a0ef044a1930a1c8b3c500b87fe7abadf0e11361059d6719dff8bbc8aa0"
       }
     },
-    "ruff-0.17.6": {
+    "ruff-0.17.7": {
       "name": "ruff",
-      "version": "0.17.6",
+      "version": "0.17.7",
       "license": "MIT",
       "wheels": [
         {
-          "url": "https://files.pythonhosted.org/packages/eb/11/f3032684dcb3a676d7924545153d76fb56f76753e038f2ea650b99c71bdf/ruff-0.17.6-py3-none-manylinux_2_17_aarch64.manylinux2014_aarch64.whl",
-          "hash": "sha256:435241c61af5909a022f76219d3d1bf24730dc1bf0acabb5ddf4b569ab3cbb30",
-          "size": 10271368,
-          "upload-time": "2026-11-19T15:55:59.654Z"
+          "url": "https://files.pythonhosted.org/packages/57/59/82afc5da655834dded062744bdcdf41c7b3ddb36fcf8efdc29bff99a5d01/ruff-0.17.7-py3-none-manylinux2014_aarch64.manylinux_2_17_aarch64.whl",
+          "hash": "sha256:41cd3bef2a845d39dbda78bebee7e5b87d69a22e21a095575be53cd847f55317",
+          "size": 10269702,
+          "upload-time": "2026-12-10T16:21:45.102Z"
         },
         {
-          "url": "https://files.pythonhosted.org/packages/be/48/3df7d81249fd69ee6a49519b149fb5d11e13118fd7d0e8d65329a237087b/ruff-0.17.6-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
-          "hash": "sha256:aa3b08254a732acba246891089a152c47c5733dc36b8ecb76ce8602f8326e5e4",
-          "size": 10645279,
-          "upload-time": "2026-11-19T15:56:09.785Z"
+          "url": "https://files.pythonhosted.org/packages/7f/91/9dba1e7cc912be9b9936688a48a49856bf3d5122a1f8120484c91eb8920a/ruff-0.17.7-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+          "hash": "sha256:2efb76d650e55ea77211887e8ebfad1ba419e289fe17ec2db543bdc07553489f",
+          "size": 10725178,
+          "upload-time": "2026-12-10T16:21:55.059Z"
         }
       ],
       "notices": {
-        "NOTICES.txt": "04a9e7d62a9ce7d160c8fb33abad026c65850b25591ed57ee437053aec829efc"
+        "NOTICES.txt": "bbe7ac174a4df697ab164ae6e23c2780eda629a3731567e4727c800efcc2c5bf"
       }
     },
-    "virtualenv-21.17.0": {
+    "virtualenv-21.17.3": {
       "name": "virtualenv",
-      "version": "21.17.0",
+      "version": "21.17.3",
       "license": "MIT",
       "wheels": [
         {
-          "url": "https://files.pythonhosted.org/packages/5f/8b/d80188e843199c927159738580335ee02c72eaeee21ad0a159b593294838/virtualenv-21.17.0-py3-none-any.whl",
-          "hash": "sha256:3556e39823d66ebc10ee1bb9e946613b4cec6d0ebc9ee1faa094c266cdeb0143",
-          "size": 3011780,
-          "upload-time": "2026-12-09T02:48:31.659Z"
+          "url": "https://files.pythonhosted.org/packages/16/83/2823838178d413f0df94897a26da827f539fbb40b139f86c6fcbb17d3d09/virtualenv-21.17.3-py3-none-any.whl",
+          "hash": "sha256:f5b1a2beba2fcb0c0c2a2eed7ba25af330f213d67b31eb6ffca64a3151fe7997",
+          "size": 3012291,
+          "upload-time": "2026-12-10T18:42:49.778Z"
         }
       ],
       "notices": {
-        "NOTICES.txt": "cc289b9f305a5b549367c85ee89ac61bdcf5fca7704472b3285e95765579ff3c"
+        "NOTICES.txt": "e9d1e1d5a8222c761cc011806e04d73ad59559d9a7be50ee5d6aaca6528fd122"
       }
     }
   }
