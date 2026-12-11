@@ -1,0 +1,14 @@
+{
+  "scope": "installed Ubuntu source identity comparison only",
+  "status": "matched",
+  "checked_release_tags": [
+    "ubuntu-2406eb4b31c6",
+    "ubuntu-7fe494b8b3cf",
+    "ubuntu-eb3d7eead939"
+  ],
+  "unavailable_sets_or_catalog": 0,
+  "required_pairs": 208,
+  "matched_pairs": 208,
+  "unmatched_pairs": [],
+  "source_access_verified": false
+}
