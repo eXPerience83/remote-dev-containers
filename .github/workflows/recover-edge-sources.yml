@@ -38,7 +38,7 @@ jobs:
     steps:
       - name: Check public archive and trusted latest failure
         id: check
-        uses: eXPerience83/third-party-sources/.github/actions/recover-edge@d43e7c1dccf6f329f53edfa090f8f38678eda773
+        uses: eXPerience83/third-party-sources/.github/actions/recover-edge@5c56e6b14af61395433f4fd96f6ec076ab2dbc88
 
   archive:
     needs: inspect
@@ -59,7 +59,7 @@ jobs:
       - name: Recheck the exact missing-source incident
         id: check
         if: github.event_name != 'workflow_dispatch'
-        uses: eXPerience83/third-party-sources/.github/actions/recover-edge@d43e7c1dccf6f329f53edfa090f8f38678eda773
+        uses: eXPerience83/third-party-sources/.github/actions/recover-edge@5c56e6b14af61395433f4fd96f6ec076ab2dbc88
       - name: Authorize only the same archive request or owner verification
         id: gate
         if: >-
@@ -169,7 +169,7 @@ jobs:
     steps:
       - name: Verify the public catalog again after archiving
         id: check
-        uses: eXPerience83/third-party-sources/.github/actions/recover-edge@d43e7c1dccf6f329f53edfa090f8f38678eda773
+        uses: eXPerience83/third-party-sources/.github/actions/recover-edge@5c56e6b14af61395433f4fd96f6ec076ab2dbc88
 
       - name: Report unresolved sources for the same incident
         if: >-
