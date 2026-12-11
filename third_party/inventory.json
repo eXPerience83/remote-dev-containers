@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "reviewed_on": "2026-08-29",
-  "refreshed_on": "2026-12-10",
+  "refreshed_on": "2026-12-11",
   "policy": {
     "source_of_truth": "versions.env",
     "maintenance": "Version changes require a reviewed inventory and notice update in the same pull request.",
@@ -42,14 +42,14 @@
       "name": "GitHub CLI",
       "image_scope": "both",
       "version_key": "GH_VERSION",
-      "version": "2.106.1",
+      "version": "2.107.0",
       "source": "https://github.com/cli/cli",
       "license": "MIT",
       "notices": [
         {
           "path": "components/github-cli/LICENSE",
           "source": "repository",
-          "reviewed_from": "https://raw.githubusercontent.com/cli/cli/v2.106.1/LICENSE"
+          "reviewed_from": "https://raw.githubusercontent.com/cli/cli/v2.107.0/LICENSE"
         }
       ]
     },
@@ -196,19 +196,19 @@
       "name": "uv",
       "image_scope": "both",
       "version_key": "UV_VERSION",
-      "version": "0.13.13",
+      "version": "0.13.14",
       "source": "https://github.com/astral-sh/uv",
       "license": "Apache-2.0 OR MIT",
       "notices": [
         {
           "path": "components/uv/LICENSE-APACHE-2.0",
           "source": "repository",
-          "reviewed_from": "https://raw.githubusercontent.com/astral-sh/uv/0.13.13/LICENSE-APACHE"
+          "reviewed_from": "https://raw.githubusercontent.com/astral-sh/uv/0.13.14/LICENSE-APACHE"
         },
         {
           "path": "components/uv/LICENSE-MIT",
           "source": "repository",
-          "reviewed_from": "https://raw.githubusercontent.com/astral-sh/uv/0.13.13/LICENSE-MIT"
+          "reviewed_from": "https://raw.githubusercontent.com/astral-sh/uv/0.13.14/LICENSE-MIT"
         }
       ]
     },
@@ -217,19 +217,19 @@
       "name": "OpenAI Codex CLI",
       "image_scope": "final",
       "version_key": "CODEX_RELEASE_TAG",
-      "version": "rust-v0.175.0",
+      "version": "rust-v0.177.1",
       "source": "https://github.com/openai/codex",
       "license": "Apache-2.0",
       "notices": [
         {
           "path": "components/codex/LICENSE",
           "source": "repository",
-          "reviewed_from": "https://raw.githubusercontent.com/openai/codex/rust-v0.175.0/LICENSE"
+          "reviewed_from": "https://raw.githubusercontent.com/openai/codex/rust-v0.177.1/LICENSE"
         },
         {
           "path": "components/codex/NOTICE",
           "source": "repository",
-          "reviewed_from": "https://raw.githubusercontent.com/openai/codex/rust-v0.175.0/NOTICE"
+          "reviewed_from": "https://raw.githubusercontent.com/openai/codex/rust-v0.177.1/NOTICE"
         }
       ]
     },
@@ -286,14 +286,14 @@
       "name": "Playwright MCP and its Playwright library",
       "image_scope": "both",
       "version_key": "PLAYWRIGHT_MCP_VERSION",
-      "version": "0.0.86",
+      "version": "0.0.87",
       "source": "https://github.com/microsoft/playwright-mcp",
       "license": "Apache-2.0 (transitive npm dependencies retain their upstream licenses)",
       "notices": [
         {
           "path": "components/playwright-mcp/LICENSE",
           "source": "repository",
-          "reviewed_from": "https://raw.githubusercontent.com/microsoft/playwright-mcp/v0.0.86/LICENSE"
+          "reviewed_from": "https://raw.githubusercontent.com/microsoft/playwright-mcp/v0.0.87/LICENSE"
         },
         {
           "path": "runtime/playwright/playwright/ThirdPartyNotices.txt",
@@ -309,7 +309,7 @@
       "id": "chromium-headless-shell",
       "name": "Optional Playwright-provisioned Chromium headless shell (not included in images)",
       "image_scope": "optional",
-      "version": "matching the installed Playwright version in @playwright/mcp 0.0.86",
+      "version": "matching the installed Playwright version in @playwright/mcp 0.0.87",
       "source": "https://chromium.googlesource.com/chromium/src",
       "license": "BSD-3-Clause and additional Chromium third-party licenses",
       "notices": [
@@ -356,12 +356,12 @@
       "id": "python-cli-distlib",
       "name": "distlib",
       "image_scope": "both",
-      "version": "0.4.4",
-      "source": "https://pypi.org/project/distlib/0.4.4/",
-      "license": "PSF-2.0",
+      "version": "0.4.5",
+      "source": "https://pypi.org/project/distlib/0.4.5/",
+      "license": "Python-2.0.1",
       "notices": [
         {
-          "path": "components/python-clis/distlib-0.4.4/",
+          "path": "components/python-clis/distlib-0.4.5/",
           "source": "artifact"
         }
       ]
@@ -370,12 +370,12 @@
       "id": "python-cli-filelock",
       "name": "filelock",
       "image_scope": "both",
-      "version": "4.4.1",
-      "source": "https://pypi.org/project/filelock/4.4.1/",
+      "version": "4.4.2",
+      "source": "https://pypi.org/project/filelock/4.4.2/",
       "license": "MIT",
       "notices": [
         {
-          "path": "components/python-clis/filelock-4.4.1/",
+          "path": "components/python-clis/filelock-4.4.2/",
           "source": "artifact"
         }
       ]
@@ -540,12 +540,12 @@
       "id": "python-cli-ruff",
       "name": "ruff",
       "image_scope": "both",
-      "version": "0.17.6",
-      "source": "https://pypi.org/project/ruff/0.17.6/",
+      "version": "0.17.7",
+      "source": "https://pypi.org/project/ruff/0.17.7/",
       "license": "MIT",
       "notices": [
         {
-          "path": "components/python-clis/ruff-0.17.6/",
+          "path": "components/python-clis/ruff-0.17.7/",
           "source": "artifact"
         }
       ],
@@ -555,12 +555,12 @@
       "id": "python-cli-virtualenv",
       "name": "virtualenv",
       "image_scope": "both",
-      "version": "21.17.0",
-      "source": "https://pypi.org/project/virtualenv/21.17.0/",
+      "version": "21.17.3",
+      "source": "https://pypi.org/project/virtualenv/21.17.3/",
       "license": "MIT",
       "notices": [
         {
-          "path": "components/python-clis/virtualenv-21.17.0/",
+          "path": "components/python-clis/virtualenv-21.17.3/",
           "source": "artifact"
         }
       ],

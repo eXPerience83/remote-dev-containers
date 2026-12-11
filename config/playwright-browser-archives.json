@@ -1,22 +1,22 @@
 {
   "schema_version": 1,
-  "playwright_core_version": "1.66.0-alpha-2026-11-18",
+  "playwright_core_version": "1.66.0-alpha-2026-12-10",
   "archives": {
     "amd64": {
       "chromium-headless-shell": {
-        "revision": "1255",
-        "browserVersion": "159.0.8154.6",
-        "url": "https://cdn.playwright.dev/builds/cft/159.0.8154.6/linux64/chrome-headless-shell-linux64.zip",
-        "sha256": "77a6442fd3c8acd3bef9e1067fc26f5ef464277d22f0e8cb58dc3e4077a3e458",
+        "revision": "1259",
+        "browserVersion": "160.0.8195.19",
+        "url": "https://cdn.playwright.dev/builds/cft/160.0.8195.19/linux64/chrome-headless-shell-linux64.zip",
+        "sha256": "0809928b7d89fff5fbb0f135afd93b950be8d4260631eda83f9ab7bda23e5e2b",
         "executable": "chrome-headless-shell-linux64/chrome-headless-shell"
       }
     },
     "arm64": {
       "chromium-headless-shell": {
-        "revision": "1255",
-        "browserVersion": "159.0.8154.6",
-        "url": "https://cdn.playwright.dev/builds/cft/159.0.8154.6/linux-arm64/chrome-headless-shell-linux-arm64.zip",
-        "sha256": "e1262e9f4f244c441dcb54aa0e9abe4cf7b266ab02dc666fd975bd55aba9b3dc",
+        "revision": "1259",
+        "browserVersion": "160.0.8195.19",
+        "url": "https://cdn.playwright.dev/builds/cft/160.0.8195.19/linux-arm64/chrome-headless-shell-linux-arm64.zip",
+        "sha256": "ed459b696ed0f854e19facbd7f231b2282f1d707fe0c48d153e8ba4e872c846b",
         "executable": "chrome-headless-shell-linux-arm64/chrome-headless-shell"
       }
     }

@@ -36,7 +36,7 @@ url = "https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-x64.tar.gz"
 version = "4.7.0"
 backend = "pypi:pre-commit"
 specifiers = ["4.7.0"]
-uv = { path = ".mise/locks/pypi-pre-commit/4.7.0~70495040", digest = "sha256:b9301cce68cab5d9ae0fa4f8834686f156f79393a278416e38ef01fbc3ec6e23" }
+uv = { path = ".mise/locks/pypi-pre-commit/4.7.0~70495040", digest = "sha256:39f2a0756d50590628fda57dcbc480f5c326b22ab6575e881a10b4e12f8d670f" }
 
 [tools."pypi:pre-commit".options]
 python = "3.14.11"
@@ -51,10 +51,10 @@ uv = { path = ".mise/locks/pypi-pytest/9.2.0~19e3d7b3", digest = "sha256:582abfd
 python = "3.14.11"
 
 [[tools."pypi:ruff"]]
-version = "0.17.6"
+version = "0.17.7"
 backend = "pypi:ruff"
-specifiers = ["0.17.6"]
-uv = { path = ".mise/locks/pypi-ruff/0.17.6~26b2f8e5", digest = "sha256:99df4a2714cdde70349df831c299c9241a34e4c98b0aafaea7eeb0a4df993947" }
+specifiers = ["0.17.7"]
+uv = { path = ".mise/locks/pypi-ruff/0.17.7~26b2f8e5", digest = "sha256:f2a0bdc6639f078004449f3a2f61a3a9d76f6b27a1cf3cb608c54c26a4934d3c" }
 
 [tools."pypi:ruff".options]
 python = "3.14.11"
@@ -107,20 +107,20 @@ url = "https://github.com/mvdan/sh/releases/download/v3.15.0/shfmt_v3.15.0_linux
 url_api = "https://api.github.com/repos/mvdan/sh/releases/assets/817762022"
 
 [[tools.uv]]
-version = "0.13.13"
+version = "0.13.14"
 backend = "aqua:astral-sh/uv"
-specifiers = ["0.13.13"]
+specifiers = ["0.13.14"]
 
 [tools.uv."platforms.linux-arm64"]
-checksum = "sha256:0fde2c32458c8679c6abfd391a99a3c313527d777859ac2331aa9882bff0aa9e"
-url = "https://github.com/astral-sh/uv/releases/download/0.13.13/uv-aarch64-unknown-linux-gnu.tar.gz"
-url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/832743801"
+checksum = "sha256:491d65a789c851fd4c05d7bcd053086bcfd0c949f4bacf80dff267da2d2b16bc"
+url = "https://github.com/astral-sh/uv/releases/download/0.13.14/uv-aarch64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/860951053"
 provenance = "github-attestations"
 
 [tools.uv."platforms.linux-x64"]
-checksum = "sha256:f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9"
-url = "https://github.com/astral-sh/uv/releases/download/0.13.13/uv-x86_64-unknown-linux-gnu.tar.gz"
-url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/832744071"
+checksum = "sha256:7102a7a85acbd33cd847451ead0b1e955ce28029e17ddb6bcc2bbc35f8fa2595"
+url = "https://github.com/astral-sh/uv/releases/download/0.13.14/uv-x86_64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/860951552"
 provenance = "github-attestations"
 
 [[tools.yq]]

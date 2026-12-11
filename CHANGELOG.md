@@ -10,6 +10,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 <!-- remote-dev-upstream-refreshes -->
 
+- 2026-12-11 — Codex CLI 0.175.0 → 0.177.1; GitHub CLI 2.106.1 → 2.107.0; Playwright MCP 0.0.86 → 0.0.87; uv 0.13.13 → 0.13.14; Ruff 0.17.6 → 0.17.7.
+
 - 2026-12-09 — Codex CLI 0.174.0 → 0.175.0; mise 2026.12.5 → 2026.12.6; Python 3.14.10 → 3.14.11; Python 3.15 3.15.2 → 3.15.3; Node.js 24.23.0 → 24.24.0; Context7 CLI (transient) 0.13.2 → 0.13.3.
 
 ### Renovate image refreshes
