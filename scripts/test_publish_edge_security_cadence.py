@@ -161,6 +161,58 @@ def validate_trivy_db_cache_reuse(workflow: str) -> None:
                     f"edge scan must reuse local DB without remote restore: {name}")
 
 
+def validate_source_recovery_boundary() -> None:
+    workflow = (ROOT / ".github/workflows/recover-edge-sources.yml").read_text(encoding="utf-8")
+    inspect = workflow.split("  inspect:\n", 1)[1].split("  archive:\n", 1)[0]
+    archive = workflow.split("  archive:\n", 1)[1].split("  after_archive:\n", 1)[0]
+    after = workflow.split("  after_archive:\n", 1)[1].split("  retry:\n", 1)[0]
+    retry = workflow.split("  retry:\n", 1)[1]
+    require("pull_request:" not in workflow and "actions/checkout@" not in workflow,
+            "recovery must never execute a PR checkout")
+    require("github.event_name == 'workflow_run'" in inspect and
+            "github.event_name == 'workflow_dispatch'" not in inspect,
+            "manual App verification must not authorize Edge retry")
+    require(workflow.count("secrets.SOURCE_RECOVERY_PRIVATE_KEY") == 1 and
+            archive.count("secrets.SOURCE_RECOVERY_PRIVATE_KEY") == 1,
+            "App secret belongs only to archive job")
+    for job in (inspect, archive, after):
+        require("permissions:\n      contents: read\n      actions: read\n" in job,
+                "discovery and archive jobs must have read-only local permissions")
+        require(not any(line.strip() in {"actions: write", "packages: write", "contents: write"}
+                        for line in job.splitlines()), "no local write permission outside retry")
+    require("packages: write" not in workflow and "contents: write" not in workflow,
+            "recovery must not write packages or contents")
+    require("github.actor_id == '16572400'" in archive and
+            "github.triggering_actor == 'eXPerience83'" in archive,
+            "only the owner can verify manually")
+    require(archive.count("uses: actions/create-github-app-token@") == 1 and
+            "repositories: third-party-sources" in archive and
+            "permission-actions: write" in archive and "installation/repositories?per_page=100" in archive,
+            "only one explicitly scoped App token, never a full-installation token")
+    require("github.event_name == 'workflow_run' && needs.inspect.result" in archive,
+            "cron never repeatedly dispatches the archive; it remains a read-only discovery/retry fallback")
+    require("steps.check.outputs.archive_run_id == needs.inspect.outputs.archive_run_id" in archive and
+            "steps.check.outputs.source == needs.inspect.outputs.source" in archive and
+            "steps.check.outputs.attempt == needs.inspect.outputs.attempt" in archive,
+            "revalidate the same archive request before minting the dispatch token")
+    require("X-GitHub-Api-Version: 2026-03-10" in archive and
+            ".workflow_run_id" in archive and "deadline=$((SECONDS + 2880))" in archive and
+            archive.count("--method POST") == 1, "one dispatch, exact run and bounded wait")
+    require("dry_run:$dry" in archive and "archive\" and .conclusion == \"skipped\"" in archive,
+            "manual verification must skip archive writes")
+    require("needs.after_archive.outputs.run_id == needs.inspect.outputs.archive_run_id" in retry and
+            "needs.after_archive.outputs.source == needs.inspect.outputs.source" in retry and
+            "needs.after_archive.outputs.attempt == needs.inspect.outputs.attempt" in retry,
+            "retry must match the original missing-source incident")
+    require("actions: write" in retry and "GH_TOKEN: ${{ github.token }}" in retry and
+            "steps.app.outputs.token" not in retry and "rerun-failed-jobs" in retry,
+            "same-repository retry must use only the local token")
+    pins = [line.split("@", 1)[1] for line in (inspect + archive + after).splitlines()
+            if "uses: eXPerience83/third-party-sources/.github/actions/recover-edge@" in line]
+    require(len(pins) == 3 and len(set(pins)) == 1 and len(pins[0]) == 40
+            and all(c in "0123456789abcdef" for c in pins[0]), "shared decision must use one immutable pin")
+
+
 def main() -> None:
     workflow = WORKFLOW.read_text(encoding="utf-8")
     require_text(workflow, 'cron: "11 1 * * 0"', "weekly Sunday security rebuild")
@@ -172,6 +224,7 @@ def main() -> None:
     validate_python_315_publisher_wiring(workflow)
     validate_trivy_db_cache_reuse(workflow)
     test_resolver_contract()
+    validate_source_recovery_boundary()
     print("Controlled Edge rebuild and OCI resolver: OK")
 
 
