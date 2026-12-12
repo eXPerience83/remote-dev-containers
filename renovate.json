@@ -1,6 +1,9 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "configMigration": true,
+  "dependencyDashboard": {
+    "enabled": true
+  },
   "extends": [
     "config:recommended",
     "helpers:pinGitHubActionDigests"
