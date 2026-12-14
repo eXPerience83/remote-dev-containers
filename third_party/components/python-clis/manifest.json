@@ -49,20 +49,20 @@
         "NOTICES.txt": "0a191c2853e35878950fbbc4f171f5b6587e83c037f6f78a3dfec78de1dfe514"
       }
     },
-    "filelock-4.5.2": {
+    "filelock-4.5.3": {
       "name": "filelock",
-      "version": "4.5.2",
+      "version": "4.5.3",
       "license": "MIT",
       "wheels": [
         {
-          "url": "https://files.pythonhosted.org/packages/3f/dd/9b153251469546d20f2d13a44f5d36d49408c579753fbd74355f486270ad/filelock-4.5.2-py3-none-any.whl",
-          "hash": "sha256:bd250d511fb69a67f480ede4ba2a92a88cfbf880157d4dd581bb116e5d79ff70",
-          "size": 249348,
-          "upload-time": "2026-12-12T17:44:35.16Z"
+          "url": "https://files.pythonhosted.org/packages/f5/f4/a6fdaf33401c9dd6de542823fa4855d0d8ec4379c4da841974cbe5264061/filelock-4.5.3-py3-none-any.whl",
+          "hash": "sha256:06886998a31a109eba424856c325ba935bc3a3d4c78e902b64a0179780f33ea9",
+          "size": 249744,
+          "upload-time": "2026-12-13T04:21:29.914Z"
         }
       ],
       "notices": {
-        "NOTICES.txt": "0026dd7eb36857bc162b9385fe7c1c21b1f23848f0b610ef3bac11416cb868de"
+        "NOTICES.txt": "e7a024764e2e1d504bc33ba9e8e813730df651ba981b9a954f1c623b73a3a149"
       }
     },
     "identify-2.6.20": {

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "reviewed_on": "2026-08-29",
-  "refreshed_on": "2026-12-13",
+  "refreshed_on": "2026-12-14",
   "policy": {
     "source_of_truth": "versions.env",
     "maintenance": "Version changes require a reviewed inventory and notice update in the same pull request.",
@@ -370,12 +370,12 @@
       "id": "python-cli-filelock",
       "name": "filelock",
       "image_scope": "both",
-      "version": "4.5.2",
-      "source": "https://pypi.org/project/filelock/4.5.2/",
+      "version": "4.5.3",
+      "source": "https://pypi.org/project/filelock/4.5.3/",
       "license": "MIT",
       "notices": [
         {
-          "path": "components/python-clis/filelock-4.5.2/",
+          "path": "components/python-clis/filelock-4.5.3/",
           "source": "artifact"
         }
       ]
