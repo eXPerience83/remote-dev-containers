@@ -47,7 +47,7 @@
     },
     {
       "id": "codex-cli",
-      "version": "rust-v0.177.1",
+      "version": "rust-v0.177.4",
       "packaging": "tar.gz",
       "repository_notices": [
         {
@@ -64,16 +64,16 @@
       "architecture_legal_sets_equal": true,
       "architectures": {
         "amd64": {
-          "asset_url": "https://github.com/openai/codex/releases/download/rust-v0.177.1/codex-x86_64-unknown-linux-musl.tar.gz",
-          "asset_sha256": "0304e5c3ff83b47a2aa6ba64799b9c5fcbb94ade19c6129afa10b64900e154d5",
-          "asset_size": 120021521,
+          "asset_url": "https://github.com/openai/codex/releases/download/rust-v0.177.4/codex-x86_64-unknown-linux-musl.tar.gz",
+          "asset_sha256": "ce7f935d57c42f85e579062da33705e99bd1f88dd174d2abd866db077e63d22c",
+          "asset_size": 120137798,
           "archive_member_count": 1,
           "legal_members": []
         },
         "arm64": {
-          "asset_url": "https://github.com/openai/codex/releases/download/rust-v0.177.1/codex-aarch64-unknown-linux-musl.tar.gz",
-          "asset_sha256": "e62e2d1610d6d98aed7885e88f7042f9d77f94dcd4dbf44f6fde35b9ebd58186",
-          "asset_size": 121828735,
+          "asset_url": "https://github.com/openai/codex/releases/download/rust-v0.177.4/codex-aarch64-unknown-linux-musl.tar.gz",
+          "asset_sha256": "191243322a421a9d6004051abae7258438566b726ac748d91a10c6aaf01bfeff",
+          "asset_size": 121832776,
           "archive_member_count": 1,
           "legal_members": []
         }
@@ -81,7 +81,7 @@
     },
     {
       "id": "codex-code-mode-host",
-      "version": "rust-v0.177.1",
+      "version": "rust-v0.177.4",
       "packaging": "tar.gz",
       "repository_notices": [
         {
@@ -98,16 +98,16 @@
       "architecture_legal_sets_equal": true,
       "architectures": {
         "amd64": {
-          "asset_url": "https://github.com/openai/codex/releases/download/rust-v0.177.1/codex-code-mode-host-x86_64-unknown-linux-musl.tar.gz",
-          "asset_sha256": "bb7b732c395abb83a985245cd522b42d4c21bbbf6a8efdf236137d211eb6b135",
-          "asset_size": 23140780,
+          "asset_url": "https://github.com/openai/codex/releases/download/rust-v0.177.4/codex-code-mode-host-x86_64-unknown-linux-musl.tar.gz",
+          "asset_sha256": "cef25d7c09536ee5cf7584e8fb0ace45c8ea589079919c6fcdc1dcca9a8190ae",
+          "asset_size": 23140835,
           "archive_member_count": 1,
           "legal_members": []
         },
         "arm64": {
-          "asset_url": "https://github.com/openai/codex/releases/download/rust-v0.177.1/codex-code-mode-host-aarch64-unknown-linux-musl.tar.gz",
-          "asset_sha256": "01f0e5dd1dbe0468f259d9069e2cef024edfbc7c0ff1f6bc88469b93b6673b05",
-          "asset_size": 23442316,
+          "asset_url": "https://github.com/openai/codex/releases/download/rust-v0.177.4/codex-code-mode-host-aarch64-unknown-linux-musl.tar.gz",
+          "asset_sha256": "5137c24c435d6f1b1bc6961eb76774633e9672d4ae0ae4df915d021f2dac4dc4",
+          "asset_size": 23443841,
           "archive_member_count": 1,
           "legal_members": []
         }
@@ -144,7 +144,7 @@
     },
     {
       "id": "mise",
-      "version": "2026.12.6",
+      "version": "2026.12.7",
       "packaging": "raw-binary",
       "repository_notices": [
         {
@@ -156,16 +156,16 @@
       "architecture_legal_sets_equal": true,
       "architectures": {
         "amd64": {
-          "asset_url": "https://github.com/jdx/mise/releases/download/v2026.12.6/mise-v2026.12.6-linux-x64",
-          "asset_sha256": "78c52668fc94bc7e4b82a902f9a192f80296edd7a04990c4ff4da47d174ccdef",
-          "asset_size": 205841296,
+          "asset_url": "https://github.com/jdx/mise/releases/download/v2026.12.7/mise-v2026.12.7-linux-x64",
+          "asset_sha256": "76af7c63ab8c198f9a3e071839b6b3d1b68697d39e99b9af7d3b3c103abefc1d",
+          "asset_size": 205487152,
           "archive_member_count": null,
           "legal_members": []
         },
         "arm64": {
-          "asset_url": "https://github.com/jdx/mise/releases/download/v2026.12.6/mise-v2026.12.6-linux-arm64",
-          "asset_sha256": "1ce80ad2b79f13e322c33ae25ecb221b1951fc25c85d5c52a19d05d5d6772395",
-          "asset_size": 176727632,
+          "asset_url": "https://github.com/jdx/mise/releases/download/v2026.12.7/mise-v2026.12.7-linux-arm64",
+          "asset_sha256": "c62afb6a98df20fb9c874c69df6deea0e22390a47e3f5360c1a8977741307740",
+          "asset_size": 176912528,
           "archive_member_count": null,
           "legal_members": []
         }
@@ -173,7 +173,7 @@
     },
     {
       "id": "uv",
-      "version": "0.13.14",
+      "version": "0.13.15",
       "packaging": "tar.gz",
       "repository_notices": [
         {
@@ -190,16 +190,16 @@
       "architecture_legal_sets_equal": true,
       "architectures": {
         "amd64": {
-          "asset_url": "https://github.com/astral-sh/uv/releases/download/0.13.14/uv-x86_64-unknown-linux-gnu.tar.gz",
-          "asset_sha256": "7102a7a85acbd33cd847451ead0b1e955ce28029e17ddb6bcc2bbc35f8fa2595",
-          "asset_size": 17687260,
+          "asset_url": "https://github.com/astral-sh/uv/releases/download/0.13.15/uv-x86_64-unknown-linux-gnu.tar.gz",
+          "asset_sha256": "0bfe1e1319fcf977189b2cae1e39de6525f9412714a580b5c6d209d03e7dceab",
+          "asset_size": 17665243,
           "archive_member_count": 3,
           "legal_members": []
         },
         "arm64": {
-          "asset_url": "https://github.com/astral-sh/uv/releases/download/0.13.14/uv-aarch64-unknown-linux-gnu.tar.gz",
-          "asset_sha256": "491d65a789c851fd4c05d7bcd053086bcfd0c949f4bacf80dff267da2d2b16bc",
-          "asset_size": 16578280,
+          "asset_url": "https://github.com/astral-sh/uv/releases/download/0.13.15/uv-aarch64-unknown-linux-gnu.tar.gz",
+          "asset_sha256": "9c7ffc5ef480251577f6388ef1c09b5d717a61df5b23bdbd03ebf63ee9102767",
+          "asset_size": 16705348,
           "archive_member_count": 3,
           "legal_members": []
         }
@@ -207,7 +207,7 @@
     },
     {
       "id": "yq",
-      "version": "4.54.3",
+      "version": "4.55.1",
       "packaging": "raw-binary",
       "repository_notices": [
         {
@@ -219,15 +219,15 @@
       "architecture_legal_sets_equal": true,
       "architectures": {
         "amd64": {
-          "asset_url": "https://github.com/mikefarah/yq/releases/download/v4.54.3/yq_linux_amd64",
-          "asset_sha256": "129534601871538efe0ba4c5e62a34fb1d5f469bcb975c4fddeb467d82974973",
-          "asset_size": 15499424,
+          "asset_url": "https://github.com/mikefarah/yq/releases/download/v4.55.1/yq_linux_amd64",
+          "asset_sha256": "6e92be74575f4a03255b0aff9f7fcba37071a26c955387d4f62ca21ed4e190e9",
+          "asset_size": 15515808,
           "archive_member_count": null,
           "legal_members": []
         },
         "arm64": {
-          "asset_url": "https://github.com/mikefarah/yq/releases/download/v4.54.3/yq_linux_arm64",
-          "asset_sha256": "89f69310b61b68d1245065a1241d1fc843f7a36cd6103ffd77ad987613bd1b67",
+          "asset_url": "https://github.com/mikefarah/yq/releases/download/v4.55.1/yq_linux_arm64",
+          "asset_sha256": "69d0349df0e6b6bcedc7261d4672c09169505fbbbce277e4a20dcec8ee7580e9",
           "asset_size": 14352544,
           "archive_member_count": null,
           "legal_members": []
