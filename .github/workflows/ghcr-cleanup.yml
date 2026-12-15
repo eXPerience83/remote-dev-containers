@@ -1,6 +1,6 @@
 name: GHCR cleanup
 
-# Pilot: check the repository token's package read access. No deletion,
+# Read-only package access and conservative inventory/OCI sample. No deletion,
 # automatic schedule, extra credentials or registry layer downloads.
 on:
   workflow_dispatch:
@@ -11,8 +11,9 @@ jobs:
   package-access:
     if: github.ref == 'refs/heads/main' && github.actor == github.repository_owner
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
+      contents: read
       packages: read
     steps:
       - name: Check local GHCR package metadata (read-only)
@@ -51,7 +52,7 @@ jobs:
                   (.metadata.container.tags | type == "array"))
               ' <<<"$versions" >/dev/null; then
                 echo "::error::Active version validation failed for $package"
-                jq -c 'if type == "array" then {count: length, fields: [ .[] | {id_type: (.id | type), name: .name, tags_type: (.metadata.container.tags | type)} ]} else {response_type: type} end' <<<"$versions" || true
+                jq -c 'if type == "array" then {count: length, fields: [ .[] | {id_type: (.id | type), digest_valid: (if (.name | type) == "string" then (.name | test("^sha256:[0-9a-f]{64}$")) else false end), tags_type: (.metadata.container.tags | type)} ]} else {response_type: type} end' <<<"$versions" || true
                 failed=1
               else
                 printf '%s: active version listing OK\n' "$package"
@@ -64,4 +65,22 @@ jobs:
           if (( failed )); then
             exit 1
           fi
-          echo "Read access probe only; write/admin access and retirement remain unverified."
+          echo "Package read access OK; write/admin access and retirement remain unverified."
+
+      - name: Checkout trusted main source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Authenticate GHCR for read-only manifest inspection
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Summarize inventory and inspect protected OCI indexes
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ghcr-cleanup-plan.py
