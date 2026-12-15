@@ -22,13 +22,15 @@ jobs:
         run: |
           set -euo pipefail
           failed=0
-          for package in remote-dev-base remote-dev; do
+          for target in remote-dev-base:private remote-dev:public; do
+            package=${target%%:*}
+            expected_visibility=${target#*:}
             endpoint="users/$GITHUB_REPOSITORY_OWNER/packages/container/$package"
-            printf '%s: checking package metadata\n' "$package"
+            printf '%s: checking package metadata (expected visibility: %s)\n' "$package" "$expected_visibility"
             if metadata=$(gh api --method GET "$endpoint"); then
-              if ! jq -e --arg package "$package" '
+              if ! jq -e --arg package "$package" --arg visibility "$expected_visibility" '
                 .name == $package and
-                .package_type == "container" and .visibility == "public"
+                .package_type == "container" and .visibility == $visibility
               ' <<<"$metadata" >/dev/null; then
                 echo "::error::Package metadata validation failed for $package"
                 jq -c '{name, package_type, visibility}' <<<"$metadata" || true
