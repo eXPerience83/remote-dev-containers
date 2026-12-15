@@ -10,6 +10,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 <!-- remote-dev-upstream-refreshes -->
 
+- 2026-12-14 — mise 2026.12.7 → 2026.12.8.
+
 - 2026-12-13 — Codex CLI 0.177.1 → 0.177.4; mise 2026.12.6 → 2026.12.7; uv 0.13.14 → 0.13.15; yq 4.54.3 → 4.55.1.
 
 - 2026-12-11 — Codex CLI 0.175.0 → 0.177.1; GitHub CLI 2.106.1 → 2.107.0; Playwright MCP 0.0.86 → 0.0.87; uv 0.13.13 → 0.13.14; Ruff 0.17.6 → 0.17.7.
