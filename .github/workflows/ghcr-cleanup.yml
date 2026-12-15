@@ -1,0 +1,40 @@
+name: GHCR cleanup
+
+# Pilot: check the repository token's package read access. No deletion,
+# automatic schedule, extra credentials or registry layer downloads.
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  package-access:
+    if: github.ref == 'refs/heads/main' && github.actor == github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      packages: read
+    steps:
+      - name: Check local GHCR package metadata (read-only)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for package in remote-dev-base remote-dev; do
+            endpoint="users/$GITHUB_REPOSITORY_OWNER/packages/container/$package"
+            gh api --method GET "$endpoint" |
+              jq -e --arg package "$package" '
+                .name == $package and
+                .package_type == "container" and .visibility == "public"
+              ' >/dev/null
+            gh api --method GET "$endpoint/versions?per_page=1&state=active" |
+              jq -e '
+                type == "array" and length == 1 and
+                all(.[]; (.id | type == "number") and
+                  (.name | test("^sha256:[0-9a-f]{64}$")) and
+                  (.metadata.container.tags | type == "array"))
+              ' >/dev/null
+            printf '%s: package metadata and version listing accessible\n' "$package"
+          done
+          echo "Read access probe only; write/admin access and retirement remain unverified."
