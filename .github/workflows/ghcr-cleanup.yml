@@ -21,20 +21,45 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          failed=0
           for package in remote-dev-base remote-dev; do
             endpoint="users/$GITHUB_REPOSITORY_OWNER/packages/container/$package"
-            gh api --method GET "$endpoint" |
-              jq -e --arg package "$package" '
+            printf '%s: checking package metadata\n' "$package"
+            if metadata=$(gh api --method GET "$endpoint"); then
+              if ! jq -e --arg package "$package" '
                 .name == $package and
                 .package_type == "container" and .visibility == "public"
-              ' >/dev/null
-            gh api --method GET "$endpoint/versions?per_page=1&state=active" |
-              jq -e '
+              ' <<<"$metadata" >/dev/null; then
+                echo "::error::Package metadata validation failed for $package"
+                jq -c '{name, package_type, visibility}' <<<"$metadata" || true
+                failed=1
+              else
+                printf '%s: metadata OK\n' "$package"
+              fi
+            else
+              echo "::error::Package metadata GET failed for $package"
+              failed=1
+            fi
+            printf '%s: checking active version listing\n' "$package"
+            if versions=$(gh api --method GET "$endpoint/versions?per_page=1&state=active"); then
+              if ! jq -e '
                 type == "array" and length == 1 and
                 all(.[]; (.id | type == "number") and
                   (.name | test("^sha256:[0-9a-f]{64}$")) and
                   (.metadata.container.tags | type == "array"))
-              ' >/dev/null
-            printf '%s: package metadata and version listing accessible\n' "$package"
+              ' <<<"$versions" >/dev/null; then
+                echo "::error::Active version validation failed for $package"
+                jq -c 'if type == "array" then {count: length, fields: [ .[] | {id_type: (.id | type), name: .name, tags_type: (.metadata.container.tags | type)} ]} else {response_type: type} end' <<<"$versions" || true
+                failed=1
+              else
+                printf '%s: active version listing OK\n' "$package"
+              fi
+            else
+              echo "::error::Active version GET failed for $package"
+              failed=1
+            fi
           done
+          if (( failed )); then
+            exit 1
+          fi
           echo "Read access probe only; write/admin access and retirement remain unverified."
