@@ -11,6 +11,7 @@ Seguimiento: issue #357. Motivación: en TrueNAS Edge la **misma opción 2 Test 
 | 3 Projects → 1 Select → selector | Proyectos del volumen privado Codex | Proyectos privados AGY | Selector muestra **0 Back**, acepta alias histórico N+1; éxito vuelve a principal |
 | 3 → 2 Create | Nombre de proyecto y creación segura | Igual | Éxito selecciona y regresa; errores mantienen Projects |
 | 3 → 3 Delete → selector | Validación y borrado con límites | Igual | Exige **nombre exacto**, preservando espacios y tabuladores; un nombre distinto o EOF no autorizan borrado. Aviso inmediato, tiempo transcurrido y resultado diferenciado; Ctrl+C puede dejar un borrado parcial. Vuelve a Projects tras éxito o interrupción |
+| 3 → 5 Disk usage | Inventario de solo lectura de proyectos privados | Igual | Medición explícita, tamaños asignados ordenados, espacio disponible y total si completo; Ctrl+C cancela. No sigue enlaces ni mide proyectos con montajes. No equivale al espacio físico ZFS; los hardlinks compartidos se cuentan una vez. |
 | 3 → 0 Back | No modifica estado | Igual | Alias 4 del menú Projects aceptado sin mostrar |
 | 4 Approval → 1/2/3 | Configurado/autónomo/guarded | Mismos modos, implementación AGY propia | Solo próximo lanzamiento, sin escritura persistente |
 | 4 → 4/5 Presets Guarded | No disponibles | Modifica `toolPermission` persistente | **Confirmación `y/N`**, cancelar no escribe; pausa y retorno |

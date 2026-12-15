@@ -262,7 +262,8 @@ def assert_full_nested_menu_contract() -> None:
     """Audit *every* visible nested menu, prompt and provider path, not just the titles."""
     projects = function("show_projects_menu")
     if options(projects) != {
-        1: "Select project", 2: "Create project", 3: "Delete project", 0: "Back"
+        1: "Select project", 2: "Create project", 3: "Delete project",
+        5: "Disk usage...", 0: "Back"
     }:
         raise AssertionError("Projects menu options or Back drifted")
     # The blocked collection is visible but cannot enter any selectable,
@@ -275,6 +276,11 @@ def assert_full_nested_menu_contract() -> None:
     ):
         if guard not in projects:
             raise AssertionError(f"blocked Projects menu lost pre-dispatch guard: {guard}")
+    if "5) show_project_disk_usage" not in projects or "disk usage is disabled" not in projects:
+        raise AssertionError("Projects lost shared disk-usage dispatch or safety guard")
+    usage = function("show_project_disk_usage")
+    if 'remote_dev_project_disk_usage "$workspace"' not in usage or "pause_for_menu" not in usage:
+        raise AssertionError("disk usage must use shared runtime and return to Projects")
     picker = function("choose_project_name")
     if ("printf '0) Back" not in picker
             or "index == ${#projects[@]}" not in picker):
