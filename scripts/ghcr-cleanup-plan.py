@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """Read-only GHCR inventory and bounded OCI graph sample; never a delete plan."""
 
+import argparse
 import json
 import re
 import subprocess
 import sys
+
+from ghcr_runtime_graph import runtime_review
 
 PACKAGES = ("remote-dev-base", "remote-dev")
 ALIASES = ("stable-amd64", "edge-amd64")
@@ -42,6 +45,20 @@ IMAGE_TYPES = {
     "application/vnd.docker.distribution.manifest.v2+json",
 }
 
+
+
+# Operator-confirmed deployed image and preserved publication/rollback references
+# from #468 receipt 7765085015 and #269 receipt 7762220635. Review before each
+# future retirement; these do not establish an exhaustive or selected rollback.
+PRESERVED_RUNTIME_PINS = {
+    "sha256:a329a8ad96f2bdcb1411ebc8bbcdbd2479b4f69c9656a0d3acc96bec8009e5eb",
+    "sha256:e8eae8a47844627f800c750bc0c5414e282d28d1f79de5dc485b43896b338e2f",
+    "sha256:4c55be5e06a747102bc7dbb86596db460b8e2922639bebc72d0a0d8dc4f888c6",
+    "sha256:b0969a9f8efdcae41378f18bf11f36f281fd556b56e99c69bd145c46141ad8f5",
+    "sha256:d850210e5a1c3f61024e140d276a56f14a71f0dbafde2b113721f8b81316c1f5",
+    "sha256:67452561324c12a00b708818432ab149c2e1ac6b6bd5109ce2da8919938e2839",
+    "sha256:3d979b7066dc4696bf6f4250c4add48058f176e7c7b29fd149546f2b21aba18a",
+}
 
 def require(condition, message):
     if not condition:
@@ -171,25 +188,38 @@ def read_json(argv, timeout, label):
         raise ValueError(f"{label} failed; no retirement candidates authorized") from None
 
 
+def inventory(package):
+    return read_json([
+        "gh", "api", "--method", "GET", "--paginate", "--slurp",
+        f"users/eXPerience83/packages/container/{package}/versions?per_page=100&state=active",
+    ], 90, "inventory GET")
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--runtime-reference-review", action="store_true",
+                        help="also review Runtime graph and referrers; no deletion")
+    args = parser.parse_args()
     for package in PACKAGES:
         print(f"{package}: collecting active version metadata", flush=True)
         try:
-            pages = read_json([
-                "gh", "api", "--method", "GET", "--paginate", "--slurp",
-                f"users/eXPerience83/packages/container/{package}/versions?per_page=100&state=active",
-            ], 90, "inventory GET")
+            pages = inventory(package)
             summary = plan_package(pages, lambda digest: read_json([
                 "docker", "buildx", "imagetools", "inspect",
                 f"ghcr.io/experience83/{package}@{digest}", "--raw",
             ], 30, "immutable manifest inspection"), historical=package == "remote-dev")
+            if package == "remote-dev" and args.runtime_reference_review:
+                records, tags = parse_inventory(pages)
+                print("remote-dev: reviewing Runtime manifest references (read-only)", flush=True)
+                summary["runtime_reference_review"] = runtime_review(
+                    records, tags, summary["historical_review"], HISTORICAL,
+                    lambda: parse_inventory(inventory(package)), PRESERVED_RUNTIME_PINS)
         except ValueError as exc:
             print(f"{package}: {exc}", file=sys.stderr)
             return 1
         print(f"{package}: {json.dumps(summary, sort_keys=True)}", flush=True)
-    print("Read-only partial graph; no deletion candidates or authorization.")
+    print("Read-only evidence; no deletion candidates or authorization.")
     return 0
-
 
 if __name__ == "__main__":
     sys.exit(main())
