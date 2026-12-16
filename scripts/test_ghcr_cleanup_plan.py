@@ -71,5 +71,87 @@ class PlanTest(unittest.TestCase):
             planner.plan_package([[version(1, ["stable-amd64", "edge-amd64"])]], Mock(side_effect=ValueError))
 
 
+class HistoricalReviewTest(unittest.TestCase):
+    def setUp(self):
+        self.target = 1225196851
+        self.expected, self.tag, _ = planner.HISTORICAL[self.target]
+        self.image = {
+            "schemaVersion": 2,
+            "mediaType": "application/vnd.docker.distribution.manifest.v2+json",
+            "config": {"digest": digest(20)},
+            "layers": [{"digest": digest(21)}],
+        }
+
+    def check_review(self, records, expected_reason, children=(), document=None):
+        inspect = Mock(return_value=self.image if document is None else document)
+        result = planner.review_historical(records, set(children), inspect)
+        self.assertEqual(result[str(self.target)],
+                         {"status": "HOLD", "reason": expected_reason})
+        return inspect, result
+
+    def test_exact_single_manifest(self):
+        inspect, _ = self.check_review({self.expected: (self.target, (self.tag,))},
+                                       "identity-and-manifest-match")
+        inspect.assert_called_once_with(self.expected)
+
+    def test_absence_and_changed_identity(self):
+        for records, reason in (
+                ({}, "not-in-active-inventory"),
+                ({digest(99): (self.target, (self.tag,))}, "identity-mismatch"),
+                ({self.expected: (999, (self.tag,))}, "identity-mismatch")):
+            with self.subTest(reason=reason):
+                inspect, _ = self.check_review(records, reason)
+                inspect.assert_not_called()
+
+    def test_extra_tag_and_sampled_child_block(self):
+        for tags, children in (((self.tag, "dev"), ()), ((), ()),
+                               ((self.tag,), (self.expected,))):
+            with self.subTest(tags=tags, children=children):
+                inspect, _ = self.check_review({self.expected: (self.target, tags)},
+                                               "tag-or-protected-reference", children)
+                inspect.assert_not_called()
+
+    def test_subject_or_invalid_manifest_is_not_match(self):
+        for document in ({}, {**self.image, "subject": {"digest": digest(2)}},
+                         {**self.image, "layers": [{"digest": "bad"}]}):
+            with self.subTest(document=document):
+                self.check_review({self.expected: (self.target, (self.tag,))},
+                                  "manifest-mismatch", document=document)
+
+    def test_index_requires_exact_recorded_children(self):
+        version_id = 1524228192
+        expected, tag, children = planner.HISTORICAL[version_id]
+        doc = {"schemaVersion": 2, "mediaType": "application/vnd.oci.image.index.v1+json",
+               "manifests": [{"digest": child} for child in children]}
+        for document, reason in ((doc, "identity-and-manifest-match"),
+                                 ({**doc, "manifests": doc["manifests"][:1]},
+                                  "manifest-mismatch")):
+            inspect = Mock(return_value=document)
+            result = planner.review_historical({expected: (version_id, (tag,))}, set(), inspect)
+            self.assertEqual(result[str(version_id)], {"status": "HOLD", "reason": reason})
+            inspect.assert_called_once_with(expected)
+
+    def test_retired_identity_never_inspected(self):
+        for records, reason in (
+                ({}, "retired-identity-not-in-active-inventory"),
+                ({planner.RETIRED_DIGEST: (planner.RETIRED_ID, ())},
+                 "unexpected-retired-identity-present"),
+                ({digest(99): (planner.RETIRED_ID, ())}, "unexpected-retired-identity-present")):
+            inspect, result = self.check_review(records, "not-in-active-inventory")
+            self.assertEqual(result[str(planner.RETIRED_ID)], {"status": "HOLD", "reason": reason})
+            inspect.assert_not_called()
+
+    def test_historical_review_never_creates_candidate(self):
+        pages = [[version(1, ["stable-amd64", "edge-amd64"]),
+                  {"id": self.target, "name": self.expected,
+                   "metadata": {"container": {"tags": [self.tag]}}}]]
+        inspect = Mock(side_effect=[index(2), self.image])
+        result = planner.plan_package(pages, inspect, historical=True)
+        self.assertEqual(result["candidate"], 0)
+        self.assertEqual(result["protected"], 2)
+        self.assertEqual(result["historical_review"][str(self.target)]["status"], "HOLD")
+        self.assertEqual(inspect.call_count, 2)
+
+
 if __name__ == "__main__":
     unittest.main()
