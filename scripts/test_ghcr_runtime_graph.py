@@ -36,7 +36,7 @@ class GraphTests(unittest.TestCase):
                 digest(3): image(subject={"digest": digest(4)}), digest(4): image()}
         inspect = Mock(side_effect=lambda d: graph.manifest_refs(docs[d]))
         result = graph.inspect_graph({digest(1): None, digest(4): None}, {digest(4)}, inspect)
-        self.assertEqual(result, {"inspected": 4, "unverified": 0,
+        self.assertEqual(result, {"inspected": 4, "unverified": 0, "unverified_reasons": {},
                                   "complete_observed_graph": True, "incoming": {digest(4): 1}})
         self.assertEqual(inspect.call_count, 4)
 
@@ -45,6 +45,7 @@ class GraphTests(unittest.TestCase):
                                      Mock(side_effect=ValueError("unknown")))
         self.assertFalse(result["complete_observed_graph"])
         self.assertEqual(result["unverified"], 1)
+        self.assertEqual(result["unverified_reasons"], {"invalid manifest or response": 1})
 
     def test_invalid_schema_or_descriptor(self):
         for doc in ({}, index("invalid"), image(subject={"digest": "invalid"}),
@@ -84,9 +85,11 @@ class GraphTests(unittest.TestCase):
              patch.object(graph, "fetch_manifest", return_value=(set(), set())), \
              patch.object(graph, "referrer_state", return_value="api-empty"):
             result = graph.runtime_review(records, tags, historical, identities,
-                                          lambda: ({}, {}), {digest(1)})
+                                          lambda: ({}, {}), {digest(1), digest(2)})
         self.assertEqual(result["candidate"], 0)
         self.assertFalse(result["inventory_unchanged"])
+        self.assertEqual(result["protected_pins_not_listed"], 1)
+        self.assertEqual(result["inspected"], 2)
         self.assertTrue(result["historical_roots"]["1"]["protected_pin"])
         self.assertEqual(result["historical_roots"]["1"]["status"], "HOLD")
 
