@@ -107,6 +107,7 @@ validate: agent-contract-tests ttyd-osc52-check
 	python3 scripts/test_resolve_published_image_digest.py
 	python3 scripts/test_periodic_image_rescan_workflow.py
 	python3 scripts/test_ghcr_cleanup_plan.py
+	python3 scripts/test_ghcr_runtime_graph.py
 	python3 scripts/test_build_image_comparison_workflow.py
 	python3 scripts/test_publish_edge_security_cadence.py
 	jq -e '.schema_version == 2 and .blocking_findings == []' third_party/antigravity-cli-inspection.json >/dev/null
