@@ -2,6 +2,7 @@
 
 import base64
 from concurrent.futures import ThreadPoolExecutor
+from collections import Counter
 import hashlib
 import json
 import os
@@ -151,7 +152,7 @@ def referrer_state(digest, tags, auth):
 def inspect_graph(records, targets, inspect):
     """One traversal of active Runtime inventory and reachable index children."""
     pending = set(records)
-    seen, errors = set(), set()
+    seen, errors = set(), Counter()
     incoming = {digest: set() for digest in targets}
     with ThreadPoolExecutor(max_workers=WORKERS) as pool:
         while pending:
@@ -163,13 +164,22 @@ def inspect_graph(records, targets, inspect):
                 seen.add(digest)
                 try:
                     children, refs = future.result()
-                except ValueError:
-                    errors.add(digest)
+                except ValueError as exc:
+                    reason = str(exc)
+                    # Only fixed diagnostics; never echo arbitrary response data.
+                    if reason not in {"manifest missing", "manifest digest mismatch",
+                                      "unsupported manifest schema", "unsupported manifest type",
+                                      "invalid descriptor", "invalid annotations",
+                                      "invalid index children", "invalid image layers",
+                                      "registry GET failed", "registry response exceeds bound"} and not re.fullmatch(r"registry HTTP [0-9]{3}", reason):
+                        reason = "invalid manifest or response"
+                    errors[reason] += 1
                     continue
                 for target in refs & incoming.keys():
                     incoming[target].add(digest)
                 pending.update(children - seen - set(batch))
-    return {"inspected": len(seen), "unverified": len(errors),
+    return {"inspected": len(seen), "unverified": sum(errors.values()),
+            "unverified_reasons": dict(sorted(errors.items())),
             "complete_observed_graph": not errors,
             "incoming": {digest: len(parents) for digest, parents in incoming.items()}}
 
@@ -181,7 +191,7 @@ def runtime_review(records, tags, historical, identities, fetch_inventory, pins)
     if not targets:
         return {"status": "HOLD", "reason": "no-matching-roots", "candidate": 0}
     auth = pull_token()
-    graph = inspect_graph(records, targets, lambda digest: fetch_manifest(digest, auth))
+    graph = inspect_graph(set(records) | pins, targets, lambda digest: fetch_manifest(digest, auth))
     results = {}
     for vid, (digest, _, _) in identities.items():
         state = "identity-not-verified"
@@ -195,6 +205,8 @@ def runtime_review(records, tags, historical, identities, fetch_inventory, pins)
     fresh_records, fresh_tags = fetch_inventory()
     stable = records == fresh_records and tags == fresh_tags
     return {"status": "HOLD", "candidate": 0, "inspected": graph["inspected"],
-            "unverified": graph["unverified"], "complete_observed_graph": graph["complete_observed_graph"],
+            "unverified": graph["unverified"], "unverified_reasons": graph["unverified_reasons"],
+            "complete_observed_graph": graph["complete_observed_graph"],
+            "protected_pins_not_listed": len(pins - records.keys()),
             "inventory_unchanged": stable, "rollback_selection_confirmed": False,
             "historical_roots": results}
