@@ -10,6 +10,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 <!-- remote-dev-upstream-refreshes -->
 
+- 2026-12-16 — Codex CLI 0.177.4 → 0.178.0; mise 2026.12.8 → 2026.12.9; uv 0.13.15 → 0.13.16; Context7 CLI (transient) 0.13.3 → 0.13.4.
+
 - 2026-12-14 — mise 2026.12.7 → 2026.12.8.
 
 - 2026-12-13 — Codex CLI 0.177.1 → 0.177.4; mise 2026.12.6 → 2026.12.7; uv 0.13.14 → 0.13.15; yq 4.54.3 → 4.55.1.

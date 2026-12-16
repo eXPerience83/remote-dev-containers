@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "reviewed_on": "2026-08-29",
-  "refreshed_on": "2026-12-14",
+  "refreshed_on": "2026-12-16",
   "policy": {
     "source_of_truth": "versions.env",
     "maintenance": "Version changes require a reviewed inventory and notice update in the same pull request.",
@@ -110,14 +110,14 @@
       "name": "mise",
       "image_scope": "both",
       "version_key": "MISE_VERSION",
-      "version": "2026.12.8",
+      "version": "2026.12.9",
       "source": "https://github.com/jdx/mise",
       "license": "MIT",
       "notices": [
         {
           "path": "components/mise/LICENSE",
           "source": "repository",
-          "reviewed_from": "https://raw.githubusercontent.com/jdx/mise/v2026.12.8/LICENSE"
+          "reviewed_from": "https://raw.githubusercontent.com/jdx/mise/v2026.12.9/LICENSE"
         }
       ]
     },
@@ -196,19 +196,19 @@
       "name": "uv",
       "image_scope": "both",
       "version_key": "UV_VERSION",
-      "version": "0.13.15",
+      "version": "0.13.16",
       "source": "https://github.com/astral-sh/uv",
       "license": "Apache-2.0 OR MIT",
       "notices": [
         {
           "path": "components/uv/LICENSE-APACHE-2.0",
           "source": "repository",
-          "reviewed_from": "https://raw.githubusercontent.com/astral-sh/uv/0.13.15/LICENSE-APACHE"
+          "reviewed_from": "https://raw.githubusercontent.com/astral-sh/uv/0.13.16/LICENSE-APACHE"
         },
         {
           "path": "components/uv/LICENSE-MIT",
           "source": "repository",
-          "reviewed_from": "https://raw.githubusercontent.com/astral-sh/uv/0.13.15/LICENSE-MIT"
+          "reviewed_from": "https://raw.githubusercontent.com/astral-sh/uv/0.13.16/LICENSE-MIT"
         }
       ]
     },
@@ -217,19 +217,19 @@
       "name": "OpenAI Codex CLI",
       "image_scope": "final",
       "version_key": "CODEX_RELEASE_TAG",
-      "version": "rust-v0.177.4",
+      "version": "rust-v0.178.0",
       "source": "https://github.com/openai/codex",
       "license": "Apache-2.0",
       "notices": [
         {
           "path": "components/codex/LICENSE",
           "source": "repository",
-          "reviewed_from": "https://raw.githubusercontent.com/openai/codex/rust-v0.177.4/LICENSE"
+          "reviewed_from": "https://raw.githubusercontent.com/openai/codex/rust-v0.178.0/LICENSE"
         },
         {
           "path": "components/codex/NOTICE",
           "source": "repository",
-          "reviewed_from": "https://raw.githubusercontent.com/openai/codex/rust-v0.177.4/NOTICE"
+          "reviewed_from": "https://raw.githubusercontent.com/openai/codex/rust-v0.178.0/NOTICE"
         }
       ]
     },
@@ -370,12 +370,12 @@
       "id": "python-cli-filelock",
       "name": "filelock",
       "image_scope": "both",
-      "version": "4.5.3",
-      "source": "https://pypi.org/project/filelock/4.5.3/",
+      "version": "4.6.1",
+      "source": "https://pypi.org/project/filelock/4.6.1/",
       "license": "MIT",
       "notices": [
         {
-          "path": "components/python-clis/filelock-4.5.3/",
+          "path": "components/python-clis/filelock-4.6.1/",
           "source": "artifact"
         }
       ]
@@ -440,12 +440,12 @@
       "id": "python-cli-platformdirs",
       "name": "platformdirs",
       "image_scope": "both",
-      "version": "4.14.10",
-      "source": "https://pypi.org/project/platformdirs/4.14.10/",
+      "version": "4.15.1",
+      "source": "https://pypi.org/project/platformdirs/4.15.1/",
       "license": "MIT",
       "notices": [
         {
-          "path": "components/python-clis/platformdirs-4.14.10/",
+          "path": "components/python-clis/platformdirs-4.15.1/",
           "source": "artifact"
         }
       ]
@@ -512,12 +512,12 @@
       "id": "python-cli-python-discovery",
       "name": "python-discovery",
       "image_scope": "both",
-      "version": "1.9.12",
-      "source": "https://pypi.org/project/python-discovery/1.9.12/",
+      "version": "1.9.14",
+      "source": "https://pypi.org/project/python-discovery/1.9.14/",
       "license": "MIT",
       "notices": [
         {
-          "path": "components/python-clis/python-discovery-1.9.12/",
+          "path": "components/python-clis/python-discovery-1.9.14/",
           "source": "artifact"
         }
       ]
@@ -526,12 +526,12 @@
       "id": "python-cli-pyyaml",
       "name": "pyyaml",
       "image_scope": "both",
-      "version": "6.0.4",
-      "source": "https://pypi.org/project/pyyaml/6.0.4/",
+      "version": "6.0.5",
+      "source": "https://pypi.org/project/pyyaml/6.0.5/",
       "license": "MIT",
       "notices": [
         {
-          "path": "components/python-clis/pyyaml-6.0.4/",
+          "path": "components/python-clis/pyyaml-6.0.5/",
           "source": "artifact"
         }
       ]
@@ -555,12 +555,12 @@
       "id": "python-cli-virtualenv",
       "name": "virtualenv",
       "image_scope": "both",
-      "version": "21.17.5",
-      "source": "https://pypi.org/project/virtualenv/21.17.5/",
+      "version": "21.18.1",
+      "source": "https://pypi.org/project/virtualenv/21.18.1/",
       "license": "MIT",
       "notices": [
         {
-          "path": "components/python-clis/virtualenv-21.17.5/",
+          "path": "components/python-clis/virtualenv-21.18.1/",
           "source": "artifact"
         }
       ],

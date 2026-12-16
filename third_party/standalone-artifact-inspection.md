@@ -5,11 +5,11 @@ This is a bounded inspection of the exact AMD64 and ARM64 release assets pinned 
 | Component | Version | Packaging | Legal files inside asset | Repository notices |
 |---|---:|---|---|---|
 | github-cli | `2.107.0` | tar.gz | LICENSE | LICENSE |
-| codex-cli | `rust-v0.177.4` | tar.gz | None | LICENSE, NOTICE |
-| codex-code-mode-host | `rust-v0.177.4` | tar.gz | None | LICENSE, NOTICE |
+| codex-cli | `rust-v0.178.0` | tar.gz | None | LICENSE, NOTICE |
+| codex-code-mode-host | `rust-v0.178.0` | tar.gz | None | LICENSE, NOTICE |
 | ttyd | `1.7.7` | raw-binary | None | LICENSE |
-| mise | `2026.12.8` | raw-binary | None | LICENSE |
-| uv | `0.13.15` | tar.gz | None | LICENSE-APACHE-2.0, LICENSE-MIT |
+| mise | `2026.12.9` | raw-binary | None | LICENSE |
+| uv | `0.13.16` | tar.gz | None | LICENSE-APACHE-2.0, LICENSE-MIT |
 | yq | `4.55.1` | raw-binary | None | LICENSE |
 | shfmt | `3.15.0` | raw-binary | None | LICENSE |
 | actionlint | `1.7.12` | tar.gz | LICENSE.txt | LICENSE.txt |
