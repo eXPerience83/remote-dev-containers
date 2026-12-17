@@ -148,8 +148,7 @@ class RetirementTests(unittest.TestCase):
         self.assertEqual([x.args for x in self.request.call_args_list],
                          [(m, vid) for vid in self.ids for m in ("DELETE", "GET")])
         expected = copy.deepcopy(self.snapshots)
-        for d, _, _ in self.identities.values():
-            # The digest is the first element in each reviewed identity.
+        for d, _tag, _children in self.identities.values():
             del expected["remote-dev"][d]
         self.assertEqual(self.live, expected)
         self.assertIn(self.child, self.live["remote-dev"])
@@ -203,6 +202,19 @@ class RetirementTests(unittest.TestCase):
                              ("GITHUB_REF", "refs/heads/other")):
             with self.subTest(field=field), self.assertRaises(ValueError):
                 retirement.owner_context({**env, field: value}, True)
+
+    def test_completed_batch_preview_cannot_issue_new_approval(self):
+        for vid, (d, _tag, _children) in self.identities.items():
+            del self.snapshots["remote-dev"][d]
+            self.summary["historical_review"][str(vid)]["reason"] = "not-in-active-inventory"
+        with patch.object(retirement, "owner_context", return_value=self.revision), \
+             patch.dict(retirement.os.environ, {"GITHUB_RUN_ID": "7"}), \
+             patch.object(retirement.graph, "pull_token") as token, \
+             patch.object(retirement, "api_status") as request:
+            retirement.retire(self.snapshots, self.summary, self.identities, self.pins,
+                              Mock(), lambda: copy.deepcopy(self.snapshots))
+        token.assert_not_called()
+        request.assert_not_called()
 
     def test_rest_endpoint_and_status_fail_closed(self):
         with patch.object(retirement.subprocess, "run") as run:
