@@ -1,7 +1,7 @@
 name: GHCR cleanup
 
-# Read-only package access and conservative inventory/OCI sample. No deletion,
-# automatic schedule, extra credentials or registry layer downloads.
+# Manual, preview by default. Write permission is isolated to the explicitly
+# approved root-only apply job; no schedules, PATs or layer downloads.
 on:
   workflow_dispatch:
     inputs:
@@ -9,18 +9,58 @@ on:
         description: Review Runtime manifest graph (read-only)
         type: boolean
         default: true
+      retirement_mode:
+        description: Preview only or apply the exact approved root-only batch
+        type: choice
+        options:
+          - preview
+          - apply
+        default: preview
+      approved_plan:
+        description: Exact SHA-256 printed by a successful preview (apply only)
+        type: string
+        default: ''
+      external_refs_reviewed:
+        description: I verified external references, rollback, legal holds and paused publishers
+        type: boolean
+        default: false
 
 permissions: {}
 
+concurrency:
+  group: ghcr-cleanup
+  cancel-in-progress: false
+
 jobs:
   package-access:
-    if: github.ref == 'refs/heads/main' && github.actor == github.repository_owner
+    if: github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
       contents: read
       packages: read
+      actions: read
     steps:
+      - name: Validate explicit retirement selection
+        shell: bash
+        env:
+          GHCR_MODE: ${{ inputs.retirement_mode }}
+          GHCR_APPROVED_PLAN: ${{ inputs.approved_plan }}
+          GHCR_EXTERNAL_REFS_REVIEWED: ${{ inputs.external_refs_reviewed }}
+          RUNTIME_REFERENCE_REVIEW: ${{ inputs.runtime_reference_review }}
+        run: |
+          set -euo pipefail
+          case "$GHCR_MODE" in
+            preview) ;;
+            apply)
+              if [[ "$GITHUB_RUN_ATTEMPT" != 1 || "$GHCR_EXTERNAL_REFS_REVIEWED" != true || "$RUNTIME_REFERENCE_REVIEW" != true || ! "$GHCR_APPROVED_PLAN" =~ ^[0-9a-f]{64}$ ]]; then
+                echo 'Apply requires a new owner dispatch, full review, exact preview hash and explicit confirmation.' >&2
+                exit 1
+              fi
+              ;;
+            *) exit 1 ;;
+          esac
+
       - name: Check local GHCR package metadata (read-only)
         shell: bash
         env:
@@ -73,25 +113,60 @@ jobs:
           echo "Package read access OK; write/admin access and retirement remain unverified."
 
       - name: Checkout trusted main source
+        if: inputs.retirement_mode == 'preview'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Authenticate GHCR for read-only manifest inspection
+        if: inputs.retirement_mode == 'preview'
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
 
-      - name: Summarize inventory and review selected OCI references
+      - name: Summarize inventory and preview selected retirement
+        if: inputs.retirement_mode == 'preview'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           RUNTIME_REFERENCE_REVIEW: ${{ inputs.runtime_reference_review }}
+          GHCR_TRIGGERING_ACTOR: ${{ github.triggering_actor }}
         run: |
           args=()
           if [[ "$RUNTIME_REFERENCE_REVIEW" == true ]]; then
-            args+=(--runtime-reference-review)
+            args+=(--runtime-reference-review --retirement-preview)
           fi
           python3 scripts/ghcr-cleanup-plan.py "${args[@]}"
+
+  retirement-apply:
+    needs: package-access
+    if: github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && github.run_attempt == 1 && inputs.retirement_mode == 'apply' && inputs.external_refs_reviewed && inputs.runtime_reference_review
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+      packages: write
+    steps:
+      - name: Checkout trusted main source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Authenticate GHCR for manifest checks
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Revalidate exact approved batch and retire sequentially
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GHCR_TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+          GHCR_APPROVED_PLAN: ${{ inputs.approved_plan }}
+          GHCR_EXTERNAL_REFS_REVIEWED: ${{ inputs.external_refs_reviewed }}
+        run: python3 scripts/ghcr-cleanup-plan.py --runtime-reference-review --retirement-apply
