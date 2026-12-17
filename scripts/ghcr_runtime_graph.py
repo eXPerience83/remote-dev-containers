@@ -112,12 +112,16 @@ def manifest_refs(doc):
     return children, refs
 
 
-def fetch_manifest(digest, auth):
+def fetch_manifest_document(digest, auth):
     require(is_digest(digest), "invalid manifest digest")
     status, _, raw = get(f"{PREFIX}/manifests/{digest}", auth, ACCEPT)
     require(status == 200, "manifest missing")
     require("sha256:" + hashlib.sha256(raw).hexdigest() == digest, "manifest digest mismatch")
-    return manifest_refs(json.loads(raw))
+    return json.loads(raw)
+
+
+def fetch_manifest(digest, auth):
+    return manifest_refs(fetch_manifest_document(digest, auth))
 
 
 def referrer_state(digest, tags, auth):
