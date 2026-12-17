@@ -1,6 +1,9 @@
 import hashlib
+import http.client
+import io
 import json
 import unittest
+import urllib.error
 from unittest.mock import patch, Mock
 
 import ghcr_runtime_graph as graph
@@ -104,6 +107,46 @@ class GraphTests(unittest.TestCase):
         with patch.object(graph, "MAX_MANIFESTS", 1):
             with self.assertRaises(ValueError):
                 graph.inspect_graph({digest(1): None, digest(2): None}, set(), Mock())
+
+
+    def test_truncated_chunked_response_normalized(self):
+        socket = Mock()
+        socket.makefile.return_value = io.BytesIO(
+            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
+            b"5\r\nhello\r\n6\r\n wo")
+        response = http.client.HTTPResponse(socket)
+        response.begin()
+        with patch.object(graph.urllib.request, "build_opener") as opener:
+            opener.return_value.open.return_value = response
+            with self.assertRaisesRegex(ValueError, "^registry GET failed$"):
+                graph.get(f"{graph.PREFIX}/manifests/{digest(1)}", "Bearer test", graph.ACCEPT)
+
+    def test_specific_http_status_preserved(self):
+        with patch.object(graph.urllib.request, "build_opener") as opener:
+            opener.return_value.open.side_effect = urllib.error.HTTPError(
+                graph.HOST, 404, "missing", {}, None)
+            self.assertEqual(graph.get(f"{graph.PREFIX}/manifests/{digest(1)}",
+                                       "Bearer test", graph.ACCEPT), (404, {}, b""))
+            opener.return_value.open.side_effect = urllib.error.HTTPError(
+                graph.HOST, 429, "rate", {}, None)
+            with self.assertRaisesRegex(ValueError, "^registry HTTP 429$"):
+                graph.get(f"{graph.PREFIX}/manifests/{digest(1)}", "Bearer test", graph.ACCEPT)
+
+    def test_subject_annotations_contribute_incoming_refs(self):
+        for factory in (image, index):
+            with self.subTest(factory=factory):
+                doc = factory(subject={"digest": digest(2), "annotations": {"ref": digest(3)}})
+                self.assertEqual(graph.manifest_refs(doc), (set(), {digest(2), digest(3)}))
+                result = graph.inspect_graph({digest(1): None}, {digest(3)},
+                                             lambda _: graph.manifest_refs(doc))
+                self.assertTrue(result["complete_observed_graph"])
+                self.assertEqual(result["incoming"], {digest(3): 1})
+
+    def test_invalid_subject_annotations(self):
+        for factory in (image, index):
+            with self.subTest(factory=factory), self.assertRaisesRegex(ValueError, "invalid annotations"):
+                graph.manifest_refs(factory(subject={"digest": digest(2),
+                                                    "annotations": {"invalid": 42}}))
 
 
 if __name__ == "__main__":
