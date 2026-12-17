@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Read-only GHCR inventory and bounded OCI graph sample; never a delete plan."""
+"""GHCR inventory, bounded OCI review and explicitly approved root-only retirement."""
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
 
 from ghcr_runtime_graph import runtime_review
 from ghcr_retirement import owner_context, retire
-import os
 
 PACKAGES = ("remote-dev-base", "remote-dev")
 ALIASES = ("stable-amd64", "edge-amd64")
@@ -203,7 +203,7 @@ def inventory(package):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--runtime-reference-review", action="store_true",
-                        help="also review Runtime graph and referrers; no deletion")
+                        help="also review Runtime graph and referrers (read-only by itself)")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--retirement-preview", action="store_true")
     mode.add_argument("--retirement-apply", action="store_true")
