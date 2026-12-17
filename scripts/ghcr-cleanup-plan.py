@@ -8,6 +8,8 @@ import subprocess
 import sys
 
 from ghcr_runtime_graph import runtime_review
+from ghcr_retirement import owner_context, retire
+import os
 
 PACKAGES = ("remote-dev-base", "remote-dev")
 ALIASES = ("stable-amd64", "edge-amd64")
@@ -58,6 +60,9 @@ PRESERVED_RUNTIME_PINS = {
     "sha256:d850210e5a1c3f61024e140d276a56f14a71f0dbafde2b113721f8b81316c1f5",
     "sha256:67452561324c12a00b708818432ab149c2e1ac6b6bd5109ce2da8919938e2839",
     "sha256:3d979b7066dc4696bf6f4250c4add48058f176e7c7b29fd149546f2b21aba18a",
+    "sha256:3e714079d1a82468cbd3ffd31ba85374e1f47f76ba172b724073873249ffe8ab",
+    "sha256:76f26c70293624f060c02fae4888b61bbe1786c9d6293dbcec65a2c6d891ab14",
+    "sha256:ee4ad5c56621936a65210bd50a9979d701768c6f6c529d2dc6dc52d29d9b9e4e",
 }
 
 def require(condition, message):
@@ -199,11 +204,27 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--runtime-reference-review", action="store_true",
                         help="also review Runtime graph and referrers; no deletion")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--retirement-preview", action="store_true")
+    mode.add_argument("--retirement-apply", action="store_true")
     args = parser.parse_args()
+    retirement = args.retirement_preview or args.retirement_apply
+    if retirement:
+        if not args.runtime_reference_review:
+            parser.error("retirement requires full Runtime reference review")
+        try:
+            owner_context(os.environ, args.retirement_apply)
+        except ValueError as exc:
+            print(f"retirement: {exc}", file=sys.stderr)
+            return 1
+    snapshots = {}
+    runtime_summary = None
     for package in PACKAGES:
         print(f"{package}: collecting active version metadata", flush=True)
         try:
             pages = inventory(package)
+            if retirement:
+                snapshots[package], _ = parse_inventory(pages)
             summary = plan_package(pages, lambda digest: read_json([
                 "docker", "buildx", "imagetools", "inspect",
                 f"ghcr.io/experience83/{package}@{digest}", "--raw",
@@ -214,11 +235,21 @@ def main():
                 summary["runtime_reference_review"] = runtime_review(
                     records, tags, summary["historical_review"], HISTORICAL,
                     lambda: parse_inventory(inventory(package)), PRESERVED_RUNTIME_PINS)
+                runtime_summary = summary
         except ValueError as exc:
             print(f"{package}: {exc}", file=sys.stderr)
             return 1
         print(f"{package}: {json.dumps(summary, sort_keys=True)}", flush=True)
-    print("Read-only evidence; no deletion candidates or authorization.")
+    if retirement:
+        try:
+            retire(snapshots, runtime_summary, HISTORICAL, PRESERVED_RUNTIME_PINS, read_json,
+                   lambda: {package: parse_inventory(inventory(package))[0] for package in PACKAGES},
+                   apply=args.retirement_apply)
+        except ValueError as exc:
+            print(f"Retirement stopped: {exc}", file=sys.stderr)
+            return 1
+    if not args.retirement_apply:
+        print("Read-only evidence; no deletion performed or authorization granted.")
     return 0
 
 if __name__ == "__main__":
