@@ -107,20 +107,20 @@ url = "https://github.com/mvdan/sh/releases/download/v3.15.0/shfmt_v3.15.0_linux
 url_api = "https://api.github.com/repos/mvdan/sh/releases/assets/817762022"
 
 [[tools.uv]]
-version = "0.13.16"
+version = "0.13.17"
 backend = "aqua:astral-sh/uv"
-specifiers = ["0.13.16"]
+specifiers = ["0.13.17"]
 
 [tools.uv."platforms.linux-arm64"]
-checksum = "sha256:749fd234af76f25cbcce0d2d2e9be86e3c0d66fbfe41d8154f29f29b9face1fe"
-url = "https://github.com/astral-sh/uv/releases/download/0.13.16/uv-aarch64-unknown-linux-gnu.tar.gz"
-url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/888527496"
+checksum = "sha256:2eefc2d3869caf3d37b709ac7c06b5edf41fedae286a0c0d98f62ee20f8980b4"
+url = "https://github.com/astral-sh/uv/releases/download/0.13.17/uv-aarch64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/892583295"
 provenance = "github-attestations"
 
 [tools.uv."platforms.linux-x64"]
-checksum = "sha256:26978cb79bfc8ce241cbe9d991003bd83a261c4e585d54c8a02901ee4783f806"
-url = "https://github.com/astral-sh/uv/releases/download/0.13.16/uv-x86_64-unknown-linux-gnu.tar.gz"
-url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/888527844"
+checksum = "sha256:aed32e5d7f83da8d91dc5cd266791282eb2c4d0393ae825d26786d1cf72ac55c"
+url = "https://github.com/astral-sh/uv/releases/download/0.13.17/uv-x86_64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/892583713"
 provenance = "github-attestations"
 
 [[tools.yq]]
