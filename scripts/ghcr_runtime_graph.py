@@ -4,6 +4,7 @@ import base64
 from concurrent.futures import ThreadPoolExecutor
 from collections import Counter
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -54,7 +55,7 @@ def get(path, auth, accept):
         if exc.code == 404:
             return 404, {}, b""
         raise ValueError(f"registry HTTP {exc.code}") from None
-    except (OSError, urllib.error.URLError):
+    except (OSError, urllib.error.URLError, http.client.HTTPException):
         raise ValueError("registry GET failed") from None
 
 
@@ -92,6 +93,7 @@ def manifest_refs(doc):
     children, refs = set(), annotation_refs(doc)
     if "subject" in doc:
         refs.add(descriptor(doc["subject"]))
+        refs.update(annotation_refs(doc["subject"]))
     if kind in INDEX:
         items = doc.get("manifests")
         require(isinstance(items, list), "invalid index children")
