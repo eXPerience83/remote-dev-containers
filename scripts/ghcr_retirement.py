@@ -176,10 +176,10 @@ def apply_plan(plan, approved, snapshots, protected, fresh, check_quiet,
         assert_snapshot(expected, fresh())
         require(expected[PACKAGE].get(digest) == (version_id, (item["tag"],))
                 and digest not in protected, "target identity or protection changed")
-        require(referrers(digest) == item["referrers"], "referrer evidence changed")
         verify_protected(protected, inspect)
         check_quiet()
         assert_snapshot(expected, fresh())
+        require(referrers(digest) == item["referrers"], "referrer evidence changed")
         require(request("DELETE", version_id) == 204, "deletion not confirmed; stop")
         print(f"Retirement HTTP 204: {version_id}; checking readback", flush=True)
         del expected[PACKAGE][digest]
@@ -198,6 +198,14 @@ def retire(snapshots, summary, identities, pins, read_json, fresh, apply=False):
     run_id = os.environ.get("GITHUB_RUN_ID", "")
     require(run_id.isdigit(), "invalid run identity")
     check_quiet = lambda: quiet(read_json, revision, int(run_id))
+    history = summary["historical_review"]
+    if not apply and set(identities) == set(BATCH_IDS) and all(
+            history.get(str(vid), {}).get("reason") == "not-in-active-inventory"
+            for vid in BATCH_IDS):
+        assert_snapshot(snapshots, fresh())
+        print("No active roots in the reviewed batch; no approval hash or retirement. "
+              "Consult the original receipt; no new selection is automatic.", flush=True)
+        return
     check_quiet()
     auth = graph.pull_token()
     inspect = lambda digest: graph.fetch_manifest(digest, auth)
