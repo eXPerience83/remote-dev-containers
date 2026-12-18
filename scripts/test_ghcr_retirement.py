@@ -216,6 +216,42 @@ class RetirementTests(unittest.TestCase):
         token.assert_not_called()
         request.assert_not_called()
 
+    def test_receipt_excludes_private_base_records(self):
+        plan, _ = self.plan()
+        receipt = retirement.receipt(self.snapshots, plan)
+        self.assertEqual(receipt["runtime"], retirement.normalize(self.snapshots)["remote-dev"])
+        self.assertNotIn(digest(60), str(receipt))
+        self.assertNotIn("remote-dev-base", receipt)
+        self.assertEqual(len(receipt["base_sha256"]), 64)
+        self.snapshots["remote-dev-base"][digest(61)] = (61, ())
+        self.assertNotEqual(receipt["base_sha256"],
+                            retirement.receipt(self.snapshots, plan)["base_sha256"])
+
+    def test_preview_requires_successful_matching_owner_run(self):
+        approved = "a" * 64
+        metadata = {"id": 7, "event": "workflow_dispatch", "head_branch": "main",
+                    "head_sha": self.revision, "path": ".github/workflows/ghcr-cleanup.yml",
+                    "status": "completed", "conclusion": "success", "run_attempt": 1,
+                    "actor": {"login": retirement.OWNER},
+                    "triggering_actor": {"login": retirement.OWNER}}
+        read = Mock(return_value=metadata)
+        with patch.object(retirement.subprocess, "run") as run:
+            run.return_value = subprocess.CompletedProcess(
+                [], 0, "step timestamp GHCR_PREVIEW_APPROVAL=" + approved, "")
+            retirement.verify_preview(read, self.revision, approved, "7", "8")
+            for field, value in (("conclusion", "failure"), ("head_sha", "b" * 40),
+                                 ("run_attempt", 2), ("event", "push"),
+                                 ("actor", {"login": "other"}), ("path", "other.yml")):
+                read.return_value = {**metadata, field: value}
+                with self.subTest(field=field), self.assertRaises(ValueError):
+                    retirement.verify_preview(read, self.revision, approved, "7", "8")
+            read.return_value = metadata
+            with self.assertRaises(ValueError):
+                retirement.verify_preview(read, self.revision, approved, "7", "7")
+            run.return_value = subprocess.CompletedProcess([], 0, "missing receipt", "")
+            with self.assertRaisesRegex(ValueError, "receipt mismatch"):
+                retirement.verify_preview(read, self.revision, approved, "7", "8")
+
     def test_rest_endpoint_and_status_fail_closed(self):
         with patch.object(retirement.subprocess, "run") as run:
             run.return_value = subprocess.CompletedProcess([], 0, b"HTTP/2.0 204 No Content\r\n\r\n", b"")
