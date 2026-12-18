@@ -46,6 +46,7 @@ jobs:
       actions: read
     steps:
       - name: Validate explicit retirement selection
+        if: inputs.retirement_mode == 'apply'
         shell: bash
         env:
           GHCR_MODE: ${{ inputs.retirement_mode }}
@@ -131,19 +132,20 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ github.token }}
 
-      - name: Summarize inventory and preview selected retirement
-        if: inputs.retirement_mode == 'preview'
+      - name: Summarize lightweight inventory
+        if: inputs.retirement_mode == 'preview' && !inputs.runtime_reference_review
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          RUNTIME_REFERENCE_REVIEW: ${{ inputs.runtime_reference_review }}
+        run: python3 scripts/ghcr-cleanup-plan.py
+
+      - name: Full read-only retirement preview
+        if: inputs.retirement_mode == 'preview' && inputs.runtime_reference_review
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
           GHCR_TRIGGERING_ACTOR: ${{ github.triggering_actor }}
-        run: |
-          args=()
-          if [[ "$RUNTIME_REFERENCE_REVIEW" == true ]]; then
-            args+=(--runtime-reference-review --retirement-preview)
-          fi
-          python3 scripts/ghcr-cleanup-plan.py "${args[@]}"
+        run: python3 scripts/ghcr-cleanup-plan.py --runtime-reference-review --retirement-preview
 
   retirement-apply:
     needs: package-access
