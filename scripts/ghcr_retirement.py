@@ -183,8 +183,18 @@ def verify_preview(read_json, revision, approved, preview_id, current_id):
     except (OSError, subprocess.SubprocessError):
         raise ValueError("preview receipt unavailable") from None
     marker = "GHCR_PREVIEW_APPROVAL=" + approved
-    require(proc.returncode == 0 and sum(bool(re.fullmatch(r"package-access\tFull read-only retirement preview\t\S+ " + re.escape(marker), line.rstrip()))
-            for line in proc.stdout.splitlines()) == 1, "successful preview receipt mismatch")
+    # GitHub CLI may label a genuine step line UNKNOWN STEP. Validate the
+    # successful full step independently through the Actions jobs API above.
+    labels = {"Full read-only retirement preview", "UNKNOWN STEP"}
+    receipts = []
+    for line in proc.stdout.splitlines():
+        fields = line.rstrip().split("\t", 2)
+        if len(fields) != 3 or fields[0] != "package-access" or fields[1] not in labels:
+            continue
+        if re.fullmatch(r"\S+ " + re.escape(marker), fields[2]):
+            receipts.append(fields[1])
+    require(proc.returncode == 0 and len(receipts) == 1,
+            "successful preview receipt mismatch")
 
 
 def api_status(method, version_id):
