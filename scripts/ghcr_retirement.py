@@ -1,0 +1,283 @@
+"""First, explicitly reviewed, root-only GHCR retirement batch.
+
+This is not a general cleanup engine. All other versions remain protected.
+A successful preview is evidence, not authorization.
+"""
+import hashlib
+import hmac
+import json
+import os
+import re
+import subprocess
+
+import ghcr_runtime_graph as graph
+
+REPOSITORY = "eXPerience83/remote-dev-containers"
+OWNER = "eXPerience83"
+PACKAGE = "remote-dev"
+ENDPOINT = f"users/{OWNER}/packages/container/{PACKAGE}"
+BATCH_IDS = (1225196851, 1283530770, 1524228192)
+ABSENT_REFERRERS = {"api-empty", "fallback-empty", "api-and-fallback-unavailable"}
+CHANNELS = {"stable", "stable-amd64", "latest", "edge", "edge-amd64", "dev", "dev-amd64"}
+VERSION_TAG = re.compile(r"v?[0-9]+\.[0-9]+\.[0-9]+(?:[-.][A-Za-z0-9.-]+)?")
+HEX = re.compile(r"[0-9a-f]{64}")
+ACTIVE = ("queued", "in_progress", "requested", "waiting", "pending")
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def owner_context(env, apply=False):
+    require(env.get("GITHUB_REPOSITORY") == REPOSITORY
+            and env.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
+            and env.get("GITHUB_REF") == "refs/heads/main"
+            and env.get("GITHUB_ACTOR") == OWNER
+            and env.get("GHCR_TRIGGERING_ACTOR") == OWNER,
+            "trusted owner main dispatch required")
+    sha = env.get("GITHUB_SHA", "")
+    require(re.fullmatch(r"[0-9a-f]{40}", sha), "invalid dispatch revision")
+    if apply:
+        require(env.get("GITHUB_RUN_ATTEMPT") == "1"
+                and env.get("GHCR_EXTERNAL_REFS_REVIEWED") == "true"
+                and HEX.fullmatch(env.get("GHCR_APPROVED_PLAN", "")),
+                "fresh dispatch, explicit confirmation and exact preview hash required")
+    return sha
+
+
+def normalize(snapshots):
+    return {package: {digest: (version_id, tuple(sorted(tags)))
+                      for digest, (version_id, tags) in records.items()}
+            for package, records in snapshots.items()}
+
+
+def assert_snapshot(expected, fresh):
+    require(normalize(expected) == normalize(fresh),
+            "inventory changed; stop and obtain a new preview")
+
+
+def quiet(read_json, revision, run_id):
+    """No other observed active repository runs; not a global registry lock."""
+    def check_main():
+        data = read_json(["gh", "api", "--hostname", "github.com", "--method", "GET",
+                          f"repos/{REPOSITORY}/git/ref/heads/main"], 30, "main GET")
+        require(isinstance(data, dict) and isinstance(data.get("object"), dict)
+                and data["object"].get("sha") == revision, "main changed; new preview required")
+    check_main()
+    for status in ACTIVE:
+        pages = read_json(["gh", "api", "--hostname", "github.com", "--method", "GET",
+                           "--paginate", "--slurp",
+                           f"repos/{REPOSITORY}/actions/runs?per_page=100&status={status}"],
+                          60, "active workflow GET")
+        require(isinstance(pages, list) and pages, "invalid active workflow pages")
+        ids = []
+        for page in pages:
+            require(isinstance(page, dict) and isinstance(page.get("workflow_runs"), list)
+                    and type(page.get("total_count")) is int, "invalid active workflow listing")
+            for run in page["workflow_runs"]:
+                require(isinstance(run, dict) and type(run.get("id")) is int,
+                        "invalid active workflow identity")
+                ids.append(run["id"])
+        require(len(ids) == len(set(ids)) and all(page["total_count"] == len(ids) for page in pages),
+                "active workflow listing changed or incomplete")
+        require(not (set(ids) - {run_id}), "another repository workflow is active; stop")
+    check_main()
+
+
+def protected_roots(records, pins):
+    tags = {tag: digest for digest, (_, names) in records.items() for tag in names}
+    require(CHANNELS <= tags.keys(), "required protected channel missing")
+    require(pins <= records.keys(), "preserved pin missing")
+    return pins | {digest for tag, digest in tags.items()
+                   if tag in CHANNELS or VERSION_TAG.fullmatch(tag)}
+
+
+def verify_protected(roots, inspect):
+    """Check selected live channel, deployment, release and child manifests."""
+    pending, seen = set(roots), set()
+    while pending:
+        require(len(pending | seen) <= graph.MAX_MANIFESTS, "protected closure exceeds bound")
+        digest = min(pending)
+        pending.remove(digest)
+        children, _ = inspect(digest)
+        seen.add(digest)
+        pending.update(children - seen)
+
+
+def prepare_plan(snapshots, summary, identities, pins, revision, inspect_document):
+    """Require the exact reviewed batch; no partial or automatic selection."""
+    records = snapshots[PACKAGE]
+    evidence = summary.get("runtime_reference_review", {})
+    require(evidence.get("complete_observed_graph") is True
+            and evidence.get("inventory_unchanged") is True
+            and evidence.get("unverified") == 0
+            and evidence.get("protected_pins_not_listed") == 0,
+            "Runtime reference evidence incomplete")
+    require(set(identities) == set(BATCH_IDS), "unexpected batch scope")
+    history = summary["historical_review"]
+    require(history.get("1555723498", {}).get("reason") == "retired-identity-not-in-active-inventory",
+            "previously retired identity unexpectedly present")
+    roots = protected_roots(records, pins)
+    batch = []
+    for version_id in BATCH_IDS:
+        digest, sole_tag, children = identities[version_id]
+        item = evidence.get("historical_roots", {}).get(str(version_id), {})
+        require(history.get(str(version_id), {}).get("reason") == "identity-and-manifest-match"
+                and records.get(digest) == (version_id, (sole_tag,))
+                and digest not in roots and item.get("protected_pin") is False
+                and item.get("incoming_manifest_count") == 0
+                and item.get("referrers") in ABSENT_REFERRERS,
+                f"historical root {version_id} not eligible")
+        require(set(children) <= records.keys(), f"historical root {version_id} has unlisted children")
+        doc = inspect_document(digest)
+        require("subject" not in doc and "artifactType" not in doc,
+                f"historical root {version_id} is an attachment")
+        observed_children, _ = graph.manifest_refs(doc)
+        require(observed_children == set(children), f"historical root {version_id} changed")
+        roots.update(children)
+        batch.append({"id": version_id, "digest": digest, "tag": sole_tag,
+                      "children_retained": sorted(children), "referrers": item["referrers"]})
+    require(not ({item["digest"] for item in batch} & roots), "batch intersects protected roots")
+    payload = {"schema": 1, "revision": revision, "package": PACKAGE, "batch": batch,
+               "protected": sorted(roots), "inventories": normalize(snapshots)}
+    plan_hash = hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    return {"package": PACKAGE, "revision": revision, "batch": batch, "approval_sha256": plan_hash}, roots
+
+
+def receipt(snapshots, plan):
+    """Public Runtime baseline; private Base is committed by hash only."""
+    data = normalize(snapshots)
+    base = json.dumps(data["remote-dev-base"], sort_keys=True, separators=(",", ":"))
+    return {"plan": plan, "runtime": data[PACKAGE],
+            "base_sha256": hashlib.sha256(base.encode()).hexdigest()}
+
+
+def verify_preview(read_json, revision, approved, preview_id, current_id):
+    require(re.fullmatch(r"[1-9][0-9]*", preview_id or "") and preview_id != current_id,
+            "separate successful preview run required")
+    run = read_json(["gh", "api", "--method", "GET",
+                     f"repos/{REPOSITORY}/actions/runs/{preview_id}"], 30, "preview run GET")
+    require(run.get("id") == int(preview_id) and run.get("event") == "workflow_dispatch"
+            and run.get("head_branch") == "main" and run.get("head_sha") == revision
+            and run.get("path") == ".github/workflows/ghcr-cleanup.yml"
+            and run.get("status") == "completed" and run.get("conclusion") == "success"
+            and run.get("run_attempt") == 1
+            and (run.get("actor") or {}).get("login") == OWNER
+            and (run.get("triggering_actor") or {}).get("login") == OWNER,
+            "preview run provenance or conclusion invalid")
+    jobs = read_json(["gh", "api", "--method", "GET",
+                      f"repos/{REPOSITORY}/actions/runs/{preview_id}/attempts/1/jobs"],
+                     30, "preview jobs GET")
+    require(isinstance(jobs.get("jobs"), list) and jobs.get("total_count") == len(jobs["jobs"]),
+            "incomplete preview jobs")
+    matches = [job for job in jobs["jobs"] if job.get("name") == "package-access"
+               and job.get("conclusion") == "success"]
+    require(len(matches) == 1 and any(step.get("name") == "Full read-only retirement preview"
+            and step.get("conclusion") == "success" for step in matches[0].get("steps", [])),
+            "successful full preview step required")
+    try:
+        proc = subprocess.run(["gh", "run", "view", preview_id, "--repo", REPOSITORY,
+                               "--attempt", "1", "--log"], capture_output=True,
+                              timeout=90, check=False, text=True)
+    except (OSError, subprocess.SubprocessError):
+        raise ValueError("preview receipt unavailable") from None
+    marker = "GHCR_PREVIEW_APPROVAL=" + approved
+    # GitHub CLI may label a genuine step line UNKNOWN STEP. Validate the
+    # successful full step independently through the Actions jobs API above.
+    labels = {"Full read-only retirement preview", "UNKNOWN STEP"}
+    receipts = []
+    for line in proc.stdout.splitlines():
+        fields = line.rstrip().split("\t", 2)
+        if len(fields) != 3 or fields[0] != "package-access" or fields[1] not in labels:
+            continue
+        if re.fullmatch(r"\S+ " + re.escape(marker), fields[2]):
+            receipts.append(fields[1])
+    require(proc.returncode == 0 and len(receipts) == 1,
+            "successful preview receipt mismatch")
+
+
+def api_status(method, version_id):
+    require(method in {"GET", "DELETE"} and version_id in BATCH_IDS, "unapproved package operation")
+    try:
+        proc = subprocess.run(["gh", "api", "--hostname", "github.com", "--method", method,
+                               "--include", f"{ENDPOINT}/versions/{version_id}"],
+                              capture_output=True, timeout=60, check=False)
+    except (OSError, subprocess.SubprocessError):
+        raise ValueError("package request outcome unknown; stop without retry") from None
+    status = re.match(rb"HTTP/\S+\s+([0-9]{3})(?:\s|$)", proc.stdout)
+    require(status is not None, "package HTTP status unavailable; stop without retry")
+    code = int(status.group(1))
+    require((proc.returncode == 0 and code in {200, 204})
+            or (proc.returncode != 0 and code == 404),
+            f"package request rejected ({code}); stop without retry")
+    return code
+
+
+def apply_plan(plan, approved, snapshots, protected, fresh, check_quiet,
+               referrers, inspect, request, registry_absent):
+    require(isinstance(approved, str) and HEX.fullmatch(approved)
+            and hmac.compare_digest(approved, plan["approval_sha256"]),
+            "preview hash differs; no retirement")
+    expected = normalize(snapshots)
+    require(plan["package"] == PACKAGE and tuple(x["id"] for x in plan["batch"]) == BATCH_IDS,
+            "unapproved batch")
+    for item in plan["batch"]:
+        version_id, digest = item["id"], item["digest"]
+        check_quiet()
+        assert_snapshot(expected, fresh())
+        require(expected[PACKAGE].get(digest) == (version_id, (item["tag"],))
+                and digest not in protected, "target identity or protection changed")
+        verify_protected(protected, inspect)
+        check_quiet()
+        assert_snapshot(expected, fresh())
+        require(referrers(digest) == item["referrers"], "referrer evidence changed")
+        require(request("DELETE", version_id) == 204, "deletion not confirmed; stop")
+        print(f"Retirement HTTP 204: {version_id}; checking readback", flush=True)
+        del expected[PACKAGE][digest]
+        require(request("GET", version_id) == 404 and registry_absent(digest),
+                "retired identity still accessible; stop without retry")
+        assert_snapshot(expected, fresh())
+        verify_protected(protected, inspect)
+        print(f"Retirement verified: {version_id}", flush=True)
+    check_quiet()
+    assert_snapshot(expected, fresh())
+    print("Approved root-only batch completed; all other inventory identities retained.", flush=True)
+
+
+def retire(snapshots, summary, identities, pins, read_json, fresh, apply=False):
+    revision = owner_context(os.environ, apply)
+    require(os.environ.get("GITHUB_RUN_ATTEMPT") == "1",
+            "start a new preview dispatch; reruns cannot issue approval")
+    run_id = os.environ.get("GITHUB_RUN_ID", "")
+    require(run_id.isdigit(), "invalid run identity")
+    check_quiet = lambda: quiet(read_json, revision, int(run_id))
+    history = summary["historical_review"]
+    if not apply and set(identities) == set(BATCH_IDS) and all(
+            history.get(str(vid), {}).get("reason") == "not-in-active-inventory"
+            for vid in BATCH_IDS):
+        assert_snapshot(snapshots, fresh())
+        print("No active roots in the reviewed batch; no approval hash or retirement. "
+              "Consult the original receipt; no new selection is automatic.", flush=True)
+        return
+    check_quiet()
+    auth = graph.pull_token()
+    inspect = lambda digest: graph.fetch_manifest(digest, auth)
+    plan, protected = prepare_plan(snapshots, summary, identities, pins, revision,
+                                   lambda digest: graph.fetch_manifest_document(digest, auth))
+    verify_protected(protected, inspect)
+    assert_snapshot(snapshots, fresh())
+    check_quiet()
+    print("Retirement preview: " + json.dumps(plan, sort_keys=True), flush=True)
+    if not apply:
+        print("GHCR_BASELINE=" + json.dumps(receipt(snapshots, plan), sort_keys=True), flush=True)
+        print("GHCR_PREVIEW_APPROVAL=" + plan["approval_sha256"], flush=True)
+        print("Preview only: owner must review exact roots, external references, rollback and holds.", flush=True)
+        return
+    verify_preview(read_json, revision, os.environ["GHCR_APPROVED_PLAN"],
+                   os.environ.get("GHCR_PREVIEW_RUN", ""), run_id)
+    print("GHCR_BASELINE=" + json.dumps(receipt(snapshots, plan), sort_keys=True), flush=True)
+    tags = {tag: digest for digest, (_, names) in snapshots[PACKAGE].items() for tag in names}
+    apply_plan(plan, os.environ["GHCR_APPROVED_PLAN"], snapshots, protected, fresh, check_quiet,
+               lambda digest: graph.referrer_state(digest, tags, auth), inspect, api_status,
+               lambda digest: graph.get(f"{graph.PREFIX}/manifests/{digest}", auth, graph.ACCEPT)[0] == 404)
