@@ -208,7 +208,7 @@ class RetirementTests(unittest.TestCase):
             del self.snapshots["remote-dev"][d]
             self.summary["historical_review"][str(vid)]["reason"] = "not-in-active-inventory"
         with patch.object(retirement, "owner_context", return_value=self.revision), \
-             patch.dict(retirement.os.environ, {"GITHUB_RUN_ID": "7"}), \
+             patch.dict(retirement.os.environ, {"GITHUB_RUN_ID": "7", "GITHUB_RUN_ATTEMPT": "1"}), \
              patch.object(retirement.graph, "pull_token") as token, \
              patch.object(retirement, "api_status") as request:
             retirement.retire(self.snapshots, self.summary, self.identities, self.pins,
@@ -234,10 +234,13 @@ class RetirementTests(unittest.TestCase):
                     "status": "completed", "conclusion": "success", "run_attempt": 1,
                     "actor": {"login": retirement.OWNER},
                     "triggering_actor": {"login": retirement.OWNER}}
-        read = Mock(return_value=metadata)
+        jobs = {"total_count": 1, "jobs": [{"name": "package-access", "conclusion": "success",
+                "steps": [{"name": "Full read-only retirement preview", "conclusion": "success"}]}]}
+        read = Mock(side_effect=lambda argv, *_: jobs if argv[-1].endswith("/jobs") else read.return_value,
+                    return_value=metadata)
         with patch.object(retirement.subprocess, "run") as run:
             run.return_value = subprocess.CompletedProcess(
-                [], 0, "step timestamp GHCR_PREVIEW_APPROVAL=" + approved, "")
+                [], 0, "package-access\tFull read-only retirement preview\t2026-12-18T10:00:00Z GHCR_PREVIEW_APPROVAL=" + approved, "")
             retirement.verify_preview(read, self.revision, approved, "7", "8")
             for field, value in (("conclusion", "failure"), ("head_sha", "b" * 40),
                                  ("run_attempt", 2), ("event", "push"),
@@ -248,9 +251,26 @@ class RetirementTests(unittest.TestCase):
             read.return_value = metadata
             with self.assertRaises(ValueError):
                 retirement.verify_preview(read, self.revision, approved, "7", "7")
+            jobs["jobs"][0]["steps"][0]["conclusion"] = "skipped"
+            with self.assertRaisesRegex(ValueError, "full preview step required"):
+                retirement.verify_preview(read, self.revision, approved, "7", "8")
+            jobs["jobs"][0]["steps"][0]["conclusion"] = "success"
+            run.return_value = subprocess.CompletedProcess([], 0,
+                "package-access\tValidate explicit retirement selection\t2026-12-18T10:00:00Z GHCR_PREVIEW_APPROVAL=" + approved, "")
+            with self.assertRaisesRegex(ValueError, "receipt mismatch"):
+                retirement.verify_preview(read, self.revision, approved, "7", "8")
             run.return_value = subprocess.CompletedProcess([], 0, "missing receipt", "")
             with self.assertRaisesRegex(ValueError, "receipt mismatch"):
                 retirement.verify_preview(read, self.revision, approved, "7", "8")
+
+    def test_rerun_preview_cannot_issue_approval(self):
+        with patch.object(retirement, "owner_context", return_value=self.revision), \
+             patch.dict(retirement.os.environ, {"GITHUB_RUN_ID": "7", "GITHUB_RUN_ATTEMPT": "2"}), \
+             patch.object(retirement.graph, "pull_token") as token:
+            with self.assertRaisesRegex(ValueError, "new preview dispatch"):
+                retirement.retire(self.snapshots, self.summary, self.identities, self.pins,
+                                  Mock(), Mock())
+        token.assert_not_called()
 
     def test_rest_endpoint_and_status_fail_closed(self):
         with patch.object(retirement.subprocess, "run") as run:
