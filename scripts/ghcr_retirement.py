@@ -145,6 +145,38 @@ def prepare_plan(snapshots, summary, identities, pins, revision, inspect_documen
     return {"package": PACKAGE, "revision": revision, "batch": batch, "approval_sha256": plan_hash}, roots
 
 
+def receipt(snapshots, plan):
+    """Public Runtime baseline; private Base is committed by hash only."""
+    data = normalize(snapshots)
+    base = json.dumps(data["remote-dev-base"], sort_keys=True, separators=(",", ":"))
+    return {"plan": plan, "runtime": data[PACKAGE],
+            "base_sha256": hashlib.sha256(base.encode()).hexdigest()}
+
+
+def verify_preview(read_json, revision, approved, preview_id, current_id):
+    require(re.fullmatch(r"[1-9][0-9]*", preview_id or "") and preview_id != current_id,
+            "separate successful preview run required")
+    run = read_json(["gh", "api", "--method", "GET",
+                     f"repos/{REPOSITORY}/actions/runs/{preview_id}"], 30, "preview run GET")
+    require(run.get("id") == int(preview_id) and run.get("event") == "workflow_dispatch"
+            and run.get("head_branch") == "main" and run.get("head_sha") == revision
+            and run.get("path") == ".github/workflows/ghcr-cleanup.yml"
+            and run.get("status") == "completed" and run.get("conclusion") == "success"
+            and run.get("run_attempt") == 1
+            and (run.get("actor") or {}).get("login") == OWNER
+            and (run.get("triggering_actor") or {}).get("login") == OWNER,
+            "preview run provenance or conclusion invalid")
+    try:
+        proc = subprocess.run(["gh", "run", "view", preview_id, "--repo", REPOSITORY,
+                               "--attempt", "1", "--log"], capture_output=True,
+                              timeout=90, check=False, text=True)
+    except (OSError, subprocess.SubprocessError):
+        raise ValueError("preview receipt unavailable") from None
+    marker = "GHCR_PREVIEW_APPROVAL=" + approved
+    require(proc.returncode == 0 and sum(line.rstrip().endswith(marker)
+            for line in proc.stdout.splitlines()) == 1, "successful preview receipt mismatch")
+
+
 def api_status(method, version_id):
     require(method in {"GET", "DELETE"} and version_id in BATCH_IDS, "unapproved package operation")
     try:
@@ -216,8 +248,13 @@ def retire(snapshots, summary, identities, pins, read_json, fresh, apply=False):
     check_quiet()
     print("Retirement preview: " + json.dumps(plan, sort_keys=True), flush=True)
     if not apply:
+        print("GHCR_BASELINE=" + json.dumps(receipt(snapshots, plan), sort_keys=True), flush=True)
+        print("GHCR_PREVIEW_APPROVAL=" + plan["approval_sha256"], flush=True)
         print("Preview only: owner must review exact roots, external references, rollback and holds.", flush=True)
         return
+    verify_preview(read_json, revision, os.environ["GHCR_APPROVED_PLAN"],
+                   os.environ.get("GHCR_PREVIEW_RUN", ""), run_id)
+    print("GHCR_BASELINE=" + json.dumps(receipt(snapshots, plan), sort_keys=True), flush=True)
     tags = {tag: digest for digest, (_, names) in snapshots[PACKAGE].items() for tag in names}
     apply_plan(plan, os.environ["GHCR_APPROVED_PLAN"], snapshots, protected, fresh, check_quiet,
                lambda digest: graph.referrer_state(digest, tags, auth), inspect, api_status,
