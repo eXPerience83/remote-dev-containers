@@ -166,6 +166,16 @@ def verify_preview(read_json, revision, approved, preview_id, current_id):
             and (run.get("actor") or {}).get("login") == OWNER
             and (run.get("triggering_actor") or {}).get("login") == OWNER,
             "preview run provenance or conclusion invalid")
+    jobs = read_json(["gh", "api", "--method", "GET",
+                      f"repos/{REPOSITORY}/actions/runs/{preview_id}/attempts/1/jobs"],
+                     30, "preview jobs GET")
+    require(isinstance(jobs.get("jobs"), list) and jobs.get("total_count") == len(jobs["jobs"]),
+            "incomplete preview jobs")
+    matches = [job for job in jobs["jobs"] if job.get("name") == "package-access"
+               and job.get("conclusion") == "success"]
+    require(len(matches) == 1 and any(step.get("name") == "Full read-only retirement preview"
+            and step.get("conclusion") == "success" for step in matches[0].get("steps", [])),
+            "successful full preview step required")
     try:
         proc = subprocess.run(["gh", "run", "view", preview_id, "--repo", REPOSITORY,
                                "--attempt", "1", "--log"], capture_output=True,
@@ -173,7 +183,7 @@ def verify_preview(read_json, revision, approved, preview_id, current_id):
     except (OSError, subprocess.SubprocessError):
         raise ValueError("preview receipt unavailable") from None
     marker = "GHCR_PREVIEW_APPROVAL=" + approved
-    require(proc.returncode == 0 and sum(line.rstrip().endswith(marker)
+    require(proc.returncode == 0 and sum(bool(re.fullmatch(r"package-access\tFull read-only retirement preview\t\S+ " + re.escape(marker), line.rstrip()))
             for line in proc.stdout.splitlines()) == 1, "successful preview receipt mismatch")
 
 
@@ -227,6 +237,8 @@ def apply_plan(plan, approved, snapshots, protected, fresh, check_quiet,
 
 def retire(snapshots, summary, identities, pins, read_json, fresh, apply=False):
     revision = owner_context(os.environ, apply)
+    require(os.environ.get("GITHUB_RUN_ATTEMPT") == "1",
+            "start a new preview dispatch; reruns cannot issue approval")
     run_id = os.environ.get("GITHUB_RUN_ID", "")
     require(run_id.isdigit(), "invalid run identity")
     check_quiet = lambda: quiet(read_json, revision, int(run_id))
