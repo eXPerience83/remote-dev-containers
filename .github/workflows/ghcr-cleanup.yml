@@ -10,10 +10,11 @@ on:
         type: boolean
         default: true
       retirement_mode:
-        description: Preview only or apply the exact approved root-only batch
+        description: Preview, diagnostic-only, or apply the exact approved root-only batch
         type: choice
         options:
           - preview
+          - diagnostic
           - apply
         default: preview
       preview_run:
@@ -119,13 +120,13 @@ jobs:
           echo "Package read access OK; write/admin access and retirement remain unverified."
 
       - name: Checkout trusted main source
-        if: inputs.retirement_mode == 'preview'
+        if: inputs.retirement_mode != 'apply'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Authenticate GHCR for read-only manifest inspection
-        if: inputs.retirement_mode == 'preview'
+        if: inputs.retirement_mode != 'apply'
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           registry: ghcr.io
@@ -133,11 +134,18 @@ jobs:
           password: ${{ github.token }}
 
       - name: Summarize lightweight inventory
-        if: inputs.retirement_mode == 'preview' && !inputs.runtime_reference_review
+        if: inputs.retirement_mode != 'apply' && !inputs.runtime_reference_review
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/ghcr-cleanup-plan.py
+
+      - name: Full read-only retirement diagnostic
+        if: inputs.retirement_mode == 'diagnostic' && inputs.runtime_reference_review
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ghcr-cleanup-plan.py --runtime-reference-review
 
       - name: Full read-only retirement preview
         if: inputs.retirement_mode == 'preview' && inputs.runtime_reference_review
