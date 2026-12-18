@@ -242,6 +242,9 @@ class RetirementTests(unittest.TestCase):
             run.return_value = subprocess.CompletedProcess(
                 [], 0, "package-access\tFull read-only retirement preview\t2026-12-18T10:00:00Z GHCR_PREVIEW_APPROVAL=" + approved, "")
             retirement.verify_preview(read, self.revision, approved, "7", "8")
+            run.return_value = subprocess.CompletedProcess(
+                [], 0, "package-access\tUNKNOWN STEP\t2026-12-18T10:00:00Z GHCR_PREVIEW_APPROVAL=" + approved, "")
+            retirement.verify_preview(read, self.revision, approved, "7", "8")
             for field, value in (("conclusion", "failure"), ("head_sha", "b" * 40),
                                  ("run_attempt", 2), ("event", "push"),
                                  ("actor", {"login": "other"}), ("path", "other.yml")):
@@ -257,6 +260,11 @@ class RetirementTests(unittest.TestCase):
             jobs["jobs"][0]["steps"][0]["conclusion"] = "success"
             run.return_value = subprocess.CompletedProcess([], 0,
                 "package-access\tValidate explicit retirement selection\t2026-12-18T10:00:00Z GHCR_PREVIEW_APPROVAL=" + approved, "")
+            with self.assertRaisesRegex(ValueError, "receipt mismatch"):
+                retirement.verify_preview(read, self.revision, approved, "7", "8")
+            run.return_value = subprocess.CompletedProcess([], 0,
+                "package-access\tUNKNOWN STEP\t2026-12-18T10:00:00Z GHCR_PREVIEW_APPROVAL=" + approved + "\n" +
+                "package-access\tFull read-only retirement preview\t2026-12-18T10:00:00Z GHCR_PREVIEW_APPROVAL=" + approved, "")
             with self.assertRaisesRegex(ValueError, "receipt mismatch"):
                 retirement.verify_preview(read, self.revision, approved, "7", "8")
             run.return_value = subprocess.CompletedProcess([], 0, "missing receipt", "")
