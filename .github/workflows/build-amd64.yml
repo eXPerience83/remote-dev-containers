@@ -54,12 +54,26 @@ jobs:
           "$scratch/mise" trust mise.toml
           "$scratch/mise" install --locked actionlint
           actionlint="$("$scratch/mise" which actionlint)"
-          "$actionlint" -version
-          "$actionlint" -shellcheck= -pyflakes= \
-            .github/workflows/build-amd64.yml \
-            .github/workflows/publish-edge-amd64.yml \
-            .github/workflows/recover-edge-sources.yml \
-            .github/workflows/release-stable-amd64.yml
+
+          lint_image="ubuntu:${UBUNTU_VERSION}@${UBUNTU_DIGEST}"
+          docker pull "$lint_image"
+          docker run --rm --pull=never --network none --read-only --workdir / \
+            --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --entrypoint /bin/sh \
+            --mount "type=bind,source=$actionlint,target=/actionlint,readonly" \
+            --mount "type=bind,source=$GITHUB_WORKSPACE/.github,target=/review/.github,readonly" \
+            "$lint_image" -ec '
+              if [ "$(ls /sys/class/net)" != lo ] ||
+                 [ -w /review/.github ] || [ -w /actionlint ]; then
+                echo "Actionlint container isolation check failed" >&2
+                exit 1
+              fi
+              exec /actionlint "$@"
+            ' actionlint -shellcheck= -pyflakes= \
+            /review/.github/workflows/build-amd64.yml \
+            /review/.github/workflows/publish-edge-amd64.yml \
+            /review/.github/workflows/recover-edge-sources.yml \
+            /review/.github/workflows/release-stable-amd64.yml
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
