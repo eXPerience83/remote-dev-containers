@@ -79,9 +79,13 @@ def quiet(read_json, revision, run_id):
                 require(isinstance(run, dict) and type(run.get("id")) is int,
                         "invalid active workflow identity")
                 ids.append(run["id"])
-        require(len(ids) == len(set(ids)) and all(page["total_count"] == len(ids) for page in pages),
-                "active workflow listing changed or incomplete")
-        require(not (set(ids) - {run_id}), "another repository workflow is active; stop")
+        counts = [page["total_count"] for page in pages]
+        require(len(ids) == len(set(ids)) and all(count == len(ids) for count in counts),
+                f"active workflow listing changed or incomplete: status={status}, "
+                f"current={run_id}, returned={len(ids)}, unique={len(set(ids))}, totals={counts}")
+        blockers = sorted(set(ids) - {run_id})
+        require(not blockers, f"another repository workflow is active; stop: "
+                f"status={status}, current={run_id}, blocking_run_ids={blockers}")
     check_main()
 
 
