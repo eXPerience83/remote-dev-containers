@@ -31,7 +31,36 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: ${{ github.event_name == 'workflow_dispatch' && inputs.compare_images == true && '0' || '1' }}
+          fetch-depth: ${{ github.event_name == 'workflow_dispatch' && inputs.compare_images == true && '0' || github.event_name == 'pull_request' && '2' || '1' }}
+
+      - name: Select validation scope
+        id: scope
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          MERGE_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          scope=full
+          # Only compare the exact tested merge tree against its event base.
+          # A modified classifier must never get to decide its own scope.
+          if [[ "$GITHUB_EVENT_NAME" == pull_request &&
+                "$BASE_SHA" =~ ^[0-9a-f]{40}$ &&
+                "$PR_HEAD_SHA" =~ ^[0-9a-f]{40}$ &&
+                "$MERGE_SHA" =~ ^[0-9a-f]{40}$ ]] &&
+             checkout_sha="$(git rev-parse --verify HEAD)" &&
+             [[ "$checkout_sha" == "$MERGE_SHA" ]] &&
+             parents="$(git rev-list --parents -n 1 "$MERGE_SHA")" &&
+             [[ "$parents" == "$MERGE_SHA $BASE_SHA $PR_HEAD_SHA" ]] &&
+             git diff --quiet --no-ext-diff "$BASE_SHA" "$MERGE_SHA" -- \
+               scripts/classify-build-amd64.py .github/workflows/build-amd64.yml &&
+             selection="$(python3 -I scripts/classify-build-amd64.py "$BASE_SHA" "$MERGE_SHA")" &&
+             [[ "$selection" == documentation-only ]]; then
+            scope=documentation-only
+          fi
+          printf 'scope=%s\n' "$scope" >> "$GITHUB_OUTPUT"
+          printf 'Build AMD64 scope: %s\n' "$scope"
 
       - name: Lint publication workflows
         shell: bash
@@ -74,9 +103,6 @@ jobs:
             /review/.github/workflows/publish-edge-amd64.yml \
             /review/.github/workflows/recover-edge-sources.yml \
             /review/.github/workflows/release-stable-amd64.yml
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
 
       - name: Validate repository configuration
         run: |
@@ -212,6 +238,7 @@ jobs:
           python3 scripts/test_resolve_published_image_digest.py
           python3 scripts/test_periodic_image_rescan_workflow.py
           python3 scripts/test_build_image_comparison_workflow.py
+          python3 scripts/test_build_amd64_scope.py
           python3 scripts/test_build_pr_concurrency.py
           python3 scripts/test_cross_service_phase_timing.py
           python3 scripts/test_mise_diff_fail_closed.py
@@ -258,7 +285,12 @@ jobs:
             echo "Unchanged mise admission/lock inputs; live upstream candidate check stays with upstream maintenance."
           fi
 
+      - name: Set up Docker Buildx
+        if: steps.scope.outputs.scope != 'documentation-only'
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+
       - name: Build and smoke test
+        if: steps.scope.outputs.scope != 'documentation-only'
         env:
           REMOTE_DEV_TEST_EXCHANGE: "1"
           REMOTE_DEV_TEST_BROWSER_BIND_ROOT: ${{ runner.temp }}
@@ -269,9 +301,11 @@ jobs:
         run: bash scripts/measure-tooling-image-delta.sh
 
       - name: Reproduce publisher mise isolation fixture
+        if: steps.scope.outputs.scope != 'documentation-only'
         run: bash scripts/test-mise-publisher-fixture.sh remote-dev:local
 
       - name: Verify canonical and legacy local aliases
+        if: steps.scope.outputs.scope != 'documentation-only'
         id: local_images
         run: |
           set -euo pipefail
@@ -284,6 +318,7 @@ jobs:
           printf 'base_id=%s\nruntime_id=%s\n' "$canonical_base" "$canonical_runtime" >> "$GITHUB_OUTPUT"
 
       - name: Verify bundled notices
+        if: steps.scope.outputs.scope != 'documentation-only'
         run: |
           docker run --rm --entrypoint remote-dev-notices \
             remote-dev-base:local --check
@@ -316,6 +351,7 @@ jobs:
           done
 
       - name: Generate base image SPDX SBOM
+        if: steps.scope.outputs.scope != 'documentation-only'
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: remote-dev-base:local
@@ -323,6 +359,7 @@ jobs:
           output: sbom-base.spdx.json
 
       - name: Generate Remote Dev image SPDX SBOM
+        if: steps.scope.outputs.scope != 'documentation-only'
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: remote-dev:local
@@ -332,6 +369,7 @@ jobs:
           cache: false
 
       - name: Verify browser-free image layers and record optional Chromium evidence
+        if: steps.scope.outputs.scope != 'documentation-only'
         run: |
           python3 scripts/chromium-sbom-evidence.py \
             --image remote-dev-base:local \
@@ -345,6 +383,7 @@ jobs:
       # A structural self-check is not a substitute for SPDX 2.3 semantics.
       # Enforce independent parsing of both image SPDX documents.
       - name: Validate image SPDX documents with independent parser
+        if: steps.scope.outputs.scope != 'documentation-only'
         run: |
           set -euo pipefail
           python3 -m venv "$RUNNER_TEMP/remote-dev-spdx-validator"
@@ -353,6 +392,7 @@ jobs:
           "$RUNNER_TEMP/remote-dev-spdx-validator/bin/pyspdxtools" -i sbom-remote-dev.spdx.json
 
       - name: Derive Ubuntu source locators and cross-check installed packages
+        if: steps.scope.outputs.scope != 'documentation-only'
         run: |
           set -euo pipefail
           docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
@@ -364,6 +404,7 @@ jobs:
           python3 scripts/check-ubuntu-source-archive.py ubuntu-sources-base.json ubuntu-sources-remote-dev.json --output ubuntu-source-archive-comparison.json --image-ref remote-dev-base:local --image-ref remote-dev:local
 
       - name: Scan base image for critical vulnerabilities
+        if: steps.scope.outputs.scope != 'documentation-only'
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: remote-dev-base:local
@@ -377,6 +418,7 @@ jobs:
           exit-code: "0"
 
       - name: Scan Remote Dev image for critical vulnerabilities
+        if: steps.scope.outputs.scope != 'documentation-only'
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: remote-dev:local
@@ -434,7 +476,7 @@ jobs:
           exit-code: '0'
 
       - name: Upload security and SBOM reports
-        if: always()
+        if: always() && steps.scope.outputs.scope != 'documentation-only'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: security-and-sbom-reports
@@ -465,6 +507,8 @@ jobs:
           retention-days: 14
 
       - name: Enforce no fixable critical vulnerabilities
+        id: image_gate
+        if: steps.scope.outputs.scope != 'documentation-only'
         env:
           BASE_IMAGE_ID: ${{ steps.local_images.outputs.base_id }}
           RUNTIME_IMAGE_ID: ${{ steps.local_images.outputs.runtime_id }}
@@ -475,3 +519,18 @@ jobs:
             --expect-image remote-dev-base:local --expect-local-id "$BASE_IMAGE_ID" --expect-ubuntu "$UBUNTU_VERSION"
           python3 scripts/validate-trivy-image-report.py trivy-remote-dev.json \
             --expect-image remote-dev:local --expect-local-id "$RUNTIME_IMAGE_ID" --expect-ubuntu "$UBUNTU_VERSION"
+
+      - name: Confirm validation completed
+        env:
+          SCOPE: ${{ steps.scope.outputs.scope }}
+          IMAGE_GATE: ${{ steps.image_gate.outcome }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == pull_request &&
+                "$SCOPE" == documentation-only && "$IMAGE_GATE" == skipped ]]; then
+            echo "Documentation-only PR: lint and repository checks passed. Image validation omitted."
+          else
+            test "$IMAGE_GATE" = success
+            echo "Full image and repository validation passed."
+          fi
