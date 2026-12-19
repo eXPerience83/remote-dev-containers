@@ -190,8 +190,9 @@ class RetirementTests(unittest.TestCase):
         def incomplete(argv, *_):
             if "/git/ref/heads/main" in argv[-1]:
                 return {"object": {"sha": self.revision}}
-            return [{"total_count": 2, "workflow_runs": [{"id": 7}]}]
-        with self.assertRaisesRegex(ValueError, r"status=\w+, current=7, returned=1, unique=1, totals=\[2\]"):
+            return [{"total_count": 3, "workflow_runs": [{"id": 7}, {"id": 200}]}]
+        with self.assertRaisesRegex(ValueError, r"status=\w+, current=7, returned=2, unique=2, "
+                                    r"totals=\[3\], observed_blocking_run_ids=\[200\]"):
             retirement.quiet(incomplete, self.revision, 7)
         with self.assertRaisesRegex(ValueError, "main changed"):
             retirement.quiet(read, "b" * 40, 7)
