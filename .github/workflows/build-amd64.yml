@@ -33,6 +33,48 @@ jobs:
           persist-credentials: false
           fetch-depth: ${{ github.event_name == 'workflow_dispatch' && inputs.compare_images == true && '0' || '1' }}
 
+      - name: Lint publication workflows
+        shell: bash
+        run: |
+          set -euo pipefail
+          source versions.env
+          scratch="$(mktemp -d "$RUNNER_TEMP/remote-dev-actionlint.XXXXXXXX")"
+          trap 'rm -rf -- "$scratch"' EXIT
+          asset="mise-v${MISE_VERSION}-linux-x64"
+          curl --fail --silent --show-error --location --retry 3 --retry-all-errors \
+            --connect-timeout 10 --max-time 300 \
+            "https://github.com/jdx/mise/releases/download/v${MISE_VERSION}/$asset" \
+            --output "$scratch/mise"
+          printf '%s  %s\n' "$MISE_AMD64_SHA256" "$scratch/mise" | sha256sum -c -
+          chmod 0700 "$scratch/mise"
+
+          export MISE_DATA_DIR="$scratch/data"
+          export MISE_CACHE_DIR="$scratch/cache"
+          export MISE_STATE_DIR="$scratch/state"
+          "$scratch/mise" trust mise.toml
+          "$scratch/mise" install --locked actionlint
+          actionlint="$("$scratch/mise" which actionlint)"
+
+          lint_image="ubuntu:${UBUNTU_VERSION}@${UBUNTU_DIGEST}"
+          docker pull "$lint_image"
+          docker run --rm --pull=never --network none --read-only --workdir / \
+            --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --entrypoint /bin/sh \
+            --mount "type=bind,source=$actionlint,target=/actionlint,readonly" \
+            --mount "type=bind,source=$GITHUB_WORKSPACE/.github,target=/review/.github,readonly" \
+            "$lint_image" -ec '
+              if [ "$(ls /sys/class/net)" != lo ] ||
+                 [ -w /review/.github ] || [ -w /actionlint ]; then
+                echo "Actionlint container isolation check failed" >&2
+                exit 1
+              fi
+              exec /actionlint "$@"
+            ' actionlint -shellcheck= -pyflakes= \
+            /review/.github/workflows/build-amd64.yml \
+            /review/.github/workflows/publish-edge-amd64.yml \
+            /review/.github/workflows/recover-edge-sources.yml \
+            /review/.github/workflows/release-stable-amd64.yml
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
 
@@ -221,17 +263,6 @@ jobs:
           REMOTE_DEV_TEST_EXCHANGE: "1"
           REMOTE_DEV_TEST_BROWSER_BIND_ROOT: ${{ runner.temp }}
         run: PLATFORM=linux/amd64 ./scripts/build-local.sh
-
-      - name: Lint publication workflows
-        run: |
-          docker run --rm --network none --read-only --workdir / \
-            --entrypoint /opt/remote-dev/mise/shims/actionlint \
-            -v "$GITHUB_WORKSPACE/.github:/review/.github:ro" remote-dev:local \
-            -shellcheck= -pyflakes= \
-            /review/.github/workflows/build-amd64.yml \
-            /review/.github/workflows/publish-edge-amd64.yml \
-            /review/.github/workflows/recover-edge-sources.yml \
-            /review/.github/workflows/release-stable-amd64.yml
 
       - name: Measure PR2 before/after image delta
         if: github.event_name == 'workflow_dispatch' && inputs.compare_images == true
