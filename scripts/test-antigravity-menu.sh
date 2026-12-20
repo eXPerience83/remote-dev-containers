@@ -58,6 +58,19 @@ remote_dev_project_path() {
   printf '%s/%s\n' "$1" "$2"
 }
 
+remote_dev_project_disk_usage() {
+  [[ "$1" == "$WORKSPACE" ]] || return 2
+  if [[ "${REMOTE_DEV_TEST_BLOCK_PROJECTS:-0}" == 1 ]]; then
+    echo 'ERROR: unexpected usage dispatch on blocked collection'
+    return 99
+  fi
+  printf '%s\n' 'Disk usage fixture: shared runtime' 'Total project usage: 4.0KiB'
+  case "${REMOTE_DEV_TEST_USAGE_MODE:-}" in
+    fail) return 1 ;;
+    interrupt) return 130 ;;
+  esac
+}
+
 remote_dev_create_project() {
   remote_dev_validate_project_name "$2" >/dev/null || return 2
   [[ ! -e "$1/$2" && ! -L "$1/$2" ]] || return 2
@@ -463,10 +476,25 @@ printf '3\n1\n0\n0\n0\n' | env \
 (( $(grep -Fxc '0) Back' "$output") >= 2 ))
 echo 'Antigravity nested project 0 Back does not dispatch an agent: OK'
 
-# Collection-wide safety blocks must intercept all three project actions
+# The very same disk usage menu action must return to Projects in AGY.
+rm -f "$invocations" "$hardening_calls"
+printf '3\n5\n\n4\n0\n' | env \
+  PATH="$bin_dir:$PATH" WORKSPACE="$workdir/workspace" \
+  REMOTE_DEV_MENU_INVOCATIONS="$invocations" \
+  REMOTE_DEV_MENU_POLICY_CALLS="$policy_calls" \
+  REMOTE_DEV_MENU_PRESET_STATE="$preset_state" \
+  REMOTE_DEV_MENU_HARDENING_CALLS="$hardening_calls" \
+  timeout --foreground 30s "$fixture_menu" >"$output" 2>&1
+[[ ! -e "$invocations" && ! -e "$hardening_calls" ]]
+grep -Fxq '5) Disk usage...' "$output"
+grep -Fxq 'Disk usage fixture: shared runtime' "$output"
+(( $(grep -Fxc 'Remote Dev — Projects' "$output") >= 2 ))
+echo 'Antigravity shared disk usage returns to Projects and accepts legacy Back: OK'
+
+# Collection-wide safety blocks must intercept all project actions
 # before entering a picker, asking for a name, or attempting to delete files.
 rm -f "$invocations" "$hardening_calls"
-printf '3\n1\n\n2\n\n3\n\n0\n0\n' | env \
+printf '3\n1\n\n2\n\n3\n\n5\n\n0\n0\n' | env \
   REMOTE_DEV_TEST_BLOCK_PROJECTS=1 \
   PATH="$bin_dir:$PATH" WORKSPACE="$workdir/workspace" \
   REMOTE_DEV_MENU_INVOCATIONS="$invocations" \
@@ -481,7 +509,12 @@ if grep -Fxq 'Create project' "$output" || grep -Fxq 'Select project' "$output" 
   exit 1
 fi
 grep -Fq 'Project: BLOCKED (collection safety check failed; run diagnostics)' "$output"
-echo 'Antigravity blocked Projects refuses Select/Create/Delete before dispatch: OK'
+grep -Fq 'disk usage is disabled' "$output"
+if grep -Fq 'Disk usage fixture: shared runtime' "$output"; then
+  echo 'ERROR: blocked Antigravity collection dispatched disk usage' >&2
+  exit 1
+fi
+echo 'Antigravity blocked Projects refuses Select/Create/Delete/Disk usage before dispatch: OK'
 
 rm -f "$invocations" "$hardening_calls"
 printf '3\n2\ncreated-project\n\n1\n\n0\n' | env \

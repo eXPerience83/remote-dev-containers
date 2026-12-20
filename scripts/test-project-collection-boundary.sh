@@ -142,6 +142,33 @@ if [[ -f /proc/self/mem && -r /proc/self/mem ]]; then
     remote_dev_assert_no_project_mounts "$octal_project" /proc/self/mem
 fi
 
+# #466 — real read-only usage, sorted by allocated bytes, with hidden files,
+# symlinks, hardlinks, invalid project names and same-device mount guards.
+usage_workspace="$root/usage space/workspace"
+mkdir -p "$usage_workspace/alpha/.cache" "$usage_workspace/beta" "$usage_workspace/invalid name"
+dd if=/dev/zero of="$usage_workspace/alpha/.cache/payload" bs=1024 count=1024 status=none
+ln -- "$usage_workspace/alpha/.cache/payload" "$usage_workspace/beta/shared"
+ln -s -- "$usage_workspace/alpha" "$usage_workspace/beta/link"
+ln -s -- "$usage_workspace/alpha" "$usage_workspace/alias"
+printf '1 0 0:42 / / rw - tmpfs tmpfs rw\n' >"$mountinfo"
+usage="$(remote_dev_project_disk_usage "$usage_workspace" "$mountinfo")"
+[[ "$usage" == *"alpha"* && "$usage" == *"beta"* ]] || fail "usage omitted valid projects"
+[[ "$usage" != *"invalid name"* && "$usage" != *" alias"* ]] || fail "usage included invalid project"
+[[ "$usage" == *"alpha"*'beta'* ]] || fail "usage not sorted descending"
+expected_total="$(LC_ALL=C du -s -B1 -P -x --total -- "$usage_workspace/alpha" "$usage_workspace/beta" | tail -n 1)"
+expected_total="$(LC_ALL=C numfmt --to=iec-i --suffix=B "${expected_total%%$'\t'*}")"
+[[ "$usage" == *"Total project usage: $expected_total"* ]] || fail "usage total double-counted shared data"
+[[ "$usage" == *"Filesystem available:"* ]] || fail "usage omitted free space"
+[[ -f "$usage_workspace/alpha/.cache/payload" && -L "$usage_workspace/beta/link" ]] || fail "usage mutated project"
+escaped_usage="${usage_workspace// /\\040}"
+printf '1 0 0:42 / / rw - tmpfs tmpfs rw\n2 1 0:42 / %s rw - tmpfs tmpfs rw\n' \
+  "$escaped_usage/alpha/.cache" >"$mountinfo"
+assert_fails_with 1 "Total project usage: unknown" remote_dev_project_disk_usage "$usage_workspace" "$mountinfo"
+assert_fails_with 1 "Unknown      alpha" remote_dev_project_disk_usage "$usage_workspace" "$mountinfo"
+mkdir -p "$root/empty-usage"
+printf '1 0 0:42 / / rw - tmpfs tmpfs rw\n' >"$mountinfo"
+usage="$(remote_dev_project_disk_usage "$root/empty-usage" "$mountinfo")"
+[[ "$usage" == *"No projects available."* && "$usage" == *"Total project usage: 0B"* ]] || fail "empty usage failed"
 # Both role shells use the *same sourced production runtime library*.
 # Real Delete is exercised in isolated fixtures under each role identity.
 for delete_role in codex antigravity; do

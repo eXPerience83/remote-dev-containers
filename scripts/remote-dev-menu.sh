@@ -415,6 +415,23 @@ DELETE_WARNING
   return "$action_status"
 }
 
+show_project_disk_usage() {
+  local action_status=0 interrupted=0
+
+  clear
+  echo "Project disk usage"
+  echo "=================="
+  trap 'interrupted=1' INT
+  ( remote_dev_project_disk_usage "$workspace" ) || action_status=$?
+  trap - INT
+  if (( interrupted || action_status == 130 )); then
+    echo "Disk usage measurement cancelled."
+  elif (( action_status != 0 )); then
+    report_action_failure "Project disk usage" "$action_status"
+  fi
+  pause_for_menu "Press Enter to return to the Projects menu..."
+}
+
 show_projects_menu() {
   local summary="" choice=""
 
@@ -429,6 +446,7 @@ ${summary}
 1) Select project
 2) Create project
 3) Delete project
+5) Disk usage...
 0) Back
 MENU
     if (( project_collection_blocked == 1 )); then
@@ -442,6 +460,10 @@ MENU
       case "$choice" in
         1|2|3)
           show_unavailable_action "Project collection is blocked; selection, creation and deletion are disabled. Run diagnostics before retrying."
+          continue
+          ;;
+        5)
+          show_unavailable_action "Project collection is blocked; disk usage is disabled. Run diagnostics before retrying."
           continue
           ;;
       esac
@@ -460,6 +482,7 @@ MENU
       3)
         if delete_project_action; then :; fi
         ;;
+      5) show_project_disk_usage ;;
       0|4)
         # Accept historical 4 as a transition alias; display the shared 0 Back.
         return 0
