@@ -249,6 +249,11 @@ class RetirementTests(unittest.TestCase):
             run.return_value = subprocess.CompletedProcess(
                 [], 0, "package-access\tFull read-only retirement preview\t2026-12-18T10:00:00Z GHCR_PREVIEW_APPROVAL=" + approved, "")
             retirement.verify_preview(read, self.revision, approved, "7", "8")
+            with self.assertRaisesRegex(ValueError, "receipt mismatch"):
+                retirement.verify_preview(read, self.revision, approved, "7", "8", lifecycle=True)
+            run.return_value = subprocess.CompletedProcess(
+                [], 0, "package-access\tFull read-only retirement preview\t2026-12-18T10:00:00Z GHCR_LIFECYCLE_PLAN_SHA256=" + approved, "")
+            retirement.verify_preview(read, self.revision, approved, "7", "8", lifecycle=True)
             run.return_value = subprocess.CompletedProcess(
                 [], 0, "package-access\tUNKNOWN STEP\t2026-12-18T10:00:00Z GHCR_PREVIEW_APPROVAL=" + approved, "")
             retirement.verify_preview(read, self.revision, approved, "7", "8")

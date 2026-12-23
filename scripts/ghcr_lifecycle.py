@@ -348,14 +348,11 @@ def _classify_tagged_roots(
                         classifications, digest, "edge-retention-window", ref=f"superseded:{info['superseded_at']}"
                     )
                     classifications[digest]["lifecycle_event_at"] = info["superseded_at"]
-                elif digest not in classifications:
-                    classifications[digest] = {
-                        "status": CANDIDATE,
-                        "reason": "expired-superseded-edge",
-                        "relevant_references": {f"sha:{sha}"},
-                        "pr_number": None,
-                        "lifecycle_event_at": info["superseded_at"],
-                    }
+                else:
+                    # A successful run identifies source, not the digest that
+                    # was promoted. Rebuilds of the same SHA can replace it at
+                    # a later time, so this timestamp cannot authorize removal.
+                    _set_hold(classifications, digest, "unknown-supersession-date", ref=f"sha:{sha}")
 
         if classifications.get(digest, {}).get("status") == PROTECTED:
             continue

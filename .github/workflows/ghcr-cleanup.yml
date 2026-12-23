@@ -1,6 +1,6 @@
 name: GHCR cleanup
 
-# Manual read-only lifecycle review; no package deletion or layer downloads.
+# Manual preview by default. Apply is owner-dispatched and limited to selected Runtime PR roots.
 on:
   workflow_dispatch:
     inputs:
@@ -9,12 +9,33 @@ on:
         type: boolean
         default: true
       retirement_mode:
-        description: Preview or diagnostic-only review
+        description: Preview, diagnostic, or explicitly authorized Runtime PR root retirement
         type: choice
         options:
           - preview
           - diagnostic
+          - apply
         default: preview
+      preview_run:
+        description: Successful owner preview run ID for this exact main revision
+        type: string
+        default: ''
+      approved_plan:
+        description: Exact SHA-256 from the successful preview
+        type: string
+        default: ''
+      selected_ids:
+        description: Comma-separated Runtime PR root version IDs selected from the private plan
+        type: string
+        default: ''
+      external_refs_reviewed:
+        description: I confirmed external references, pins, legal evidence and paused publishers
+        type: boolean
+        default: false
+      execute_confirmation:
+        description: I explicitly authorize deletion of the selected eligible Runtime roots
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -24,7 +45,7 @@ concurrency:
 
 jobs:
   package-access:
-    if: github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    if: inputs.retirement_mode != 'apply' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
@@ -125,3 +146,34 @@ jobs:
           path: ghcr-lifecycle-plan/public-summary.json
           retention-days: 14
           if-no-files-found: error
+
+  retirement-apply:
+    if: github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && github.run_attempt == 1 && inputs.retirement_mode == 'apply' && inputs.external_refs_reviewed && inputs.execute_confirmation && inputs.runtime_reference_review
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      actions: read
+      packages: write
+    steps:
+      - name: Checkout trusted main source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Authenticate GHCR for manifest checks
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Revalidate and retire selected Runtime PR roots
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GHCR_TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+          GHCR_APPROVED_PLAN: ${{ inputs.approved_plan }}
+          GHCR_PREVIEW_RUN: ${{ inputs.preview_run }}
+          GHCR_SELECTED_IDS: ${{ inputs.selected_ids }}
+          GHCR_EXTERNAL_REFS_REVIEWED: ${{ inputs.external_refs_reviewed }}
+          GHCR_EXECUTE_CONFIRM: ${{ inputs.execute_confirmation }}
+        run: python3 scripts/ghcr-cleanup-plan.py --runtime-reference-review --retirement-apply
