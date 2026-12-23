@@ -177,7 +177,7 @@ def receipt(snapshots, plan):
             "base_sha256": hashlib.sha256(base.encode()).hexdigest()}
 
 
-def verify_preview(read_json, revision, approved, preview_id, current_id):
+def verify_preview(read_json, revision, approved, preview_id, current_id, *, lifecycle=False):
     require(re.fullmatch(r"[1-9][0-9]*", preview_id or "") and preview_id != current_id,
             "separate successful preview run required")
     run = read_json(["gh", "api", "--method", "GET",
@@ -206,7 +206,7 @@ def verify_preview(read_json, revision, approved, preview_id, current_id):
                               timeout=90, check=False, text=True)
     except (OSError, subprocess.SubprocessError):
         raise ValueError("preview receipt unavailable") from None
-    marker = "GHCR_PREVIEW_APPROVAL=" + approved
+    marker = ("GHCR_LIFECYCLE_PLAN_SHA256=" if lifecycle else "GHCR_PREVIEW_APPROVAL=") + approved
     # GitHub CLI may label a genuine step line UNKNOWN STEP. Validate the
     # successful full step independently through the Actions jobs API above.
     labels = {"Full read-only retirement preview", "UNKNOWN STEP"}
@@ -305,3 +305,62 @@ def retire(snapshots, summary, identities, pins, read_json, fresh, apply=False):
     apply_plan(plan, os.environ["GHCR_APPROVED_PLAN"], snapshots, protected, fresh, check_quiet,
                lambda digest: graph.referrer_state(digest, tags, auth), inspect, api_status,
                lambda digest: graph.get(f"{graph.PREFIX}/manifests/{digest}", auth, graph.ACCEPT)[0] == 404)
+
+
+def apply_lifecycle_batch(plan, approved, selection, inventories, runtime_graph,
+                          fresh, check_quiet, check_pins, check_referrers,
+                          request, registry_absent):
+    """Apply an explicitly selected batch of isolated Runtime PR roots.
+
+    Callers must separately authenticate the owner, confirm external references,
+    and verify a successful preview. Only this narrow initial batch is supported;
+    children, attestations, Base and uncertain Edge versions remain untouched.
+    """
+    from copy import deepcopy
+
+    require(isinstance(plan, dict) and isinstance(approved, str) and HEX.fullmatch(approved),
+            "invalid lifecycle approval")
+    payload = {key: value for key, value in plan.items() if key not in {"generated_at", "plan_sha256"}}
+    calculated = hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    require(hmac.compare_digest(calculated, approved)
+            and hmac.compare_digest(plan.get("plan_sha256", ""), approved),
+            "lifecycle plan hash mismatch")
+    require(isinstance(selection, list) and 0 < len(selection) <= 50
+            and all(type(value) is int and value > 0 for value in selection)
+            and len(set(selection)) == len(selection), "invalid lifecycle selection")
+    require(plan.get("summary", {}).get(PACKAGE, {}).get("graph_complete") is True,
+            "Runtime graph incomplete")
+    candidates = {row["version_id"]: row for row in plan.get("candidates", [])
+                  if row.get("package") == PACKAGE}
+    require(all(vid in candidates for vid in selection), "selection is not eligible")
+    batch = [candidates[vid] for vid in selection]
+    for row in batch:
+        digest = row.get("digest")
+        require(row.get("status") == "CANDIDATE" and row.get("reason") == "expired-closed-pr"
+                and row.get("object_type") in {"oci-index", "image-manifest"}
+                and graph.is_digest(digest)
+                and not runtime_graph["incoming_from"].get(digest)
+                and not runtime_graph["artifacts_for"].get(digest)
+                and digest not in runtime_graph["subject_of"], "selection is not an isolated PR root")
+        record = inventories[PACKAGE].get(digest)
+        require(record is not None and record["version_id"] == row["version_id"]
+                and list(record["tags"]) == row["tags"], "selection identity changed")
+    batch.sort(key=lambda row: row["deletion_order"])
+    expected = deepcopy(inventories)
+    check_quiet()
+    require(fresh() == expected, "inventory changed before retirement")
+    check_pins()
+    for row in batch:
+        check_quiet()
+        require(fresh() == expected, "inventory changed before retirement")
+        require(check_referrers(row["digest"]), "referrer evidence changed")
+        check_quiet()
+        require(fresh() == expected, "inventory changed before retirement")
+        require(request("DELETE", row["version_id"]) == 204, "retirement not confirmed; stop")
+        del expected[PACKAGE][row["digest"]]
+        require(request("GET", row["version_id"]) == 404 and registry_absent(row["digest"]),
+                "retired identity still accessible; stop without retry")
+        require(fresh() == expected, "inventory changed after retirement")
+        check_pins()
+    check_quiet()
+    require(fresh() == expected, "inventory changed after retirement")

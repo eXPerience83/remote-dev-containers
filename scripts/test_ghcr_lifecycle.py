@@ -146,7 +146,7 @@ class GhcrLifecycleTests(unittest.TestCase):
         ]
         plan = lc.classify_lifecycle(inventories, manifests, referrers=referrers, edge_runs=edge_runs, now=NOW)
         res = by_digest(plan, "remote-dev")
-        self.assertEqual((res[d1]["status"], res[d1]["reason"]), (lc.CANDIDATE, "expired-superseded-edge"))
+        self.assertEqual((res[d1]["status"], res[d1]["reason"]), (lc.HOLD, "unknown-supersession-date"))
         self.assertEqual((res[d2]["status"], res[d2]["reason"]), (lc.PROTECTED, "edge-retention-window"))
         self.assertEqual((res[d3]["status"], res[d3]["reason"]), (lc.PROTECTED, "rollback-pin"))
         self.assertEqual((res[d4]["status"], res[d4]["reason"]), (lc.PROTECTED, "current-edge"))
@@ -193,7 +193,7 @@ class GhcrLifecycleTests(unittest.TestCase):
         referrers = {"remote-dev": {d_e_exact: "api-empty", d_p_exact: "api-empty"}, "remote-dev-base": {}}
         plan = lc.classify_lifecycle(inventories, manifests, referrers=referrers, edge_runs=edge_runs, prs=prs, now=NOW)
         res = by_digest(plan, "remote-dev")
-        self.assertEqual(res[d_e_exact]["status"], lc.CANDIDATE)
+        self.assertEqual(res[d_e_exact]["status"], lc.HOLD)
         self.assertEqual(res[d_e_under]["status"], lc.PROTECTED)
         self.assertEqual(res[d_p_exact]["status"], lc.CANDIDATE)
         self.assertEqual(res[d_p_under]["status"], lc.PROTECTED)
@@ -304,10 +304,9 @@ class GhcrLifecycleTests(unittest.TestCase):
         # Base required by retained Runtime via layer-prefix match is PROTECTED
         self.assertEqual((base[d_base_child]["status"], base[d_base_child]["reason"]), (lc.PROTECTED, "required-base-image"))
         self.assertEqual((base[d_base_idx]["status"], base[d_base_idx]["reason"]), (lc.PROTECTED, "required-base-image"))
-        # Unused expired Base is CANDIDATE, parent before child
-        self.assertEqual(base[d_base_exp_idx]["status"], lc.CANDIDATE)
-        self.assertEqual(base[d_base_exp_child]["status"], lc.CANDIDATE)
-        self.assertLess(base[d_base_exp_idx]["deletion_order"], base[d_base_exp_child]["deletion_order"])
+        # SHA-only run history cannot prove which digest was superseded.
+        self.assertEqual(base[d_base_exp_idx]["status"], lc.HOLD)
+        self.assertEqual(base[d_base_exp_child]["status"], lc.PROTECTED)
 
     def test_untagged_with_refs_verified_orphan_and_unknown_object(self):
         d_parent = digest("parent")
@@ -380,6 +379,23 @@ class GhcrLifecycleTests(unittest.TestCase):
                                      referrers={"remote-dev": {old: "api-empty"}}, now=NOW)
         self.assertEqual(by_digest(plan, "remote-dev")[old]["status"], lc.HOLD)
         self.assertEqual(by_digest(plan, "remote-dev")[current]["status"], lc.PROTECTED)
+
+    def test_old_sha_tag_without_digest_promotion_evidence_is_held(self):
+        old, current = digest("old-tagged-rebuild"), digest("current")
+        sha, later = "a" * 40, "b" * 40
+        records = {old: make_rec(1, old, ["sha-" + sha]),
+                   current: make_rec(2, current, ["edge", "sha-" + later])}
+        docs = {d: img_manifest([digest(d)]) for d in records}
+        runs = [
+            {"head_sha": sha, "status": "completed", "conclusion": "success", "updated_at": "2026-10-01T00:00:00Z"},
+            {"head_sha": sha, "status": "completed", "conclusion": "success", "updated_at": "2026-11-01T00:00:00Z"},
+            {"head_sha": "c" * 40, "status": "completed", "conclusion": "success", "updated_at": "2026-11-02T00:00:00Z"},
+            {"head_sha": later, "status": "completed", "conclusion": "success", "updated_at": "2026-11-03T00:00:00Z"},
+        ]
+        plan = lc.classify_lifecycle({"remote-dev": records, "remote-dev-base": {}},
+                                     {"remote-dev": docs, "remote-dev-base": {}},
+                                     referrers={"remote-dev": {old: "api-empty"}}, edge_runs=runs, now=NOW)
+        self.assertEqual(by_digest(plan, "remote-dev")[old]["reason"], "unknown-supersession-date")
 
     def test_unverified_pr_identity_and_double_404_are_held(self):
         pr, orphan = digest("unverified-pr"), digest("unverified-referrers")

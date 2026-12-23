@@ -15,9 +15,12 @@ from ghcr_lifecycle import (
     classify_lifecycle,
     parse_inventory_details,
     PR_CANDIDATE_TAG_RE,
+    _inspect_package_manifests,
     write_plan_artifacts,
 )
-from ghcr_retirement import owner_context, quiet
+from ghcr_retirement import (
+    apply_lifecycle_batch, owner_context, quiet, verify_preview, verify_protected,
+)
 import ghcr_runtime_graph as graph
 
 PACKAGES = ("remote-dev-base", "remote-dev")
@@ -291,7 +294,7 @@ def fetch_referrers_for_package(package, digests, tags, auth):
     return states
 
 
-def run_lifecycle_plan(pages_by_pkg, revision="", now=None):
+def run_lifecycle_plan(pages_by_pkg, revision="", now=None, include_evidence=False):
     inventories = {}
     tags_by_pkg = {}
     pr_numbers = set()
@@ -355,7 +358,28 @@ def run_lifecycle_plan(pages_by_pkg, revision="", now=None):
         now=now or datetime.now(timezone.utc),
         revision=revision,
     )
+    if include_evidence:
+        return plan, inventories, manifests, referrers, tags_by_pkg
     return plan, inventories
+
+
+def lifecycle_request(method, version_id):
+    """Issue one explicitly selected Runtime request; never retry an uncertain DELETE."""
+    if method not in {"GET", "DELETE"} or type(version_id) is not int or version_id <= 0:
+        raise ValueError("invalid lifecycle operation")
+    try:
+        proc = subprocess.run(["gh", "api", "--hostname", "github.com", "--method", method,
+                               "--include", f"users/eXPerience83/packages/container/remote-dev/versions/{version_id}"],
+                              capture_output=True, timeout=60, check=False)
+    except (OSError, subprocess.SubprocessError):
+        raise ValueError("package request outcome unknown; stop without retry") from None
+    status = re.match(rb"HTTP/\S+\s+([0-9]{3})(?:\s|$)", proc.stdout)
+    if status is None:
+        raise ValueError("package HTTP status unavailable; stop without retry")
+    code = int(status.group(1))
+    if not ((proc.returncode == 0 and code in {200, 204}) or (proc.returncode != 0 and code == 404)):
+        raise ValueError(f"package request rejected ({code}); stop without retry")
+    return code
 
 
 def main():
@@ -368,9 +392,6 @@ def main():
     mode.add_argument("--retirement-preview", action="store_true")
     mode.add_argument("--retirement-apply", action="store_true")
     args = parser.parse_args()
-    if args.retirement_apply:
-        print("Lifecycle apply is disabled; a preview hash is not an authorization.", file=sys.stderr)
-        return 1
     retirement = args.retirement_preview or args.retirement_apply
     revision = ""
     if retirement:
@@ -404,6 +425,33 @@ def main():
                 if not run_id.isdigit():
                     raise ValueError("invalid run identity")
                 quiet(read_json, revision, int(run_id))
+            if args.retirement_apply:
+                if os.environ.get("GHCR_EXECUTE_CONFIRM") != "true":
+                    raise ValueError("explicit execution confirmation required")
+                raw_selection = os.environ.get("GHCR_SELECTED_IDS", "")
+                if not re.fullmatch(r"[1-9][0-9]*(?:,[1-9][0-9]*){0,49}", raw_selection):
+                    raise ValueError("invalid selected version IDs")
+                selected = [int(value) for value in raw_selection.split(",")]
+                plan, inventories, manifests, referrers, tags = run_lifecycle_plan(
+                    pages_by_pkg, revision=revision, include_evidence=True)
+                verify_preview(read_json, revision, os.environ["GHCR_APPROVED_PLAN"],
+                               os.environ.get("GHCR_PREVIEW_RUN", ""), run_id, lifecycle=True)
+                runtime_graph = _inspect_package_manifests(inventories["remote-dev"], manifests["remote-dev"])
+                if not PRESERVED_RUNTIME_PINS <= inventories["remote-dev"].keys():
+                    raise ValueError("recorded Runtime pin missing")
+                auth = graph.pull_token()
+                fresh = lambda: {pkg: parse_inventory_details(inventory(pkg))[0] for pkg in PACKAGES}
+                check_quiet = lambda: quiet(read_json, revision, int(run_id))
+                check_pins = lambda: verify_protected(PRESERVED_RUNTIME_PINS,
+                    lambda digest: graph.fetch_manifest(digest, auth))
+                check_referrers = lambda digest: graph.referrer_state(
+                    digest, tags["remote-dev"], auth) == referrers["remote-dev"].get(digest)
+                apply_lifecycle_batch(plan, os.environ["GHCR_APPROVED_PLAN"], selected, inventories,
+                                      runtime_graph, fresh, check_quiet, check_pins, check_referrers,
+                                      lifecycle_request, lambda digest: graph.get(
+                                          f"{graph.PREFIX}/manifests/{digest}", auth, graph.ACCEPT)[0] == 404)
+                print("Selected Runtime roots retired and verified.", flush=True)
+                return 0
             plan, inventories = run_lifecycle_plan(pages_by_pkg, revision=revision)
             if args.output_dir:
                 write_plan_artifacts(plan, args.output_dir)
@@ -422,13 +470,8 @@ def main():
                         raise ValueError("inventory changed during preview; stop")
                 run_id = os.environ.get("GITHUB_RUN_ID", "")
                 quiet(read_json, revision, int(run_id))
-                print("Preview hash is evidence only; lifecycle apply is disabled.", flush=True)
+                print("Preview hash is evidence only; separate owner authorization is required.", flush=True)
                 print("Preview only: owner must review exact candidates, external references, rollback and holds.", flush=True)
-            elif args.retirement_apply:
-                raise ValueError(
-                    "lifecycle apply requires explicit owner review of generated plan; "
-                    "no unreviewed apply path enabled"
-                )
         except ValueError as exc:
             print(f"Lifecycle review stopped: {exc}", file=sys.stderr)
             return 1
