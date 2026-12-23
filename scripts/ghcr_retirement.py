@@ -29,10 +29,15 @@ def require(ok, message):
         raise ValueError(message)
 
 
+TEMP_REF = "refs/heads/maintenance/ghcr-cleanup-temporary"
+ORPHANS = {47900148398: "2026-12-07T19:20:57Z", 47900932471: "2026-12-07T19:31:11Z"}
+
+
 def owner_context(env, apply=False):
+    require(not apply, "temporary branch is read-only")
     require(env.get("GITHUB_REPOSITORY") == REPOSITORY
             and env.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
-            and env.get("GITHUB_REF") == "refs/heads/main"
+            and env.get("GITHUB_REF") == TEMP_REF
             and env.get("GITHUB_ACTOR") == OWNER
             and env.get("GHCR_TRIGGERING_ACTOR") == OWNER,
             "trusted owner main dispatch required")
@@ -61,7 +66,7 @@ def quiet(read_json, revision, run_id):
     """No other observed active repository runs; not a global registry lock."""
     def check_main():
         data = read_json(["gh", "api", "--hostname", "github.com", "--method", "GET",
-                          f"repos/{REPOSITORY}/git/ref/heads/main"], 30, "main GET")
+                          f"repos/{REPOSITORY}/git/ref/heads/maintenance/ghcr-cleanup-temporary"], 30, "main GET")
         require(isinstance(data, dict) and isinstance(data.get("object"), dict)
                 and data["object"].get("sha") == revision, "main changed; new preview required")
     check_main()
@@ -85,6 +90,19 @@ def quiet(read_json, revision, run_id):
                 f"active workflow listing changed or incomplete: status={status}, "
                 f"current={run_id}, returned={len(ids)}, unique={len(set(ids))}, totals={counts}, "
                 f"observed_blocking_run_ids={blockers}")
+        if status == "queued":
+            for orphan in set(blockers) & ORPHANS.keys():
+                prefix = f"repos/{REPOSITORY}/actions/runs/{orphan}"
+                run = read_json(["gh", "api", "--method", "GET", prefix], 30, "orphan GET")
+                jobs = read_json(["gh", "api", "--method", "GET", prefix + "/jobs"], 30, "orphan jobs GET")
+                require(run.get("id") == orphan and run.get("status") == "queued"
+                        and run.get("conclusion") is None and run.get("run_attempt") == 1
+                        and run.get("created_at") == ORPHANS[orphan]
+                        and run.get("updated_at") == ORPHANS[orphan]
+                        and jobs.get("total_count") == 0 and jobs.get("jobs") == [],
+                        "orphan state changed; stop")
+                blockers.remove(orphan)
+                print(f"Temporary read-only exception: {orphan}", flush=True)
         require(not blockers, f"another repository workflow is active; stop: "
                 f"status={status}, current={run_id}, blocking_run_ids={blockers}")
     check_main()
