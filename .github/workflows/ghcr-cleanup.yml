@@ -15,7 +15,6 @@ on:
         options:
           - preview
           - diagnostic
-          - apply
         default: preview
       preview_run:
         description: Successful preview workflow run ID (apply only)
@@ -38,7 +37,7 @@ concurrency:
 
 jobs:
   package-access:
-    if: github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    if: inputs.retirement_mode != 'apply' && github.ref == 'refs/heads/maintenance/ghcr-cleanup-temporary' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
@@ -164,34 +163,3 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
-  retirement-apply:
-    needs: package-access
-    if: github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && github.run_attempt == 1 && inputs.retirement_mode == 'apply' && inputs.external_refs_reviewed && inputs.runtime_reference_review
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      contents: read
-      actions: read
-      packages: write
-    steps:
-      - name: Checkout trusted main source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Authenticate GHCR for manifest checks
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ github.token }}
-
-      - name: Revalidate exact approved batch and retire sequentially
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GHCR_TRIGGERING_ACTOR: ${{ github.triggering_actor }}
-          GHCR_APPROVED_PLAN: ${{ inputs.approved_plan }}
-          GHCR_PREVIEW_RUN: ${{ inputs.preview_run }}
-          GHCR_EXTERNAL_REFS_REVIEWED: ${{ inputs.external_refs_reviewed }}
-        run: python3 scripts/ghcr-cleanup-plan.py --runtime-reference-review --retirement-apply
