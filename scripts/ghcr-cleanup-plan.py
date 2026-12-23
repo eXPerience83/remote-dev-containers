@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import json
 import os
+from pathlib import Path
 import re
 import subprocess
 import sys
@@ -13,6 +14,7 @@ import sys
 from ghcr_lifecycle import (
     classify_lifecycle,
     parse_inventory_details,
+    PR_CANDIDATE_TAG_RE,
     write_plan_artifacts,
 )
 from ghcr_retirement import owner_context, quiet
@@ -255,19 +257,24 @@ def inspect_package_manifests(package, digests):
     repo = f"experience83/{package}"
     auth = graph.pull_token(repo=repo)
     results = {}
+    pending = set(digests)
     with ThreadPoolExecutor(max_workers=graph.WORKERS) as pool:
-        futures = {
-            digest: pool.submit(graph.fetch_manifest_document, digest, auth, repo)
-            for digest in sorted(digests)
-        }
-        for digest, future in futures.items():
-            try:
-                results[digest] = future.result()
-            except ValueError as exc:
-                msg = str(exc)
-                if msg.startswith("registry auth HTTP"):
-                    raise
-                results[digest] = {"__error__": msg}
+        while pending:
+            if len(results) + len(pending) > graph.MAX_MANIFESTS:
+                raise ValueError("manifest scan exceeds bound")
+            futures = {digest: pool.submit(graph.fetch_manifest_document, digest, auth, repo)
+                       for digest in sorted(pending)}
+            pending = set()
+            for digest, future in futures.items():
+                try:
+                    doc = future.result()
+                    results[digest] = doc
+                    children, _ = graph.manifest_refs(doc)
+                    pending.update(children - results.keys() - futures.keys())
+                except ValueError as exc:
+                    if str(exc).startswith("registry auth HTTP"):
+                        raise
+                    results[digest] = {"__error__": str(exc)}
     return results, auth
 
 
@@ -288,6 +295,7 @@ def run_lifecycle_plan(pages_by_pkg, revision="", now=None):
     inventories = {}
     tags_by_pkg = {}
     pr_numbers = set()
+    pr_prefixes = set()
     for package in PACKAGES:
         records, tags = parse_inventory_details(pages_by_pkg[package])
         inventories[package] = records
@@ -297,10 +305,30 @@ def run_lifecycle_plan(pages_by_pkg, revision="", now=None):
                 parts = tag.split("-")
                 if len(parts) >= 4 and parts[2].isdigit():
                     pr_numbers.add(int(parts[2]))
+            match = PR_CANDIDATE_TAG_RE.fullmatch(tag)
+            if match:
+                pr_prefixes.add((int(match.group(1)), match.group(2)))
 
     releases = fetch_releases()
     edge_runs = fetch_edge_runs()
     prs = fetch_prs(pr_numbers)
+    # The reviewed publisher emits candidate-pr-N-<12-hex source SHA>.
+    # Query the repository commit association, not the final PR head; older
+    # PR commits remain eligible when GitHub can still establish membership.
+    for number, prefix in sorted(pr_prefixes):
+        if not isinstance(prs.get(number), dict):
+            continue
+        try:
+            associations = read_json([
+                "gh", "api", "--method", "GET",
+                f"repos/eXPerience83/remote-dev-containers/commits/{prefix}/pulls?per_page=100",
+            ], 30, "commit PR association GET")
+            if isinstance(associations, list) and any(
+                isinstance(pr, dict) and pr.get("number") == number for pr in associations
+            ):
+                prs[number].setdefault("verified_prefixes", []).append(prefix)
+        except ValueError:
+            pass  # The affected image remains on HOLD.
 
     manifests = {}
     referrers = {}
@@ -340,6 +368,9 @@ def main():
     mode.add_argument("--retirement-preview", action="store_true")
     mode.add_argument("--retirement-apply", action="store_true")
     args = parser.parse_args()
+    if args.retirement_apply:
+        print("Lifecycle apply is disabled; a preview hash is not an authorization.", file=sys.stderr)
+        return 1
     retirement = args.retirement_preview or args.retirement_apply
     revision = ""
     if retirement:
@@ -376,6 +407,11 @@ def main():
             plan, inventories = run_lifecycle_plan(pages_by_pkg, revision=revision)
             if args.output_dir:
                 write_plan_artifacts(plan, args.output_dir)
+                public_summary = {"schema": 1, "revision": revision, "summary": plan["summary"],
+                                  "plan_sha256": plan["plan_sha256"]}
+                Path(args.output_dir, "public-summary.json").write_text(
+                    json.dumps(public_summary, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+                )
             for package in PACKAGES:
                 print(f"{package}: {json.dumps(plan['summary'][package], sort_keys=True)}", flush=True)
             print("GHCR_LIFECYCLE_PLAN_SHA256=" + plan["plan_sha256"], flush=True)
@@ -386,7 +422,7 @@ def main():
                         raise ValueError("inventory changed during preview; stop")
                 run_id = os.environ.get("GITHUB_RUN_ID", "")
                 quiet(read_json, revision, int(run_id))
-                print("GHCR_PREVIEW_APPROVAL=" + plan["plan_sha256"], flush=True)
+                print("Preview hash is evidence only; lifecycle apply is disabled.", flush=True)
                 print("Preview only: owner must review exact candidates, external references, rollback and holds.", flush=True)
             elif args.retirement_apply:
                 raise ValueError(

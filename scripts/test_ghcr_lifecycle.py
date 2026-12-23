@@ -171,8 +171,8 @@ class GhcrLifecycleTests(unittest.TestCase):
                 d_e_under: make_rec(2, d_e_under, [f"sha-{sha_14_minus_1s}"]),
                 d_e_next: make_rec(3, d_e_next, [f"sha-{sha_next}"]),
                 d_e_cur: make_rec(4, d_e_cur, [f"sha-{sha_cur}"]),
-                d_p_exact: make_rec(5, d_p_exact, ["candidate-pr-10-1111"]),
-                d_p_under: make_rec(6, d_p_under, ["candidate-pr-11-2222"]),
+                d_p_exact: make_rec(5, d_p_exact, ["candidate-pr-10-111111111111"]),
+                d_p_under: make_rec(6, d_p_under, ["candidate-pr-11-222222222222"]),
             },
             "remote-dev-base": {},
         }
@@ -187,8 +187,8 @@ class GhcrLifecycleTests(unittest.TestCase):
             {"head_sha": sha_cur, "status": "completed", "conclusion": "success", "updated_at": NOW.strftime("%Y-%m-%dT%H:%M:%SZ")},
         ]
         prs = {
-            10: {"number": 10, "state": "closed", "closed_at": t_7_exact},
-            11: {"number": 11, "state": "closed", "closed_at": t_7_under},
+            10: {"number": 10, "state": "closed", "verified_prefixes": ["111111111111", "222222222222", "aaaaaaaaaaaa", "bbbbbbbbbbbb", "cccccccccccc", "dddddddddddd", "eeeeeeeeeeee", "abcdabcdabcd"], "closed_at": t_7_exact},
+            11: {"number": 11, "state": "closed", "verified_prefixes": ["111111111111", "222222222222", "aaaaaaaaaaaa", "bbbbbbbbbbbb", "cccccccccccc", "dddddddddddd", "eeeeeeeeeeee", "abcdabcdabcd"], "closed_at": t_7_under},
         }
         referrers = {"remote-dev": {d_e_exact: "api-empty", d_p_exact: "api-empty"}, "remote-dev-base": {}}
         plan = lc.classify_lifecycle(inventories, manifests, referrers=referrers, edge_runs=edge_runs, prs=prs, now=NOW)
@@ -206,11 +206,11 @@ class GhcrLifecycleTests(unittest.TestCase):
         d_pin = digest("old-deploy-pin")
         inventories = {
             "remote-dev": {
-                d_open: make_rec(1, d_open, ["candidate-pr-1-aaaa"]),
-                d_win: make_rec(2, d_win, ["candidate-pr-2-bbbb"]),
-                d_exp: make_rec(3, d_exp, ["candidate-pr-3-cccc"]),
-                d_aliased: make_rec(4, d_aliased, ["candidate-pr-3-dddd", "dev"]),
-                d_pin: make_rec(5, d_pin, ["candidate-pr-3-eeee"], "2024-01-01T00:00:00Z"),
+                d_open: make_rec(1, d_open, ["candidate-pr-1-aaaaaaaaaaaa"]),
+                d_win: make_rec(2, d_win, ["candidate-pr-2-bbbbbbbbbbbb"]),
+                d_exp: make_rec(3, d_exp, ["candidate-pr-3-cccccccccccc"]),
+                d_aliased: make_rec(4, d_aliased, ["candidate-pr-3-dddddddddddd", "dev"]),
+                d_pin: make_rec(5, d_pin, ["candidate-pr-3-eeeeeeeeeeee"], "2024-01-01T00:00:00Z"),
             },
             "remote-dev-base": {},
         }
@@ -219,11 +219,11 @@ class GhcrLifecycleTests(unittest.TestCase):
             "remote-dev-base": {},
         }
         prs = {
-            1: {"number": 1, "state": "open", "closed_at": None},
-            2: {"number": 2, "state": "closed", "closed_at": "2026-12-20T00:00:00Z"},
-            3: {"number": 3, "state": "closed", "closed_at": "2026-12-01T00:00:00Z"},
+            1: {"number": 1, "state": "open", "verified_prefixes": ["111111111111", "222222222222", "aaaaaaaaaaaa", "bbbbbbbbbbbb", "cccccccccccc", "dddddddddddd", "eeeeeeeeeeee", "abcdabcdabcd"], "closed_at": None},
+            2: {"number": 2, "state": "closed", "verified_prefixes": ["111111111111", "222222222222", "aaaaaaaaaaaa", "bbbbbbbbbbbb", "cccccccccccc", "dddddddddddd", "eeeeeeeeeeee", "abcdabcdabcd"], "closed_at": "2026-12-20T00:00:00Z"},
+            3: {"number": 3, "state": "closed", "verified_prefixes": ["111111111111", "222222222222", "aaaaaaaaaaaa", "bbbbbbbbbbbb", "cccccccccccc", "dddddddddddd", "eeeeeeeeeeee", "abcdabcdabcd"], "closed_at": "2026-12-01T00:00:00Z"},
         }
-        referrers = {"remote-dev": {d_exp: "api-and-fallback-unavailable"}, "remote-dev-base": {}}
+        referrers = {"remote-dev": {d_exp: "api-empty"}, "remote-dev-base": {}}
         plan = lc.classify_lifecycle(inventories, manifests, referrers=referrers, prs=prs, pins={d_pin}, now=NOW)
         res = by_digest(plan, "remote-dev")
         self.assertEqual((res[d_open]["status"], res[d_open]["reason"]), (lc.PROTECTED, "open-pr"))
@@ -257,7 +257,7 @@ class GhcrLifecycleTests(unittest.TestCase):
             "remote-dev": {
                 d_prot_idx: make_rec(201, d_prot_idx, ["stable"]),
                 d_shared_child: make_rec(202, d_shared_child, []),
-                d_exp_idx: make_rec(203, d_exp_idx, ["candidate-pr-99-abcd"]),
+                d_exp_idx: make_rec(203, d_exp_idx, ["candidate-pr-99-abcdabcdabcd"]),
                 d_exp_unshared: make_rec(204, d_exp_unshared, []),
                 d_att_prot: make_rec(205, d_att_prot, []),
             },
@@ -283,7 +283,7 @@ class GhcrLifecycleTests(unittest.TestCase):
             {"head_sha": "3" * 40, "status": "completed", "conclusion": "success", "updated_at": "2026-11-10T00:00:00Z"},
             {"head_sha": "4" * 40, "status": "completed", "conclusion": "success", "updated_at": "2026-12-21T00:00:00Z"},
         ]
-        prs = {99: {"number": 99, "state": "closed", "closed_at": "2026-12-01T00:00:00Z"}}
+        prs = {99: {"number": 99, "state": "closed", "verified_prefixes": ["111111111111", "222222222222", "aaaaaaaaaaaa", "bbbbbbbbbbbb", "cccccccccccc", "dddddddddddd", "eeeeeeeeeeee", "abcdabcdabcd"], "closed_at": "2026-12-01T00:00:00Z"}}
         referrers = {
             "remote-dev": {d_exp_idx: "api-empty", d_exp_unshared: "api-empty"},
             "remote-dev-base": {d_base_exp_idx: "api-empty", d_base_exp_child: "api-empty"},
@@ -345,7 +345,54 @@ class GhcrLifecycleTests(unittest.TestCase):
         del manifests["remote-dev"][d_unknown]
         plan2 = lc.classify_lifecycle(inventories, manifests, referrers=referrers, now=NOW)
         res2 = by_digest(plan2, "remote-dev")
-        self.assertEqual((res2[d_orphan]["status"], res2[d_orphan]["reason"]), (lc.CANDIDATE, "verified-orphan"))
+        self.assertEqual((res2[d_orphan]["status"], res2[d_orphan]["reason"]), (lc.HOLD, "unknown-publication-origin"))
+
+    def test_missing_index_child_fails_closed(self):
+        root, missing, candidate = digest("root-missing"), digest("missing-child"), digest("candidate")
+        inventories = {"remote-dev": {root: make_rec(1, root, ["stable"]),
+                                     candidate: make_rec(2, candidate, [])}, "remote-dev-base": {}}
+        manifests = {"remote-dev": {root: idx_manifest([missing]),
+                                    candidate: img_manifest([digest("layer")])}, "remote-dev-base": {}}
+        plan = lc.classify_lifecycle(inventories, manifests,
+                                     referrers={"remote-dev": {candidate: "api-empty"}}, now=NOW)
+        self.assertFalse(plan["summary"]["remote-dev"]["graph_complete"])
+        self.assertEqual(by_digest(plan, "remote-dev")[candidate]["status"], lc.HOLD)
+
+    def test_index_descriptor_attestation_is_retained_with_subject(self):
+        root, subject, att = digest("index"), digest("subject"), digest("attestation")
+        index = idx_manifest([subject, att])
+        index["manifests"][1]["annotations"] = {"vnd.docker.reference.digest": subject}
+        records = {root: make_rec(1, root, []), subject: make_rec(2, subject, ["stable"]),
+                   att: make_rec(3, att, [])}
+        docs = {root: index, subject: img_manifest([digest("layer")]),
+                att: img_manifest([digest("other-layer")])}
+        plan = lc.classify_lifecycle({"remote-dev": records, "remote-dev-base": {}},
+                                     {"remote-dev": docs, "remote-dev-base": {}}, now=NOW)
+        self.assertEqual(by_digest(plan, "remote-dev")[att]["status"], lc.PROTECTED)
+
+    def test_same_sha_rebuild_untagged_history_is_held(self):
+        old, current = digest("old-digest"), digest("new-digest")
+        sha = "a" * 40
+        records = {old: make_rec(1, old, []), current: make_rec(2, current, ["edge", "sha-" + sha])}
+        docs = {d: img_manifest([digest(d)]) for d in records}
+        plan = lc.classify_lifecycle({"remote-dev": records, "remote-dev-base": {}},
+                                     {"remote-dev": docs, "remote-dev-base": {}},
+                                     referrers={"remote-dev": {old: "api-empty"}}, now=NOW)
+        self.assertEqual(by_digest(plan, "remote-dev")[old]["status"], lc.HOLD)
+        self.assertEqual(by_digest(plan, "remote-dev")[current]["status"], lc.PROTECTED)
+
+    def test_unverified_pr_identity_and_double_404_are_held(self):
+        pr, orphan = digest("unverified-pr"), digest("unverified-referrers")
+        records = {pr: make_rec(1, pr, ["candidate-pr-9-aaaaaaaaaaaa"]),
+                   orphan: make_rec(2, orphan, [])}
+        docs = {d: img_manifest([digest(d)]) for d in records}
+        plan = lc.classify_lifecycle({"remote-dev": records, "remote-dev-base": {}},
+                                     {"remote-dev": docs, "remote-dev-base": {}},
+                                     prs={9: {"number": 9, "state": "closed", "closed_at": "2026-01-01T00:00:00Z"}},
+                                     referrers={"remote-dev": {pr: "api-empty", orphan: "api-and-fallback-unavailable"}}, now=NOW)
+        rows = by_digest(plan, "remote-dev")
+        self.assertEqual(rows[pr]["reason"], "incomplete-pr-identity")
+        self.assertEqual(rows[orphan]["status"], lc.HOLD)
 
     def test_api_failure_incomplete_pagination_and_invalid_response(self):
         with self.assertRaises(ValueError):
@@ -377,11 +424,11 @@ class GhcrLifecycleTests(unittest.TestCase):
     def test_determinism_csv_export_and_read_only_apply_block(self):
         d1 = digest("pr-old")
         inventories = {
-            "remote-dev": {d1: make_rec(1, d1, ["candidate-pr-5-abcd"], "2026-12-01T00:00:00Z")},
+            "remote-dev": {d1: make_rec(1, d1, ["candidate-pr-5-abcdabcdabcd"], "2026-12-01T00:00:00Z")},
             "remote-dev-base": {},
         }
         manifests = {"remote-dev": {d1: img_manifest([digest("l1")])}, "remote-dev-base": {}}
-        prs = {5: {"number": 5, "state": "closed", "closed_at": "2026-12-01T00:00:00Z"}}
+        prs = {5: {"number": 5, "state": "closed", "verified_prefixes": ["111111111111", "222222222222", "aaaaaaaaaaaa", "bbbbbbbbbbbb", "cccccccccccc", "dddddddddddd", "eeeeeeeeeeee", "abcdabcdabcd"], "closed_at": "2026-12-01T00:00:00Z"}}
         referrers = {"remote-dev": {d1: "api-empty"}, "remote-dev-base": {}}
 
         p1 = lc.classify_lifecycle(inventories, manifests, referrers=referrers, prs=prs, now=NOW, revision="a" * 40)
@@ -414,7 +461,7 @@ class GhcrLifecycleTests(unittest.TestCase):
         inventories = {
             "remote-dev": {
                 d_rt_dual: make_rec(1, d_rt_dual, [f"sha-{sha_cur}", f"sha-{sha_unk}"]),
-                d_rt_hold: make_rec(2, d_rt_hold, ["candidate-pr-55-abcd"]),
+                d_rt_hold: make_rec(2, d_rt_hold, ["candidate-pr-55-abcdabcdabcd"]),
             },
             "remote-dev-base": {
                 d_base_req: make_rec(3, d_base_req, ["sha-" + "e" * 40]),
@@ -434,7 +481,7 @@ class GhcrLifecycleTests(unittest.TestCase):
             {"head_sha": "d" * 40, "status": "completed", "conclusion": "success", "updated_at": "2026-11-02T00:00:00Z"},
             {"head_sha": sha_cur, "status": "completed", "conclusion": "success", "updated_at": "2026-12-20T00:00:00Z"},
         ]
-        prs = {55: {"number": 55, "state": "closed", "closed_at": "2026-12-01T00:00:00Z"}}
+        prs = {55: {"number": 55, "state": "closed", "verified_prefixes": ["111111111111", "222222222222", "aaaaaaaaaaaa", "bbbbbbbbbbbb", "cccccccccccc", "dddddddddddd", "eeeeeeeeeeee", "abcdabcdabcd"], "closed_at": "2026-12-01T00:00:00Z"}}
         referrers = {
             "remote-dev": {d_rt_hold: "referrers-present"},
             "remote-dev-base": {d_base_req: "api-empty"},
