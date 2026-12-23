@@ -17,14 +17,15 @@ CANDIDATE = "CANDIDATE"
 HOLD = "HOLD"
 
 PACKAGES = ("remote-dev-base", "remote-dev")
-ABSENT_REFERRERS = {"api-empty", "fallback-empty", "api-and-fallback-unavailable"}
+ABSENT_REFERRERS = {"api-empty", "fallback-empty"}
+# A double 404 needs the additional pin and observed-graph checks below.
 
 STABLE_TAG_RE = re.compile(r"^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
 BETA_TAG_RE = re.compile(
     r"^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-[A-Za-z0-9.-]+$"
 )
 SHA_TAG_RE = re.compile(r"^sha-([0-9a-f]{40})$")
-PR_CANDIDATE_TAG_RE = re.compile(r"^candidate-pr-([1-9][0-9]*)-[0-9a-f]+$")
+PR_CANDIDATE_TAG_RE = re.compile(r"^candidate-pr-([1-9][0-9]*)-([0-9a-f]{12})$")
 DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 
 CHANNEL_ALIASES = {
@@ -188,7 +189,12 @@ def _inspect_package_manifests(records, manifests_map):
     subject_of = {}
     artifacts_for = {digest: set() for digest in records}
 
-    for digest in sorted(records):
+    # Uninventoried manifests can contain dependencies that cannot be mapped to
+    # GHCR version IDs; keep the scope incomplete until that mapping is reviewed.
+    for digest in set(manifests_map) - set(records):
+        errors[digest] = "manifest-not-in-inventory"
+
+    for digest in sorted(set(records) | set(manifests_map)):
         doc = manifests_map.get(digest)
         if doc is None:
             errors[digest] = "manifest-not-inspected"
@@ -202,8 +208,20 @@ def _inspect_package_manifests(records, manifests_map):
             errors[digest] = str(exc)
             continue
         details[digest] = info
+        # BuildKit records attestation subjects on the index descriptor, not
+        # necessarily in the referenced manifest itself.
+        for desc in doc.get("manifests", []):
+            annotations = desc.get("annotations", {})
+            subject = annotations.get("vnd.docker.reference.digest")
+            child = desc.get("digest")
+            if subject in records and child in records and subject != child:
+                subject_of[child] = subject
+                artifacts_for[subject].add(child)
+        for child in info["children"]:
+            if child not in manifests_map:
+                errors[child] = "manifest-not-inspected"
         for child in info["children"] | info["refs"]:
-            if child in records and child != digest:
+            if child in records and digest in records and child != digest:
                 children_of[digest].add(child)
                 incoming_from[child].add(digest)
         if info["subject"] and info["subject"] in records and info["subject"] != digest:
@@ -236,6 +254,24 @@ def _set_protection(classifications, digest, reason, ref=None):
         "reason": reason,
         "relevant_references": refs,
         "pr_number": cur.get("pr_number") if cur else None,
+        "lifecycle_event_at": cur.get("lifecycle_event_at") if cur else None,
+    }
+
+
+def _set_hold(classifications, digest, reason, ref=None, pr_number=None):
+    cur = classifications.get(digest)
+    if cur is not None and cur["status"] == PROTECTED:
+        if ref:
+            cur["relevant_references"].add(ref)
+        return
+    refs = set(cur["relevant_references"]) if cur else set()
+    if ref:
+        refs.add(ref)
+    classifications[digest] = {
+        "status": HOLD,
+        "reason": reason,
+        "relevant_references": refs,
+        "pr_number": pr_number if pr_number is not None else (cur.get("pr_number") if cur else None),
         "lifecycle_event_at": cur.get("lifecycle_event_at") if cur else None,
     }
 
@@ -295,19 +331,14 @@ def _classify_tagged_roots(
 
         # Check Edge sha-<40hex> and PR candidate-pr-<n>-<sha> tags
         edge_shas = [m.group(1) for tag in tags if (m := SHA_TAG_RE.fullmatch(tag))]
-        pr_nums = [int(m.group(1)) for tag in tags if (m := PR_CANDIDATE_TAG_RE.fullmatch(tag))]
+        pr_tags = [(int(m.group(1)), m.group(2)) for tag in tags if (m := PR_CANDIDATE_TAG_RE.fullmatch(tag))]
+        pr_nums = [number for number, _ in pr_tags]
         version_like = [t for t in tags if STABLE_TAG_RE.fullmatch(t) or BETA_TAG_RE.fullmatch(t)]
 
         for sha in edge_shas:
             info = edge_info.get(sha)
             if info is None:
-                classifications[digest] = {
-                    "status": HOLD,
-                    "reason": "unknown-supersession-date",
-                    "relevant_references": {f"sha:{sha}"},
-                    "pr_number": None,
-                    "lifecycle_event_at": None,
-                }
+                _set_hold(classifications, digest, "unknown-supersession-date", ref=f"sha:{sha}")
             elif info["role"] in {"current-edge", "rollback-pin"}:
                 _set_protection(classifications, digest, info["role"], ref=f"edge:{sha}")
             else:
@@ -329,16 +360,18 @@ def _classify_tagged_roots(
         if classifications.get(digest, {}).get("status") == PROTECTED:
             continue
 
-        for pr_num in pr_nums:
+        # Publication tags are emitted by our reviewed publisher with a 12-hex
+        # source prefix. Contradictory PR identities cannot establish ownership.
+        if len(set(pr_nums)) > 1:
+            _set_hold(classifications, digest, "contradictory-pr-identity")
+            continue
+        for pr_num, short_sha in pr_tags:
             pr = prs.get(pr_num) if prs else None
-            if not isinstance(pr, dict):
-                classifications[digest] = {
-                    "status": HOLD,
-                    "reason": "incomplete-reference-evidence",
-                    "relevant_references": {f"pr:{pr_num}"},
-                    "pr_number": pr_num,
-                    "lifecycle_event_at": None,
-                }
+            if not isinstance(pr, dict) or pr.get("number") != pr_num:
+                _set_hold(classifications, digest, "incomplete-reference-evidence", ref=f"pr:{pr_num}", pr_number=pr_num)
+                continue
+            if short_sha not in pr.get("verified_prefixes", ()):
+                _set_hold(classifications, digest, "incomplete-pr-identity", ref=f"pr:{pr_num}", pr_number=pr_num)
                 continue
             state = pr.get("state")
             if state == "open":
@@ -347,13 +380,7 @@ def _classify_tagged_roots(
             elif state == "closed":
                 closed_at = pr.get("closed_at")
                 if not isinstance(closed_at, str) or not closed_at:
-                    classifications[digest] = {
-                        "status": HOLD,
-                        "reason": "incomplete-reference-evidence",
-                        "relevant_references": {f"pr:{pr_num}"},
-                        "pr_number": pr_num,
-                        "lifecycle_event_at": None,
-                    }
+                    _set_hold(classifications, digest, "incomplete-reference-evidence", ref=f"pr:{pr_num}", pr_number=pr_num)
                     continue
                 closed_dt = parse_iso_datetime(closed_at)
                 if (now_dt - closed_dt) < timedelta(days=PR_RETENTION_DAYS):
@@ -371,13 +398,14 @@ def _classify_tagged_roots(
                         "lifecycle_event_at": closed_at,
                     }
             else:
-                classifications[digest] = {
-                    "status": HOLD,
-                    "reason": "incomplete-reference-evidence",
-                    "relevant_references": {f"pr:{pr_num}"},
-                    "pr_number": pr_num,
-                    "lifecycle_event_at": None,
-                }
+                _set_hold(classifications, digest, "incomplete-reference-evidence", ref=f"pr:{pr_num}", pr_number=pr_num)
+
+        unknown_tags = [tag for tag in tags if not (
+            tag in aliases_map or tag in stable_tags or tag in beta_tags
+            or SHA_TAG_RE.fullmatch(tag) or PR_CANDIDATE_TAG_RE.fullmatch(tag)
+        )]
+        if unknown_tags:
+            _set_hold(classifications, digest, "unknown-publication-origin")
 
         if digest not in classifications and (tags or version_like):
             # Tagged with an unrecognized or unverified tag (e.g. forged vX.Y.Z without release)
@@ -452,6 +480,7 @@ def _finalize_package_classifications(
     referrers_map,
     graph_complete,
     runtime_graph_complete=True,
+    pins_confirmed=False,
 ):
     """Classify untagged objects and validate referrer/completeness evidence for candidates."""
     for digest in sorted(records):
@@ -502,7 +531,9 @@ def _finalize_package_classifications(
 
         # Check OCI referrers evidence before allowing CANDIDATE
         ref_state = (referrers_map or {}).get(digest, "referrers-unverified")
-        if ref_state not in ABSENT_REFERRERS:
+        double_404_confirmed = (ref_state == "api-and-fallback-unavailable"
+                                and pins_confirmed and graph_complete and not incoming)
+        if ref_state not in ABSENT_REFERRERS and not double_404_confirmed:
             classifications[digest] = {
                 "status": HOLD,
                 "reason": "referrers-present" if ref_state in {"referrers-present", "related-tag-present"} else "incomplete-reference-evidence",
@@ -526,8 +557,8 @@ def _finalize_package_classifications(
                 if subject:
                     refs.add(f"subject:{subject}")
             else:
-                reason = "verified-orphan"
-                refs = {f"referrers:{ref_state}"}
+                _set_hold(classifications, digest, "unknown-publication-origin", ref="untagged-history-unverified")
+                continue
             classifications[digest] = {
                 "status": CANDIDATE,
                 "reason": reason,
@@ -588,6 +619,7 @@ def classify_lifecycle(
     stable_tags, beta_tags = _build_release_sets(releases)
     edge_info = _build_edge_timeline(edge_runs)
     pins_set = set(pins or ())
+    pins_confirmed = bool(pins_set) and pins_set <= set(inventories["remote-dev"])
     referrers = referrers or {}
     graph_complete = graph_complete or {}
 
@@ -613,7 +645,20 @@ def classify_lifecycle(
         )
         _propagate_closure(records, pkg_graphs[package], pkg_cls[package])
 
-    # Cross-package Runtime -> Base protection (after Runtime closure)
+    # Finalize Runtime first so any Runtime moved to HOLD still protects its Base
+    _finalize_package_classifications(
+        "remote-dev",
+        inventories["remote-dev"],
+        pkg_graphs["remote-dev"],
+        pkg_cls["remote-dev"],
+        referrers.get("remote-dev", {}),
+        pkg_complete["remote-dev"],
+        runtime_graph_complete=pkg_complete["remote-dev"],
+        pins_confirmed=pins_confirmed,
+    )
+    _propagate_closure(inventories["remote-dev"], pkg_graphs["remote-dev"], pkg_cls["remote-dev"])
+
+    # Cross-package Runtime -> Base protection (after Runtime finalization & closure)
     _protect_required_bases(
         inventories["remote-dev"],
         pkg_graphs["remote-dev"],
@@ -628,19 +673,18 @@ def classify_lifecycle(
         pkg_cls["remote-dev-base"],
     )
 
-    # Finalize untagged objects & referrer checks
-    for package in PACKAGES:
-        _finalize_package_classifications(
-            package,
-            inventories[package],
-            pkg_graphs[package],
-            pkg_cls[package],
-            referrers.get(package, {}),
-            pkg_complete[package],
-            runtime_graph_complete=pkg_complete["remote-dev"],
-        )
-        # Re-propagate in case any newly marked HOLD object has children
-        _propagate_closure(inventories[package], pkg_graphs[package], pkg_cls[package])
+    # Finalize untagged objects & referrer checks for Base
+    _finalize_package_classifications(
+        "remote-dev-base",
+        inventories["remote-dev-base"],
+        pkg_graphs["remote-dev-base"],
+        pkg_cls["remote-dev-base"],
+        referrers.get("remote-dev-base", {}),
+        pkg_complete["remote-dev-base"],
+        runtime_graph_complete=pkg_complete["remote-dev"],
+        pins_confirmed=False,
+    )
+    _propagate_closure(inventories["remote-dev-base"], pkg_graphs["remote-dev-base"], pkg_cls["remote-dev-base"])
 
     candidates_out = []
     protected_out = []
@@ -648,7 +692,7 @@ def classify_lifecycle(
     summary_by_package = {}
     order_counter = 1
 
-    for package in PACKAGES:
+    for package in ("remote-dev", "remote-dev-base"):
         records = inventories[package]
         p_graph = pkg_graphs[package]
         p_cls = pkg_cls[package]

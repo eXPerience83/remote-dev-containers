@@ -95,7 +95,8 @@ def quiet(read_json, revision, run_id):
                 prefix = f"repos/{REPOSITORY}/actions/runs/{orphan}"
                 run = read_json(["gh", "api", "--method", "GET", prefix], 30, "orphan GET")
                 jobs = read_json(["gh", "api", "--method", "GET", prefix + "/jobs"], 30, "orphan jobs GET")
-                require(run.get("id") == orphan and run.get("status") == "queued"
+                require(isinstance(run, dict) and isinstance(jobs, dict)
+                        and run.get("id") == orphan and run.get("status") == "queued"
                         and run.get("conclusion") is None and run.get("run_attempt") == 1
                         and run.get("created_at") == ORPHANS[orphan]
                         and run.get("updated_at") == ORPHANS[orphan]
