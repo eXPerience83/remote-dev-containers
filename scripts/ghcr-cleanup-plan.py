@@ -2,14 +2,21 @@
 """GHCR inventory, bounded OCI review and explicitly approved root-only retirement."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 import json
 import os
 import re
 import subprocess
 import sys
 
-from ghcr_runtime_graph import runtime_review
-from ghcr_retirement import owner_context, retire
+from ghcr_lifecycle import (
+    classify_lifecycle,
+    parse_inventory_details,
+    write_plan_artifacts,
+)
+from ghcr_retirement import owner_context, quiet
+import ghcr_runtime_graph as graph
 
 PACKAGES = ("remote-dev-base", "remote-dev")
 ALIASES = ("stable-amd64", "edge-amd64")
@@ -200,54 +207,196 @@ def inventory(package):
     ], 90, "inventory GET")
 
 
+def _flatten_pages(pages):
+    items = []
+    if isinstance(pages, list):
+        for page in pages:
+            if isinstance(page, list):
+                items.extend(page)
+            elif isinstance(page, dict):
+                items.append(page)
+    return items
+
+
+def fetch_releases():
+    pages = read_json([
+        "gh", "api", "--method", "GET", "--paginate", "--slurp",
+        "repos/eXPerience83/remote-dev-containers/releases?per_page=100",
+    ], 60, "releases GET")
+    return _flatten_pages(pages)
+
+
+def fetch_edge_runs():
+    pages = read_json([
+        "gh", "api", "--method", "GET", "--paginate", "--slurp",
+        "repos/eXPerience83/remote-dev-containers/actions/workflows/publish-edge-amd64.yml/runs?branch=main&status=completed&per_page=100",
+    ], 60, "edge runs GET")
+    runs = []
+    for page in pages if isinstance(pages, list) else []:
+        if isinstance(page, dict) and isinstance(page.get("workflow_runs"), list):
+            runs.extend(page["workflow_runs"])
+    return runs
+
+
+def fetch_prs(pr_numbers):
+    prs = {}
+    for pr_num in sorted(set(pr_numbers)):
+        try:
+            prs[pr_num] = read_json([
+                "gh", "api", "--method", "GET",
+                f"repos/eXPerience83/remote-dev-containers/pulls/{pr_num}",
+            ], 30, f"pr {pr_num} GET")
+        except ValueError:
+            prs[pr_num] = None
+    return prs
+
+
+def inspect_package_manifests(package, digests):
+    repo = f"experience83/{package}"
+    auth = graph.pull_token(repo=repo)
+    results = {}
+    with ThreadPoolExecutor(max_workers=graph.WORKERS) as pool:
+        futures = {
+            digest: pool.submit(graph.fetch_manifest_document, digest, auth, repo)
+            for digest in sorted(digests)
+        }
+        for digest, future in futures.items():
+            try:
+                results[digest] = future.result()
+            except ValueError as exc:
+                msg = str(exc)
+                if msg.startswith("registry auth HTTP"):
+                    raise
+                results[digest] = {"__error__": msg}
+    return results, auth
+
+
+def fetch_referrers_for_package(package, digests, tags, auth):
+    repo = f"experience83/{package}"
+    states = {}
+    for digest in sorted(digests):
+        try:
+            states[digest] = graph.referrer_state(digest, tags, auth, repo=repo)
+        except ValueError as exc:
+            if str(exc).startswith("registry auth HTTP"):
+                raise
+            states[digest] = "referrers-unverified"
+    return states
+
+
+def run_lifecycle_plan(pages_by_pkg, revision="", now=None):
+    inventories = {}
+    tags_by_pkg = {}
+    pr_numbers = set()
+    for package in PACKAGES:
+        records, tags = parse_inventory_details(pages_by_pkg[package])
+        inventories[package] = records
+        tags_by_pkg[package] = tags
+        for tag in tags:
+            if tag.startswith("candidate-pr-"):
+                parts = tag.split("-")
+                if len(parts) >= 4 and parts[2].isdigit():
+                    pr_numbers.add(int(parts[2]))
+
+    releases = fetch_releases()
+    edge_runs = fetch_edge_runs()
+    prs = fetch_prs(pr_numbers)
+
+    manifests = {}
+    referrers = {}
+    graph_complete = {}
+    for package in PACKAGES:
+        pkg_manifests, auth = inspect_package_manifests(package, inventories[package].keys())
+        manifests[package] = pkg_manifests
+        graph_complete[package] = not any(
+            isinstance(doc, dict) and "__error__" in doc for doc in pkg_manifests.values()
+        )
+        referrers[package] = fetch_referrers_for_package(
+            package, inventories[package].keys(), tags_by_pkg[package], auth
+        )
+
+    plan = classify_lifecycle(
+        inventories=inventories,
+        manifests=manifests,
+        referrers=referrers,
+        graph_complete=graph_complete,
+        releases=releases,
+        edge_runs=edge_runs,
+        prs=prs,
+        pins=PRESERVED_RUNTIME_PINS,
+        now=now or datetime.now(timezone.utc),
+        revision=revision,
+    )
+    return plan, inventories
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--runtime-reference-review", action="store_true",
-                        help="also review Runtime graph and referrers (read-only by itself)")
+                        help="also review Runtime graph, Base dependencies and lifecycle policy (read-only)")
+    parser.add_argument("--output-dir", default="",
+                        help="optional directory to write retirement-plan.json and CSV exports")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--retirement-preview", action="store_true")
     mode.add_argument("--retirement-apply", action="store_true")
     args = parser.parse_args()
     retirement = args.retirement_preview or args.retirement_apply
+    revision = ""
     if retirement:
         if not args.runtime_reference_review:
             parser.error("retirement requires full Runtime reference review")
         try:
-            owner_context(os.environ, args.retirement_apply)
+            revision = owner_context(os.environ, args.retirement_apply)
         except ValueError as exc:
             print(f"retirement: {exc}", file=sys.stderr)
             return 1
-    snapshots = {}
-    runtime_summary = None
+    pages_by_pkg = {}
     for package in PACKAGES:
         print(f"{package}: collecting active version metadata", flush=True)
         try:
             pages = inventory(package)
-            if retirement:
-                snapshots[package], _ = parse_inventory(pages)
-            summary = plan_package(pages, lambda digest: read_json([
-                "docker", "buildx", "imagetools", "inspect",
-                f"ghcr.io/experience83/{package}@{digest}", "--raw",
-            ], 30, "immutable manifest inspection"), historical=package == "remote-dev")
-            if package == "remote-dev" and args.runtime_reference_review:
-                records, tags = parse_inventory(pages)
-                print("remote-dev: reviewing Runtime manifest references (read-only)", flush=True)
-                summary["runtime_reference_review"] = runtime_review(
-                    records, tags, summary["historical_review"], HISTORICAL,
-                    lambda: parse_inventory(inventory(package)), PRESERVED_RUNTIME_PINS)
-                runtime_summary = summary
+            pages_by_pkg[package] = pages
+            if not args.runtime_reference_review:
+                summary = plan_package(pages, lambda digest, pkg=package: read_json([
+                    "docker", "buildx", "imagetools", "inspect",
+                    f"ghcr.io/experience83/{pkg}@{digest}", "--raw",
+                ], 30, "immutable manifest inspection"), historical=package == "remote-dev")
+                print(f"{package}: {json.dumps(summary, sort_keys=True)}", flush=True)
         except ValueError as exc:
             print(f"{package}: {exc}", file=sys.stderr)
             return 1
-        print(f"{package}: {json.dumps(summary, sort_keys=True)}", flush=True)
-    if retirement:
+
+    if args.runtime_reference_review:
         try:
-            retire(snapshots, runtime_summary, HISTORICAL, PRESERVED_RUNTIME_PINS, read_json,
-                   lambda: {package: parse_inventory(inventory(package))[0] for package in PACKAGES},
-                   apply=args.retirement_apply)
+            if retirement:
+                run_id = os.environ.get("GITHUB_RUN_ID", "")
+                if not run_id.isdigit():
+                    raise ValueError("invalid run identity")
+                quiet(read_json, revision, int(run_id))
+            plan, inventories = run_lifecycle_plan(pages_by_pkg, revision=revision)
+            if args.output_dir:
+                write_plan_artifacts(plan, args.output_dir)
+            for package in PACKAGES:
+                print(f"{package}: {json.dumps(plan['summary'][package], sort_keys=True)}", flush=True)
+            print("GHCR_LIFECYCLE_PLAN_SHA256=" + plan["plan_sha256"], flush=True)
+            if args.retirement_preview:
+                for package in PACKAGES:
+                    fresh_records, _ = parse_inventory_details(inventory(package))
+                    if fresh_records != inventories[package]:
+                        raise ValueError("inventory changed during preview; stop")
+                run_id = os.environ.get("GITHUB_RUN_ID", "")
+                quiet(read_json, revision, int(run_id))
+                print("GHCR_PREVIEW_APPROVAL=" + plan["plan_sha256"], flush=True)
+                print("Preview only: owner must review exact candidates, external references, rollback and holds.", flush=True)
+            elif args.retirement_apply:
+                raise ValueError(
+                    "lifecycle apply requires explicit owner review of generated plan; "
+                    "no unreviewed apply path enabled"
+                )
         except ValueError as exc:
-            print(f"Retirement stopped: {exc}", file=sys.stderr)
+            print(f"Lifecycle review stopped: {exc}", file=sys.stderr)
             return 1
+
     if not args.retirement_apply:
         print("Read-only evidence; no deletion performed or authorization granted.")
     return 0

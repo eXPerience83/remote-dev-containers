@@ -1,0 +1,771 @@
+"""Deterministic lifecycle retention classifier and plan builder for GHCR."""
+
+import csv
+from datetime import datetime, timedelta, timezone
+import hashlib
+import json
+from pathlib import Path
+import re
+
+import ghcr_runtime_graph as graph
+
+EDGE_RETENTION_DAYS = 14
+PR_RETENTION_DAYS = 7
+
+PROTECTED = "PROTECTED"
+CANDIDATE = "CANDIDATE"
+HOLD = "HOLD"
+
+PACKAGES = ("remote-dev-base", "remote-dev")
+ABSENT_REFERRERS = {"api-empty", "fallback-empty", "api-and-fallback-unavailable"}
+
+STABLE_TAG_RE = re.compile(r"^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
+BETA_TAG_RE = re.compile(
+    r"^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-[A-Za-z0-9.-]+$"
+)
+SHA_TAG_RE = re.compile(r"^sha-([0-9a-f]{40})$")
+PR_CANDIDATE_TAG_RE = re.compile(r"^candidate-pr-([1-9][0-9]*)-[0-9a-f]+$")
+DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+
+CHANNEL_ALIASES = {
+    "remote-dev": {
+        "stable": "stable-release",
+        "stable-amd64": "stable-release",
+        "latest": "stable-release",
+        "beta": "beta-release",
+        "beta-amd64": "beta-release",
+        "edge": "current-edge",
+        "edge-amd64": "current-edge",
+        "dev": "current-dev",
+        "dev-amd64": "current-dev",
+    },
+    "remote-dev-base": {
+        "stable": "stable-release",
+        "stable-amd64": "stable-release",
+        "latest": "stable-release",
+        "beta": "beta-release",
+        "beta-amd64": "beta-release",
+        "edge": "current-edge",
+        "edge-amd64": "current-edge",
+    },
+}
+
+REASON_PRIORITY = {
+    "stable-release": 100,
+    "beta-release": 95,
+    "current-edge": 90,
+    "current-dev": 85,
+    "deployment-pin": 80,
+    "rollback-pin": 75,
+    "open-pr": 70,
+    "edge-retention-window": 65,
+    "pr-retention-window": 60,
+    "required-base-image": 55,
+    "retained-parent-reference": 50,
+}
+
+
+def parse_iso_datetime(value):
+    """Parse an ISO-8601 UTC timestamp into a timezone-aware datetime."""
+    if not isinstance(value, str) or not value:
+        raise ValueError("missing or invalid ISO timestamp")
+    normalized = value[:-1] + "+00:00" if value.endswith("Z") else value
+    dt = datetime.fromisoformat(normalized)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def parse_inventory_details(pages):
+    """Validate paginated GHCR package version rows and preserve timestamps."""
+    if not isinstance(pages, list) or not pages:
+        raise ValueError("invalid inventory pages")
+    records = {}
+    ids = set()
+    tags = {}
+    for page in pages:
+        if not isinstance(page, list) or len(page) > 100:
+            raise ValueError("invalid inventory page")
+        for row in page:
+            if not isinstance(row, dict):
+                raise ValueError("invalid version record")
+            version_id = row.get("id")
+            digest = row.get("name")
+            metadata = row.get("metadata")
+            container = metadata.get("container") if isinstance(metadata, dict) else None
+            aliases = container.get("tags") if isinstance(container, dict) else None
+            if (
+                type(version_id) is not int
+                or version_id <= 0
+                or not isinstance(digest, str)
+                or not DIGEST_RE.fullmatch(digest)
+            ):
+                raise ValueError("invalid version identity")
+            if not isinstance(aliases, list) or not all(
+                isinstance(t, str) and t for t in aliases
+            ):
+                raise ValueError("invalid version tags")
+            if version_id in ids or digest in records:
+                raise ValueError("duplicate version identity")
+            created_at = row.get("created_at", "")
+            updated_at = row.get("updated_at", "")
+            if created_at:
+                parse_iso_datetime(created_at)
+            if updated_at:
+                parse_iso_datetime(updated_at)
+            ids.add(version_id)
+            records[digest] = {
+                "version_id": version_id,
+                "digest": digest,
+                "tags": tuple(sorted(aliases)),
+                "created_at": created_at,
+                "updated_at": updated_at,
+            }
+            for tag in aliases:
+                if tag in tags:
+                    raise ValueError("duplicate tag in inventory")
+                tags[tag] = digest
+    if not records:
+        raise ValueError("empty inventory")
+    return records, tags
+
+
+def _build_release_sets(releases):
+    stable_tags = set()
+    beta_tags = set()
+    for rel in releases or ():
+        if not isinstance(rel, dict) or rel.get("draft") is True:
+            continue
+        tag = rel.get("tag_name")
+        if not isinstance(tag, str) or not tag:
+            continue
+        if rel.get("prerelease") is True or BETA_TAG_RE.fullmatch(tag):
+            beta_tags.add(tag)
+        elif STABLE_TAG_RE.fullmatch(tag):
+            stable_tags.add(tag)
+    return stable_tags, beta_tags
+
+
+def _build_edge_timeline(edge_runs):
+    """Build chronological [(sha, published_dt, iso_str)] from successful Edge runs."""
+    by_sha = {}
+    for run in edge_runs or ():
+        if not isinstance(run, dict):
+            continue
+        if run.get("status") != "completed" or run.get("conclusion") != "success":
+            continue
+        sha = run.get("head_sha")
+        ts = run.get("updated_at") or run.get("created_at")
+        if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha) or not ts:
+            continue
+        dt = parse_iso_datetime(ts)
+        prev = by_sha.get(sha)
+        if prev is None or dt > prev[0]:
+            by_sha[sha] = (dt, ts)
+    ordered = sorted(
+        ((sha, dt, ts) for sha, (dt, ts) in by_sha.items()),
+        key=lambda item: (item[1], item[0]),
+    )
+    info = {}
+    for idx, (sha, dt, ts) in enumerate(ordered):
+        if idx == len(ordered) - 1:
+            info[sha] = {"role": "current-edge", "superseded_at": None, "superseded_dt": None}
+        elif idx == len(ordered) - 2:
+            next_dt, next_ts = ordered[idx + 1][1], ordered[idx + 1][2]
+            info[sha] = {"role": "rollback-pin", "superseded_at": next_ts, "superseded_dt": next_dt}
+        else:
+            next_dt, next_ts = ordered[idx + 1][1], ordered[idx + 1][2]
+            info[sha] = {"role": "superseded-edge", "superseded_at": next_ts, "superseded_dt": next_dt}
+    return info
+
+
+def _inspect_package_manifests(records, manifests_map):
+    """Parse manifest documents once per digest and build graph edges."""
+    details = {}
+    errors = {}
+    children_of = {digest: set() for digest in records}
+    incoming_from = {digest: set() for digest in records}
+    subject_of = {}
+    artifacts_for = {digest: set() for digest in records}
+
+    for digest in sorted(records):
+        doc = manifests_map.get(digest)
+        if doc is None:
+            errors[digest] = "manifest-not-inspected"
+            continue
+        if isinstance(doc, dict) and "__error__" in doc:
+            errors[digest] = str(doc["__error__"])
+            continue
+        try:
+            info = graph.manifest_details(doc)
+        except ValueError as exc:
+            errors[digest] = str(exc)
+            continue
+        details[digest] = info
+        for child in info["children"] | info["refs"]:
+            if child in records and child != digest:
+                children_of[digest].add(child)
+                incoming_from[child].add(digest)
+        if info["subject"] and info["subject"] in records and info["subject"] != digest:
+            subject_of[digest] = info["subject"]
+            artifacts_for[info["subject"]].add(digest)
+
+    return {
+        "details": details,
+        "errors": errors,
+        "children_of": children_of,
+        "incoming_from": incoming_from,
+        "subject_of": subject_of,
+        "artifacts_for": artifacts_for,
+    }
+
+
+def _set_protection(classifications, digest, reason, ref=None):
+    cur = classifications.get(digest)
+    if cur is not None and cur["status"] == PROTECTED:
+        if ref:
+            cur["relevant_references"].add(ref)
+        if REASON_PRIORITY.get(reason, 0) > REASON_PRIORITY.get(cur["reason"], 0):
+            cur["reason"] = reason
+        return
+    refs = set(cur["relevant_references"]) if cur else set()
+    if ref:
+        refs.add(ref)
+    classifications[digest] = {
+        "status": PROTECTED,
+        "reason": reason,
+        "relevant_references": refs,
+        "pr_number": cur.get("pr_number") if cur else None,
+        "lifecycle_event_at": cur.get("lifecycle_event_at") if cur else None,
+    }
+
+
+def _propagate_closure(records, pkg_graph, classifications):
+    """Protect all transitive children and subject-linked evidence of PROTECTED/HOLD roots."""
+    queue = [
+        digest for digest, entry in classifications.items()
+        if entry["status"] in {PROTECTED, HOLD}
+    ]
+    seen = set()
+    while queue:
+        parent = queue.pop(0)
+        if parent in seen:
+            continue
+        seen.add(parent)
+        neighbors = pkg_graph["children_of"].get(parent, set()) | pkg_graph["artifacts_for"].get(parent, set())
+        for child in sorted(neighbors):
+            if child not in records:
+                continue
+            cur = classifications.get(child)
+            if cur is None or cur["status"] != PROTECTED:
+                _set_protection(classifications, child, "retained-parent-reference", ref=parent)
+                queue.append(child)
+            else:
+                cur["relevant_references"].add(parent)
+
+
+def _classify_tagged_roots(
+    package,
+    records,
+    stable_tags,
+    beta_tags,
+    edge_info,
+    prs,
+    pins,
+    now_dt,
+):
+    classifications = {}
+    aliases_map = CHANNEL_ALIASES[package]
+
+    for digest, rec in sorted(records.items()):
+        tags = rec["tags"]
+        if digest in pins:
+            _set_protection(classifications, digest, "deployment-pin", ref="pinned-digest")
+
+        for tag in tags:
+            if tag in aliases_map:
+                _set_protection(classifications, digest, aliases_map[tag], ref=f"alias:{tag}")
+            elif tag in stable_tags:
+                _set_protection(classifications, digest, "stable-release", ref=f"release:{tag}")
+            elif tag in beta_tags:
+                _set_protection(classifications, digest, "beta-release", ref=f"release:{tag}")
+
+        if classifications.get(digest, {}).get("status") == PROTECTED:
+            continue
+
+        # Check Edge sha-<40hex> and PR candidate-pr-<n>-<sha> tags
+        edge_shas = [m.group(1) for tag in tags if (m := SHA_TAG_RE.fullmatch(tag))]
+        pr_nums = [int(m.group(1)) for tag in tags if (m := PR_CANDIDATE_TAG_RE.fullmatch(tag))]
+        version_like = [t for t in tags if STABLE_TAG_RE.fullmatch(t) or BETA_TAG_RE.fullmatch(t)]
+
+        for sha in edge_shas:
+            info = edge_info.get(sha)
+            if info is None:
+                classifications[digest] = {
+                    "status": HOLD,
+                    "reason": "unknown-supersession-date",
+                    "relevant_references": {f"sha:{sha}"},
+                    "pr_number": None,
+                    "lifecycle_event_at": None,
+                }
+            elif info["role"] in {"current-edge", "rollback-pin"}:
+                _set_protection(classifications, digest, info["role"], ref=f"edge:{sha}")
+            else:
+                age = now_dt - info["superseded_dt"]
+                if age < timedelta(days=EDGE_RETENTION_DAYS):
+                    _set_protection(
+                        classifications, digest, "edge-retention-window", ref=f"superseded:{info['superseded_at']}"
+                    )
+                    classifications[digest]["lifecycle_event_at"] = info["superseded_at"]
+                elif digest not in classifications:
+                    classifications[digest] = {
+                        "status": CANDIDATE,
+                        "reason": "expired-superseded-edge",
+                        "relevant_references": {f"sha:{sha}"},
+                        "pr_number": None,
+                        "lifecycle_event_at": info["superseded_at"],
+                    }
+
+        if classifications.get(digest, {}).get("status") == PROTECTED:
+            continue
+
+        for pr_num in pr_nums:
+            pr = prs.get(pr_num) if prs else None
+            if not isinstance(pr, dict):
+                classifications[digest] = {
+                    "status": HOLD,
+                    "reason": "incomplete-reference-evidence",
+                    "relevant_references": {f"pr:{pr_num}"},
+                    "pr_number": pr_num,
+                    "lifecycle_event_at": None,
+                }
+                continue
+            state = pr.get("state")
+            if state == "open":
+                _set_protection(classifications, digest, "open-pr", ref=f"pr:{pr_num}")
+                classifications[digest]["pr_number"] = pr_num
+            elif state == "closed":
+                closed_at = pr.get("closed_at")
+                if not isinstance(closed_at, str) or not closed_at:
+                    classifications[digest] = {
+                        "status": HOLD,
+                        "reason": "incomplete-reference-evidence",
+                        "relevant_references": {f"pr:{pr_num}"},
+                        "pr_number": pr_num,
+                        "lifecycle_event_at": None,
+                    }
+                    continue
+                closed_dt = parse_iso_datetime(closed_at)
+                if (now_dt - closed_dt) < timedelta(days=PR_RETENTION_DAYS):
+                    _set_protection(
+                        classifications, digest, "pr-retention-window", ref=f"pr:{pr_num}"
+                    )
+                    classifications[digest]["pr_number"] = pr_num
+                    classifications[digest]["lifecycle_event_at"] = closed_at
+                elif digest not in classifications:
+                    classifications[digest] = {
+                        "status": CANDIDATE,
+                        "reason": "expired-closed-pr",
+                        "relevant_references": {f"pr:{pr_num}"},
+                        "pr_number": pr_num,
+                        "lifecycle_event_at": closed_at,
+                    }
+            else:
+                classifications[digest] = {
+                    "status": HOLD,
+                    "reason": "incomplete-reference-evidence",
+                    "relevant_references": {f"pr:{pr_num}"},
+                    "pr_number": pr_num,
+                    "lifecycle_event_at": None,
+                }
+
+        if digest not in classifications and (tags or version_like):
+            # Tagged with an unrecognized or unverified tag (e.g. forged vX.Y.Z without release)
+            classifications[digest] = {
+                "status": HOLD,
+                "reason": "unknown-publication-origin",
+                "relevant_references": {f"tag:{t}" for t in tags},
+                "pr_number": None,
+                "lifecycle_event_at": None,
+            }
+
+    return classifications
+
+
+def _protect_required_bases(
+    runtime_records,
+    runtime_graph,
+    runtime_cls,
+    base_records,
+    base_graph,
+    base_cls,
+):
+    """Protect all remote-dev-base images needed by retained (PROTECTED/HOLD) Runtime images."""
+    retained_runtime = {
+        d for d, entry in runtime_cls.items() if entry["status"] in {PROTECTED, HOLD}
+    }
+    # Index base image manifests by layer tuple and base tags
+    base_by_layers = {}
+    for b_digest, info in base_graph["details"].items():
+        if info["object_type"] == "image-manifest" and info["layers"]:
+            base_by_layers.setdefault(info["layers"], set()).add(b_digest)
+
+    base_by_sha_or_ver = {}
+    for b_digest, rec in base_records.items():
+        for tag in rec["tags"]:
+            if SHA_TAG_RE.fullmatch(tag) or STABLE_TAG_RE.fullmatch(tag) or BETA_TAG_RE.fullmatch(tag):
+                base_by_sha_or_ver.setdefault(tag, set()).add(b_digest)
+
+    for r_digest in sorted(retained_runtime):
+        r_info = runtime_graph["details"].get(r_digest)
+        r_rec = runtime_records[r_digest]
+        # 1. Tag pairing (sha-<40hex> or release tag)
+        for tag in r_rec["tags"]:
+            for b_digest in base_by_sha_or_ver.get(tag, ()):
+                _set_protection(base_cls, b_digest, "required-base-image", ref=f"runtime:{r_digest}")
+
+        if not r_info:
+            continue
+        # 2. Explicit base_digest annotation
+        if r_info["base_digest"] and r_info["base_digest"] in base_records:
+            b_digest = r_info["base_digest"]
+            _set_protection(base_cls, b_digest, "required-base-image", ref=f"runtime:{r_digest}")
+            for parent in base_graph["incoming_from"].get(b_digest, ()):
+                _set_protection(base_cls, parent, "required-base-image", ref=f"runtime:{r_digest}")
+
+        # 3. Layer-prefix matching (Base layers are an exact non-empty prefix of Runtime layers)
+        if r_info["object_type"] == "image-manifest" and r_info["layers"]:
+            r_layers = r_info["layers"]
+            for b_layers, b_digests in base_by_layers.items():
+                if len(r_layers) > len(b_layers) and r_layers[: len(b_layers)] == b_layers:
+                    for b_digest in b_digests:
+                        _set_protection(base_cls, b_digest, "required-base-image", ref=f"runtime:{r_digest}")
+                        for parent in base_graph["incoming_from"].get(b_digest, ()):
+                            _set_protection(base_cls, parent, "required-base-image", ref=f"runtime:{r_digest}")
+
+
+def _finalize_package_classifications(
+    package,
+    records,
+    pkg_graph,
+    classifications,
+    referrers_map,
+    graph_complete,
+    runtime_graph_complete=True,
+):
+    """Classify untagged objects and validate referrer/completeness evidence for candidates."""
+    for digest in sorted(records):
+        entry = classifications.get(digest)
+        info = pkg_graph["details"].get(digest)
+        object_type = info["object_type"] if info else "unknown"
+
+        if entry is not None and entry["status"] == PROTECTED:
+            continue
+
+        # Incomplete graph fails closed for any non-protected object
+        if not graph_complete or (package == "remote-dev-base" and not runtime_graph_complete):
+            classifications[digest] = {
+                "status": HOLD,
+                "reason": "incomplete-reference-evidence",
+                "relevant_references": (entry["relevant_references"] if entry else set())
+                | ({"graph-incomplete"}),
+                "pr_number": entry.get("pr_number") if entry else None,
+                "lifecycle_event_at": entry.get("lifecycle_event_at") if entry else None,
+            }
+            continue
+
+        if object_type == "unknown":
+            classifications[digest] = {
+                "status": HOLD,
+                "reason": "unknown-object-type",
+                "relevant_references": (entry["relevant_references"] if entry else set())
+                | ({pkg_graph["errors"].get(digest, "unknown")}),
+                "pr_number": entry.get("pr_number") if entry else None,
+                "lifecycle_event_at": entry.get("lifecycle_event_at") if entry else None,
+            }
+            continue
+
+        if entry is not None and entry["status"] == HOLD:
+            continue
+
+        # Check incoming references from non-candidate objects
+        incoming = pkg_graph["incoming_from"].get(digest, set())
+        non_candidate_parents = {
+            p for p in incoming
+            if classifications.get(p, {}).get("status") != CANDIDATE
+        }
+        if non_candidate_parents:
+            _set_protection(
+                classifications, digest, "retained-parent-reference", ref=min(non_candidate_parents)
+            )
+            continue
+
+        # Check OCI referrers evidence before allowing CANDIDATE
+        ref_state = (referrers_map or {}).get(digest, "referrers-unverified")
+        if ref_state not in ABSENT_REFERRERS:
+            classifications[digest] = {
+                "status": HOLD,
+                "reason": "referrers-present" if ref_state in {"referrers-present", "related-tag-present"} else "incomplete-reference-evidence",
+                "relevant_references": (entry["relevant_references"] if entry else set())
+                | {f"referrers:{ref_state}"},
+                "pr_number": entry.get("pr_number") if entry else None,
+                "lifecycle_event_at": entry.get("lifecycle_event_at") if entry else None,
+            }
+            continue
+
+        if entry is None:
+            # Untagged object with complete graph, zero non-candidate parents, and absent referrers
+            candidate_parents = {
+                p for p in incoming
+                if classifications.get(p, {}).get("status") == CANDIDATE
+            }
+            subject = pkg_graph["subject_of"].get(digest)
+            if candidate_parents or (subject and classifications.get(subject, {}).get("status") == CANDIDATE):
+                reason = "unshared-candidate-child"
+                refs = {f"parent:{p}" for p in sorted(candidate_parents)}
+                if subject:
+                    refs.add(f"subject:{subject}")
+            else:
+                reason = "verified-orphan"
+                refs = {f"referrers:{ref_state}"}
+            classifications[digest] = {
+                "status": CANDIDATE,
+                "reason": reason,
+                "relevant_references": refs,
+                "pr_number": None,
+                "lifecycle_event_at": None,
+            }
+
+
+def _order_candidates(package, records, pkg_graph, classifications):
+    """Order candidates so parent indexes/roots are retired before unshared children."""
+    cand_digests = sorted(
+        d for d, entry in classifications.items() if entry["status"] == CANDIDATE
+    )
+    cand_set = set(cand_digests)
+    depth = {}
+
+    def get_depth(d, visiting=None):
+        if d in depth:
+            return depth[d]
+        visiting = visiting or set()
+        if d in visiting:
+            return 0
+        visiting.add(d)
+        parents = (pkg_graph["incoming_from"].get(d, set()) & cand_set)
+        if pkg_graph["subject_of"].get(d) in cand_set:
+            parents = parents | {pkg_graph["subject_of"][d]}
+        val = 0 if not parents else 1 + max(get_depth(p, visiting) for p in parents)
+        depth[d] = val
+        return val
+
+    ordered = sorted(
+        cand_digests,
+        key=lambda d: (get_depth(d), records[d]["version_id"], d),
+    )
+    return ordered
+
+
+def classify_lifecycle(
+    inventories,
+    manifests,
+    referrers=None,
+    graph_complete=None,
+    releases=(),
+    edge_runs=(),
+    prs=None,
+    pins=(),
+    now=None,
+    revision="",
+):
+    """Classify all versions in both packages and build a deterministic retirement plan."""
+    now_dt = parse_iso_datetime(now) if isinstance(now, str) else (now or datetime.now(timezone.utc))
+    if now_dt.tzinfo is None:
+        now_dt = now_dt.replace(tzinfo=timezone.utc)
+    now_dt = now_dt.astimezone(timezone.utc)
+    generated_at = now_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    stable_tags, beta_tags = _build_release_sets(releases)
+    edge_info = _build_edge_timeline(edge_runs)
+    pins_set = set(pins or ())
+    referrers = referrers or {}
+    graph_complete = graph_complete or {}
+
+    pkg_graphs = {}
+    pkg_cls = {}
+    pkg_complete = {}
+
+    for package in PACKAGES:
+        records = inventories[package]
+        pkg_graphs[package] = _inspect_package_manifests(records, manifests.get(package, {}))
+        pkg_complete[package] = bool(
+            graph_complete.get(package, True) and not pkg_graphs[package]["errors"]
+        )
+        pkg_cls[package] = _classify_tagged_roots(
+            package,
+            records,
+            stable_tags,
+            beta_tags,
+            edge_info,
+            prs or {},
+            pins_set,
+            now_dt,
+        )
+        _propagate_closure(records, pkg_graphs[package], pkg_cls[package])
+
+    # Cross-package Runtime -> Base protection (after Runtime closure)
+    _protect_required_bases(
+        inventories["remote-dev"],
+        pkg_graphs["remote-dev"],
+        pkg_cls["remote-dev"],
+        inventories["remote-dev-base"],
+        pkg_graphs["remote-dev-base"],
+        pkg_cls["remote-dev-base"],
+    )
+    _propagate_closure(
+        inventories["remote-dev-base"],
+        pkg_graphs["remote-dev-base"],
+        pkg_cls["remote-dev-base"],
+    )
+
+    # Finalize untagged objects & referrer checks
+    for package in PACKAGES:
+        _finalize_package_classifications(
+            package,
+            inventories[package],
+            pkg_graphs[package],
+            pkg_cls[package],
+            referrers.get(package, {}),
+            pkg_complete[package],
+            runtime_graph_complete=pkg_complete["remote-dev"],
+        )
+        # Re-propagate in case any newly marked HOLD object has children
+        _propagate_closure(inventories[package], pkg_graphs[package], pkg_cls[package])
+
+    candidates_out = []
+    protected_out = []
+    hold_out = []
+    summary_by_package = {}
+    order_counter = 1
+
+    for package in PACKAGES:
+        records = inventories[package]
+        p_graph = pkg_graphs[package]
+        p_cls = pkg_cls[package]
+        counts = {PROTECTED: 0, CANDIDATE: 0, HOLD: 0}
+        reason_counts = {}
+
+        ordered_cands = _order_candidates(package, records, p_graph, p_cls)
+        cand_order_map = {}
+        for d in ordered_cands:
+            cand_order_map[d] = order_counter
+            order_counter += 1
+
+        for digest in sorted(records, key=lambda d: (records[d]["version_id"], d)):
+            rec = records[digest]
+            entry = p_cls[digest]
+            status = entry["status"]
+            reason = entry["reason"]
+            counts[status] += 1
+            reason_counts[reason] = reason_counts.get(reason, 0) + 1
+            info = p_graph["details"].get(digest)
+            obj_type = info["object_type"] if info else "unknown"
+            retained_deps = sorted(
+                c for c in p_graph["children_of"].get(digest, set())
+                if p_cls.get(c, {}).get("status") != CANDIDATE
+            )
+            row = {
+                "package": package,
+                "version_id": rec["version_id"],
+                "digest": digest,
+                "tags": list(rec["tags"]),
+                "object_type": obj_type,
+                "published_at": rec["created_at"],
+                "pr_number": entry.get("pr_number"),
+                "lifecycle_event_at": entry.get("lifecycle_event_at"),
+                "status": status,
+                "reason": reason,
+                "relevant_references": sorted(entry["relevant_references"]),
+                "retained_dependencies": retained_deps,
+            }
+            if status == CANDIDATE:
+                row["deletion_order"] = cand_order_map[digest]
+                candidates_out.append(row)
+            elif status == PROTECTED:
+                protected_out.append(row)
+            else:
+                hold_out.append(row)
+
+        summary_by_package[package] = {
+            "versions": len(records),
+            "protected": counts[PROTECTED],
+            "candidate": counts[CANDIDATE],
+            "hold": counts[HOLD],
+            "graph_complete": pkg_complete[package],
+            "reasons": dict(sorted(reason_counts.items())),
+        }
+
+    candidates_out.sort(key=lambda r: r["deletion_order"])
+    canonical_payload = {
+        "schema": 2,
+        "revision": revision,
+        "retention_policy": {
+            "edge_retention_days": EDGE_RETENTION_DAYS,
+            "pr_retention_days": PR_RETENTION_DAYS,
+        },
+        "summary": summary_by_package,
+        "candidates": candidates_out,
+        "protected": protected_out,
+        "hold": hold_out,
+    }
+    plan_sha256 = hashlib.sha256(
+        json.dumps(canonical_payload, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+
+    return {
+        **canonical_payload,
+        "generated_at": generated_at,
+        "plan_sha256": plan_sha256,
+    }
+
+
+def write_plan_artifacts(plan, output_dir):
+    """Write retirement-plan.json and CSV exports for candidates, protected, and hold."""
+    out = Path(output_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "retirement-plan.json").write_text(
+        json.dumps(plan, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+    fieldnames = [
+        "package",
+        "version_id",
+        "digest",
+        "tags",
+        "object_type",
+        "published_at",
+        "pr_number",
+        "lifecycle_event_at",
+        "status",
+        "reason",
+        "relevant_references",
+        "retained_dependencies",
+        "deletion_order",
+    ]
+    for filename, key in (
+        ("retirement-candidates.csv", "candidates"),
+        ("protected-versions.csv", "protected"),
+        ("hold-versions.csv", "hold"),
+    ):
+        with (out / filename).open("w", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(handle, fieldnames=fieldnames)
+            writer.writeheader()
+            for row in plan[key]:
+                writer.writerow({
+                    **row,
+                    "tags": ";".join(row["tags"]),
+                    "pr_number": "" if row["pr_number"] is None else row["pr_number"],
+                    "lifecycle_event_at": row["lifecycle_event_at"] or "",
+                    "relevant_references": ";".join(row["relevant_references"]),
+                    "retained_dependencies": ";".join(row["retained_dependencies"]),
+                    "deletion_order": row.get("deletion_order", ""),
+                })

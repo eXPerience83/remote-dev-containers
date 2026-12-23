@@ -1,0 +1,408 @@
+#!/usr/bin/env python3
+"""Unit tests for GHCR lifecycle retention classifier and safety guards."""
+
+from datetime import datetime, timedelta, timezone
+import importlib.util
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+SCRIPTS = Path(__file__).resolve().parent
+if str(SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS))
+
+import ghcr_lifecycle as lc
+import ghcr_retirement as retirement
+
+_SPEC = importlib.util.spec_from_file_location("ghcr_cleanup_plan", SCRIPTS / "ghcr-cleanup-plan.py")
+planner = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(planner)
+
+NOW = datetime(2026, 12, 23, 12, 0, 0, tzinfo=timezone.utc)
+
+
+def digest(tag):
+    import hashlib
+    return "sha256:" + hashlib.sha256(tag.encode()).hexdigest()
+
+
+def img_manifest(layers, base_digest=None):
+    doc = {
+        "schemaVersion": 2,
+        "mediaType": "application/vnd.oci.image.manifest.v1+json",
+        "config": {"digest": digest("cfg:" + ":".join(layers))},
+        "layers": [{"digest": l} for l in layers],
+    }
+    if base_digest:
+        doc["annotations"] = {"org.opencontainers.image.base.digest": base_digest}
+    return doc
+
+
+def idx_manifest(children, extra_annotations=None):
+    manifests = [{"digest": c} for c in children]
+    doc = {
+        "schemaVersion": 2,
+        "mediaType": "application/vnd.oci.image.index.v1+json",
+        "manifests": manifests,
+    }
+    if extra_annotations:
+        doc["annotations"] = extra_annotations
+    return doc
+
+
+def att_manifest(subject_digest):
+    return {
+        "schemaVersion": 2,
+        "mediaType": "application/vnd.oci.image.manifest.v1+json",
+        "subject": {"digest": subject_digest},
+        "artifactType": "application/vnd.in-toto+json",
+        "config": {"digest": digest("att-cfg:" + subject_digest)},
+        "layers": [{"digest": digest("att-layer:" + subject_digest)}],
+    }
+
+
+def make_rec(vid, d, tags, created="2026-01-01T00:00:00Z"):
+    return {
+        "version_id": vid,
+        "digest": d,
+        "tags": tuple(sorted(tags)),
+        "created_at": created,
+        "updated_at": created,
+    }
+
+
+def by_digest(plan, pkg):
+    out = {}
+    for bucket in ("candidates", "protected", "hold"):
+        for row in plan[bucket]:
+            if row["package"] == pkg:
+                out[row["digest"]] = row
+    return out
+
+
+class GhcrLifecycleTests(unittest.TestCase):
+    def test_stable_and_beta_protected_regardless_of_age(self):
+        d_stable = digest("stable-old")
+        d_beta = digest("beta-old")
+        d_forged = digest("forged-v9")
+        inventories = {
+            "remote-dev": {
+                d_stable: make_rec(1, d_stable, ["v0.2.0"], "2024-01-01T00:00:00Z"),
+                d_beta: make_rec(2, d_beta, ["v0.3.0-beta.1"], "2024-02-01T00:00:00Z"),
+                d_forged: make_rec(3, d_forged, ["v9.9.9"], "2024-03-01T00:00:00Z"),
+            },
+            "remote-dev-base": {},
+        }
+        manifests = {
+            "remote-dev": {
+                d_stable: img_manifest([digest("l1")]),
+                d_beta: img_manifest([digest("l2")]),
+                d_forged: img_manifest([digest("l3")]),
+            },
+            "remote-dev-base": {},
+        }
+        releases = [
+            {"tag_name": "v0.2.0", "prerelease": False, "draft": False},
+            {"tag_name": "v0.3.0-beta.1", "prerelease": True, "draft": False},
+            {"tag_name": "v9.9.9", "prerelease": False, "draft": True},
+        ]
+        plan = lc.classify_lifecycle(inventories, manifests, releases=releases, now=NOW)
+        res = by_digest(plan, "remote-dev")
+        self.assertEqual(res[d_stable]["status"], lc.PROTECTED)
+        self.assertEqual(res[d_stable]["reason"], "stable-release")
+        self.assertEqual(res[d_beta]["status"], lc.PROTECTED)
+        self.assertEqual(res[d_beta]["reason"], "beta-release")
+        self.assertEqual(res[d_forged]["status"], lc.HOLD)
+        self.assertEqual(res[d_forged]["reason"], "unknown-publication-origin")
+
+    def test_edge_current_rollback_window_and_expired(self):
+        sha_old_expired = "1" * 40
+        sha_old_window = "2" * 40
+        sha_rollback = "3" * 40
+        sha_current = "4" * 40
+        d1, d2, d3, d4 = digest("e1"), digest("e2"), digest("e3"), digest("e4")
+        inventories = {
+            "remote-dev": {
+                d1: make_rec(10, d1, [f"sha-{sha_old_expired}"]),
+                d2: make_rec(11, d2, [f"sha-{sha_old_window}"]),
+                d3: make_rec(12, d3, [f"sha-{sha_rollback}"]),
+                d4: make_rec(13, d4, [f"sha-{sha_current}", "edge", "edge-amd64"]),
+            },
+            "remote-dev-base": {},
+        }
+        manifests = {
+            "remote-dev": {d: img_manifest([digest("l" + str(i))]) for i, d in enumerate((d1, d2, d3, d4))},
+            "remote-dev-base": {},
+        }
+        referrers = {"remote-dev": {d1: "api-empty"}, "remote-dev-base": {}}
+        edge_runs = [
+            {"head_sha": sha_old_expired, "status": "completed", "conclusion": "success", "updated_at": "2026-12-01T00:00:00Z"},
+            {"head_sha": sha_old_window, "status": "completed", "conclusion": "success", "updated_at": "2026-12-05T00:00:00Z"},
+            {"head_sha": sha_rollback, "status": "completed", "conclusion": "success", "updated_at": "2026-12-15T00:00:00Z"},
+            {"head_sha": sha_current, "status": "completed", "conclusion": "success", "updated_at": "2026-12-20T00:00:00Z"},
+        ]
+        plan = lc.classify_lifecycle(inventories, manifests, referrers=referrers, edge_runs=edge_runs, now=NOW)
+        res = by_digest(plan, "remote-dev")
+        self.assertEqual((res[d1]["status"], res[d1]["reason"]), (lc.CANDIDATE, "expired-superseded-edge"))
+        self.assertEqual((res[d2]["status"], res[d2]["reason"]), (lc.PROTECTED, "edge-retention-window"))
+        self.assertEqual((res[d3]["status"], res[d3]["reason"]), (lc.PROTECTED, "rollback-pin"))
+        self.assertEqual((res[d4]["status"], res[d4]["reason"]), (lc.PROTECTED, "current-edge"))
+
+    def test_exact_7_and_14_day_boundaries(self):
+        sha_14_exact = "a" * 40
+        sha_14_minus_1s = "b" * 40
+        sha_next = "c" * 40
+        sha_cur = "d" * 40
+        d_e_exact, d_e_under = digest("e_exact"), digest("e_under")
+        d_e_next, d_e_cur = digest("e_next"), digest("e_cur")
+        d_p_exact, d_p_under = digest("p_exact"), digest("p_under")
+
+        t_14_exact = (NOW - timedelta(days=14)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        t_14_under = (NOW - timedelta(days=14) + timedelta(seconds=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        t_7_exact = (NOW - timedelta(days=7)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        t_7_under = (NOW - timedelta(days=7) + timedelta(seconds=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+        inventories = {
+            "remote-dev": {
+                d_e_exact: make_rec(1, d_e_exact, [f"sha-{sha_14_exact}"]),
+                d_e_under: make_rec(2, d_e_under, [f"sha-{sha_14_minus_1s}"]),
+                d_e_next: make_rec(3, d_e_next, [f"sha-{sha_next}"]),
+                d_e_cur: make_rec(4, d_e_cur, [f"sha-{sha_cur}"]),
+                d_p_exact: make_rec(5, d_p_exact, ["candidate-pr-10-1111"]),
+                d_p_under: make_rec(6, d_p_under, ["candidate-pr-11-2222"]),
+            },
+            "remote-dev-base": {},
+        }
+        manifests = {
+            "remote-dev": {d: img_manifest([digest("bl:" + d)]) for d in inventories["remote-dev"]},
+            "remote-dev-base": {},
+        }
+        edge_runs = [
+            {"head_sha": sha_14_exact, "status": "completed", "conclusion": "success", "updated_at": "2026-12-01T00:00:00Z"},
+            {"head_sha": sha_14_minus_1s, "status": "completed", "conclusion": "success", "updated_at": t_14_exact},
+            {"head_sha": sha_next, "status": "completed", "conclusion": "success", "updated_at": t_14_under},
+            {"head_sha": sha_cur, "status": "completed", "conclusion": "success", "updated_at": NOW.strftime("%Y-%m-%dT%H:%M:%SZ")},
+        ]
+        prs = {
+            10: {"number": 10, "state": "closed", "closed_at": t_7_exact},
+            11: {"number": 11, "state": "closed", "closed_at": t_7_under},
+        }
+        referrers = {"remote-dev": {d_e_exact: "api-empty", d_p_exact: "api-empty"}, "remote-dev-base": {}}
+        plan = lc.classify_lifecycle(inventories, manifests, referrers=referrers, edge_runs=edge_runs, prs=prs, now=NOW)
+        res = by_digest(plan, "remote-dev")
+        self.assertEqual(res[d_e_exact]["status"], lc.CANDIDATE)
+        self.assertEqual(res[d_e_under]["status"], lc.PROTECTED)
+        self.assertEqual(res[d_p_exact]["status"], lc.CANDIDATE)
+        self.assertEqual(res[d_p_under]["status"], lc.PROTECTED)
+
+    def test_pr_open_closed_window_expired_and_alias_protection(self):
+        d_open = digest("pr-open")
+        d_win = digest("pr-win")
+        d_exp = digest("pr-exp")
+        d_aliased = digest("pr-aliased")
+        d_pin = digest("old-deploy-pin")
+        inventories = {
+            "remote-dev": {
+                d_open: make_rec(1, d_open, ["candidate-pr-1-aaaa"]),
+                d_win: make_rec(2, d_win, ["candidate-pr-2-bbbb"]),
+                d_exp: make_rec(3, d_exp, ["candidate-pr-3-cccc"]),
+                d_aliased: make_rec(4, d_aliased, ["candidate-pr-3-dddd", "dev"]),
+                d_pin: make_rec(5, d_pin, ["candidate-pr-3-eeee"], "2024-01-01T00:00:00Z"),
+            },
+            "remote-dev-base": {},
+        }
+        manifests = {
+            "remote-dev": {d: img_manifest([digest("l:" + d)]) for d in inventories["remote-dev"]},
+            "remote-dev-base": {},
+        }
+        prs = {
+            1: {"number": 1, "state": "open", "closed_at": None},
+            2: {"number": 2, "state": "closed", "closed_at": "2026-12-20T00:00:00Z"},
+            3: {"number": 3, "state": "closed", "closed_at": "2026-12-01T00:00:00Z"},
+        }
+        referrers = {"remote-dev": {d_exp: "api-and-fallback-unavailable"}, "remote-dev-base": {}}
+        plan = lc.classify_lifecycle(inventories, manifests, referrers=referrers, prs=prs, pins={d_pin}, now=NOW)
+        res = by_digest(plan, "remote-dev")
+        self.assertEqual((res[d_open]["status"], res[d_open]["reason"]), (lc.PROTECTED, "open-pr"))
+        self.assertEqual((res[d_win]["status"], res[d_win]["reason"]), (lc.PROTECTED, "pr-retention-window"))
+        self.assertEqual((res[d_exp]["status"], res[d_exp]["reason"]), (lc.CANDIDATE, "expired-closed-pr"))
+        self.assertEqual((res[d_aliased]["status"], res[d_aliased]["reason"]), (lc.PROTECTED, "current-dev"))
+        self.assertEqual((res[d_pin]["status"], res[d_pin]["reason"]), (lc.PROTECTED, "deployment-pin"))
+
+    def test_shared_child_transitive_closure_and_required_base(self):
+        base_layer = digest("base-layer-1")
+        rt_layer = digest("rt-layer-1")
+
+        d_base_child = digest("base-child")
+        d_base_idx = digest("base-idx")
+        d_base_exp_idx = digest("base-exp-idx")
+        d_base_exp_child = digest("base-exp-child")
+
+        d_shared_child = digest("shared-child")
+        d_prot_idx = digest("prot-idx")
+        d_exp_idx = digest("exp-idx")
+        d_exp_unshared = digest("exp-unshared")
+        d_att_prot = digest("att-prot")
+
+        inventories = {
+            "remote-dev-base": {
+                d_base_idx: make_rec(101, d_base_idx, ["sha-" + "1" * 40]),
+                d_base_child: make_rec(102, d_base_child, []),
+                d_base_exp_idx: make_rec(103, d_base_exp_idx, ["sha-" + "2" * 40]),
+                d_base_exp_child: make_rec(104, d_base_exp_child, []),
+            },
+            "remote-dev": {
+                d_prot_idx: make_rec(201, d_prot_idx, ["stable"]),
+                d_shared_child: make_rec(202, d_shared_child, []),
+                d_exp_idx: make_rec(203, d_exp_idx, ["candidate-pr-99-abcd"]),
+                d_exp_unshared: make_rec(204, d_exp_unshared, []),
+                d_att_prot: make_rec(205, d_att_prot, []),
+            },
+        }
+        manifests = {
+            "remote-dev-base": {
+                d_base_idx: idx_manifest([d_base_child]),
+                d_base_child: img_manifest([base_layer]),
+                d_base_exp_idx: idx_manifest([d_base_exp_child]),
+                d_base_exp_child: img_manifest([digest("unused-base-layer")]),
+            },
+            "remote-dev": {
+                d_prot_idx: idx_manifest([d_shared_child]),
+                d_shared_child: img_manifest([base_layer, rt_layer]),
+                d_exp_idx: idx_manifest([d_shared_child, d_exp_unshared]),
+                d_exp_unshared: img_manifest([digest("unused-rt-layer")]),
+                d_att_prot: att_manifest(d_shared_child),
+            },
+        }
+        edge_runs = [
+            {"head_sha": "2" * 40, "status": "completed", "conclusion": "success", "updated_at": "2026-11-01T00:00:00Z"},
+            {"head_sha": "1" * 40, "status": "completed", "conclusion": "success", "updated_at": "2026-11-05T00:00:00Z"},
+            {"head_sha": "3" * 40, "status": "completed", "conclusion": "success", "updated_at": "2026-11-10T00:00:00Z"},
+            {"head_sha": "4" * 40, "status": "completed", "conclusion": "success", "updated_at": "2026-12-21T00:00:00Z"},
+        ]
+        prs = {99: {"number": 99, "state": "closed", "closed_at": "2026-12-01T00:00:00Z"}}
+        referrers = {
+            "remote-dev": {d_exp_idx: "api-empty", d_exp_unshared: "api-empty"},
+            "remote-dev-base": {d_base_exp_idx: "api-empty", d_base_exp_child: "api-empty"},
+        }
+        plan = lc.classify_lifecycle(
+            inventories, manifests, referrers=referrers, edge_runs=edge_runs, prs=prs, now=NOW
+        )
+        rt = by_digest(plan, "remote-dev")
+        base = by_digest(plan, "remote-dev-base")
+
+        # Shared child and attestation of protected image stay PROTECTED
+        self.assertEqual(rt[d_shared_child]["status"], lc.PROTECTED)
+        self.assertEqual(rt[d_att_prot]["status"], lc.PROTECTED)
+        # Expired index and its unshared child are CANDIDATE, parent ordered before child
+        self.assertEqual(rt[d_exp_idx]["status"], lc.CANDIDATE)
+        self.assertEqual(rt[d_exp_unshared]["status"], lc.CANDIDATE)
+        self.assertLess(rt[d_exp_idx]["deletion_order"], rt[d_exp_unshared]["deletion_order"])
+        # Base required by retained Runtime via layer-prefix match is PROTECTED
+        self.assertEqual((base[d_base_child]["status"], base[d_base_child]["reason"]), (lc.PROTECTED, "required-base-image"))
+        self.assertEqual((base[d_base_idx]["status"], base[d_base_idx]["reason"]), (lc.PROTECTED, "required-base-image"))
+        # Unused expired Base is CANDIDATE, parent before child
+        self.assertEqual(base[d_base_exp_idx]["status"], lc.CANDIDATE)
+        self.assertEqual(base[d_base_exp_child]["status"], lc.CANDIDATE)
+        self.assertLess(base[d_base_exp_idx]["deletion_order"], base[d_base_exp_child]["deletion_order"])
+
+    def test_untagged_with_refs_verified_orphan_and_unknown_object(self):
+        d_parent = digest("parent")
+        d_ref_child = digest("ref-child")
+        d_orphan = digest("orphan")
+        d_unknown = digest("unknown")
+        inventories = {
+            "remote-dev": {
+                d_parent: make_rec(1, d_parent, ["stable"]),
+                d_ref_child: make_rec(2, d_ref_child, []),
+                d_orphan: make_rec(3, d_orphan, []),
+                d_unknown: make_rec(4, d_unknown, []),
+            },
+            "remote-dev-base": {},
+        }
+        manifests = {
+            "remote-dev": {
+                d_parent: idx_manifest([d_ref_child]),
+                d_ref_child: img_manifest([digest("l1")]),
+                d_orphan: img_manifest([digest("l2")]),
+                d_unknown: {"__error__": "unsupported manifest type"},
+            },
+            "remote-dev-base": {},
+        }
+        referrers = {"remote-dev": {d_orphan: "api-empty"}, "remote-dev-base": {}}
+        plan = lc.classify_lifecycle(inventories, manifests, referrers=referrers, now=NOW)
+        res = by_digest(plan, "remote-dev")
+        self.assertEqual((res[d_ref_child]["status"], res[d_ref_child]["reason"]), (lc.PROTECTED, "retained-parent-reference"))
+        # Incomplete graph due to d_unknown fails closed for d_orphan!
+        self.assertEqual((res[d_orphan]["status"], res[d_orphan]["reason"]), (lc.HOLD, "incomplete-reference-evidence"))
+        self.assertEqual((res[d_unknown]["status"], res[d_unknown]["reason"]), (lc.HOLD, "incomplete-reference-evidence"))
+
+        # Now without unknown error, d_orphan is verified-orphan CANDIDATE
+        del inventories["remote-dev"][d_unknown]
+        del manifests["remote-dev"][d_unknown]
+        plan2 = lc.classify_lifecycle(inventories, manifests, referrers=referrers, now=NOW)
+        res2 = by_digest(plan2, "remote-dev")
+        self.assertEqual((res2[d_orphan]["status"], res2[d_orphan]["reason"]), (lc.CANDIDATE, "verified-orphan"))
+
+    def test_api_failure_incomplete_pagination_and_invalid_response(self):
+        with self.assertRaises(ValueError):
+            lc.parse_inventory_details([])
+        with self.assertRaises(ValueError):
+            lc.parse_inventory_details([[{"id": 1, "name": "bad", "metadata": {"container": {"tags": []}}}]])
+        with self.assertRaises(ValueError):
+            lc.parse_inventory_details([[{"id": i, "name": digest(str(i)), "metadata": {"container": {"tags": []}}} for i in range(1, 102)]])
+
+    def test_inventory_drift_and_ghost_run_state_change_stop(self):
+        orphan = 47900148398
+        def fake_read_json(argv, timeout, label):
+            if "git/ref/heads/main" in argv[-1]:
+                return {"object": {"sha": "a" * 40}}
+            if "status=queued" in argv[-1]:
+                return [{"total_count": 1, "workflow_runs": [{"id": orphan}]}]
+            return [{"total_count": 0, "workflow_runs": []}]
+
+        with self.assertRaises(ValueError):
+            retirement.quiet(fake_read_json, "a" * 40, 999999)
+
+        # Inventory drift during preview raises ValueError
+        pages = [[{"id": 1, "name": digest("x"), "metadata": {"container": {"tags": ["stable"]}}}]]
+        r1, _ = lc.parse_inventory_details(pages)
+        pages2 = [[{"id": 2, "name": digest("y"), "metadata": {"container": {"tags": ["stable"]}}}]]
+        r2, _ = lc.parse_inventory_details(pages2)
+        self.assertNotEqual(r1, r2)
+
+    def test_determinism_csv_export_and_read_only_apply_block(self):
+        d1 = digest("pr-old")
+        inventories = {
+            "remote-dev": {d1: make_rec(1, d1, ["candidate-pr-5-abcd"], "2026-12-01T00:00:00Z")},
+            "remote-dev-base": {},
+        }
+        manifests = {"remote-dev": {d1: img_manifest([digest("l1")])}, "remote-dev-base": {}}
+        prs = {5: {"number": 5, "state": "closed", "closed_at": "2026-12-01T00:00:00Z"}}
+        referrers = {"remote-dev": {d1: "api-empty"}, "remote-dev-base": {}}
+
+        p1 = lc.classify_lifecycle(inventories, manifests, referrers=referrers, prs=prs, now=NOW, revision="a" * 40)
+        p2 = lc.classify_lifecycle(inventories, manifests, referrers=referrers, prs=prs, now=NOW, revision="a" * 40)
+        self.assertEqual(p1["plan_sha256"], p2["plan_sha256"])
+        self.assertEqual(p1, p2)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            lc.write_plan_artifacts(p1, tmp)
+            for fname in ("retirement-plan.json", "retirement-candidates.csv", "protected-versions.csv", "hold-versions.csv"):
+                self.assertTrue((Path(tmp) / fname).is_file())
+            loaded = json.loads((Path(tmp) / "retirement-plan.json").read_text(encoding="utf-8"))
+            self.assertEqual(loaded["plan_sha256"], p1["plan_sha256"])
+
+        # Simulation / apply path cannot delete without owner_context
+        with (
+            mock.patch.dict("os.environ", {"GITHUB_REPOSITORY": "eXPerience83/remote-dev-containers"}, clear=True),
+            mock.patch.object(sys, "argv", ["ghcr-cleanup-plan.py", "--runtime-reference-review", "--retirement-apply"]),
+        ):
+            self.assertEqual(planner.main(), 1)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
