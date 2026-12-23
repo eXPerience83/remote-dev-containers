@@ -403,6 +403,51 @@ class GhcrLifecycleTests(unittest.TestCase):
         ):
             self.assertEqual(planner.main(), 1)
 
+    def test_protected_sha_not_overwritten_and_hold_runtime_protects_base(self):
+        sha_cur = "0" * 40
+        sha_unk = "f" * 40
+        base_layer = digest("hold-base-layer")
+        rt_layer = digest("hold-rt-layer")
+        d_rt_dual = digest("rt-dual-sha")
+        d_rt_hold = digest("rt-hold-ref")
+        d_base_req = digest("base-req-by-hold")
+        inventories = {
+            "remote-dev": {
+                d_rt_dual: make_rec(1, d_rt_dual, [f"sha-{sha_cur}", f"sha-{sha_unk}"]),
+                d_rt_hold: make_rec(2, d_rt_hold, ["candidate-pr-55-abcd"]),
+            },
+            "remote-dev-base": {
+                d_base_req: make_rec(3, d_base_req, ["sha-" + "e" * 40]),
+            },
+        }
+        manifests = {
+            "remote-dev": {
+                d_rt_dual: img_manifest([digest("l-dual")]),
+                d_rt_hold: img_manifest([base_layer, rt_layer]),
+            },
+            "remote-dev-base": {
+                d_base_req: img_manifest([base_layer]),
+            },
+        }
+        edge_runs = [
+            {"head_sha": "e" * 40, "status": "completed", "conclusion": "success", "updated_at": "2026-11-01T00:00:00Z"},
+            {"head_sha": "d" * 40, "status": "completed", "conclusion": "success", "updated_at": "2026-11-02T00:00:00Z"},
+            {"head_sha": sha_cur, "status": "completed", "conclusion": "success", "updated_at": "2026-12-20T00:00:00Z"},
+        ]
+        prs = {55: {"number": 55, "state": "closed", "closed_at": "2026-12-01T00:00:00Z"}}
+        referrers = {
+            "remote-dev": {d_rt_hold: "referrers-present"},
+            "remote-dev-base": {d_base_req: "api-empty"},
+        }
+        plan = lc.classify_lifecycle(
+            inventories, manifests, referrers=referrers, edge_runs=edge_runs, prs=prs, now=NOW
+        )
+        rt = by_digest(plan, "remote-dev")
+        base = by_digest(plan, "remote-dev-base")
+        self.assertEqual((rt[d_rt_dual]["status"], rt[d_rt_dual]["reason"]), (lc.PROTECTED, "current-edge"))
+        self.assertEqual((rt[d_rt_hold]["status"], rt[d_rt_hold]["reason"]), (lc.HOLD, "referrers-present"))
+        self.assertEqual((base[d_base_req]["status"], base[d_base_req]["reason"]), (lc.PROTECTED, "required-base-image"))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

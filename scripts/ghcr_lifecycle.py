@@ -240,6 +240,24 @@ def _set_protection(classifications, digest, reason, ref=None):
     }
 
 
+def _set_hold(classifications, digest, reason, ref=None, pr_number=None):
+    cur = classifications.get(digest)
+    if cur is not None and cur["status"] == PROTECTED:
+        if ref:
+            cur["relevant_references"].add(ref)
+        return
+    refs = set(cur["relevant_references"]) if cur else set()
+    if ref:
+        refs.add(ref)
+    classifications[digest] = {
+        "status": HOLD,
+        "reason": reason,
+        "relevant_references": refs,
+        "pr_number": pr_number if pr_number is not None else (cur.get("pr_number") if cur else None),
+        "lifecycle_event_at": cur.get("lifecycle_event_at") if cur else None,
+    }
+
+
 def _propagate_closure(records, pkg_graph, classifications):
     """Protect all transitive children and subject-linked evidence of PROTECTED/HOLD roots."""
     queue = [
@@ -301,13 +319,7 @@ def _classify_tagged_roots(
         for sha in edge_shas:
             info = edge_info.get(sha)
             if info is None:
-                classifications[digest] = {
-                    "status": HOLD,
-                    "reason": "unknown-supersession-date",
-                    "relevant_references": {f"sha:{sha}"},
-                    "pr_number": None,
-                    "lifecycle_event_at": None,
-                }
+                _set_hold(classifications, digest, "unknown-supersession-date", ref=f"sha:{sha}")
             elif info["role"] in {"current-edge", "rollback-pin"}:
                 _set_protection(classifications, digest, info["role"], ref=f"edge:{sha}")
             else:
@@ -332,13 +344,7 @@ def _classify_tagged_roots(
         for pr_num in pr_nums:
             pr = prs.get(pr_num) if prs else None
             if not isinstance(pr, dict):
-                classifications[digest] = {
-                    "status": HOLD,
-                    "reason": "incomplete-reference-evidence",
-                    "relevant_references": {f"pr:{pr_num}"},
-                    "pr_number": pr_num,
-                    "lifecycle_event_at": None,
-                }
+                _set_hold(classifications, digest, "incomplete-reference-evidence", ref=f"pr:{pr_num}", pr_number=pr_num)
                 continue
             state = pr.get("state")
             if state == "open":
@@ -347,13 +353,7 @@ def _classify_tagged_roots(
             elif state == "closed":
                 closed_at = pr.get("closed_at")
                 if not isinstance(closed_at, str) or not closed_at:
-                    classifications[digest] = {
-                        "status": HOLD,
-                        "reason": "incomplete-reference-evidence",
-                        "relevant_references": {f"pr:{pr_num}"},
-                        "pr_number": pr_num,
-                        "lifecycle_event_at": None,
-                    }
+                    _set_hold(classifications, digest, "incomplete-reference-evidence", ref=f"pr:{pr_num}", pr_number=pr_num)
                     continue
                 closed_dt = parse_iso_datetime(closed_at)
                 if (now_dt - closed_dt) < timedelta(days=PR_RETENTION_DAYS):
@@ -371,13 +371,7 @@ def _classify_tagged_roots(
                         "lifecycle_event_at": closed_at,
                     }
             else:
-                classifications[digest] = {
-                    "status": HOLD,
-                    "reason": "incomplete-reference-evidence",
-                    "relevant_references": {f"pr:{pr_num}"},
-                    "pr_number": pr_num,
-                    "lifecycle_event_at": None,
-                }
+                _set_hold(classifications, digest, "incomplete-reference-evidence", ref=f"pr:{pr_num}", pr_number=pr_num)
 
         if digest not in classifications and (tags or version_like):
             # Tagged with an unrecognized or unverified tag (e.g. forged vX.Y.Z without release)
@@ -613,7 +607,19 @@ def classify_lifecycle(
         )
         _propagate_closure(records, pkg_graphs[package], pkg_cls[package])
 
-    # Cross-package Runtime -> Base protection (after Runtime closure)
+    # Finalize Runtime first so any Runtime moved to HOLD still protects its Base
+    _finalize_package_classifications(
+        "remote-dev",
+        inventories["remote-dev"],
+        pkg_graphs["remote-dev"],
+        pkg_cls["remote-dev"],
+        referrers.get("remote-dev", {}),
+        pkg_complete["remote-dev"],
+        runtime_graph_complete=pkg_complete["remote-dev"],
+    )
+    _propagate_closure(inventories["remote-dev"], pkg_graphs["remote-dev"], pkg_cls["remote-dev"])
+
+    # Cross-package Runtime -> Base protection (after Runtime finalization & closure)
     _protect_required_bases(
         inventories["remote-dev"],
         pkg_graphs["remote-dev"],
@@ -628,19 +634,17 @@ def classify_lifecycle(
         pkg_cls["remote-dev-base"],
     )
 
-    # Finalize untagged objects & referrer checks
-    for package in PACKAGES:
-        _finalize_package_classifications(
-            package,
-            inventories[package],
-            pkg_graphs[package],
-            pkg_cls[package],
-            referrers.get(package, {}),
-            pkg_complete[package],
-            runtime_graph_complete=pkg_complete["remote-dev"],
-        )
-        # Re-propagate in case any newly marked HOLD object has children
-        _propagate_closure(inventories[package], pkg_graphs[package], pkg_cls[package])
+    # Finalize untagged objects & referrer checks for Base
+    _finalize_package_classifications(
+        "remote-dev-base",
+        inventories["remote-dev-base"],
+        pkg_graphs["remote-dev-base"],
+        pkg_cls["remote-dev-base"],
+        referrers.get("remote-dev-base", {}),
+        pkg_complete["remote-dev-base"],
+        runtime_graph_complete=pkg_complete["remote-dev"],
+    )
+    _propagate_closure(inventories["remote-dev-base"], pkg_graphs["remote-dev-base"], pkg_cls["remote-dev-base"])
 
     candidates_out = []
     protected_out = []
