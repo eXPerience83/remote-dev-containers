@@ -7,6 +7,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 from pathlib import Path, PurePosixPath
@@ -113,6 +114,7 @@ def licenses(data):
 def expected_packages():
     lock = tomllib.loads((ROOT / 'mise.lock').read_text())
     packages = {}
+    versions = {}
     for tool in ('ruff', 'pytest', 'pre-commit'):
         ref = lock['tools']['pypi:' + tool][0]['uv']['path']
         graph = tomllib.loads((ROOT / ref / 'uv.lock').read_text())
@@ -122,6 +124,9 @@ def expected_packages():
             key = package['name'] + '-' + package['version']
             require(re.fullmatch(r'[a-z0-9][a-z0-9._+-]*', key)
                     and package['source'] == {'registry': 'https://pypi.org/simple/'}, key)
+            name = package['name']
+            require(versions.setdefault(name, package['version']) == package['version'],
+                    'multiple versions of one package: ' + name)
             wheels = package['wheels']
             selected = [w for w in wheels if w['url'].endswith('none-any.whl') or
                         ('manylinux' in w['url'] and ('x86_64' in w['url'] or 'aarch64' in w['url'])
@@ -266,17 +271,25 @@ def check_delta(key, record, previous):
         if old['name'] != record['name']:
             continue
         require(old['license'] == record['license'], 'license change requires review: ' + key)
-        if 'wheel_evidence' not in old:
-            continue
+        prior_entries = old.get('wheel_evidence')
+        if prior_entries is None:
+            # Only a changed legacy package needs its reviewed predecessor
+            # extracted. Bind the recovered member list to the old notice bytes.
+            extracted = [extract(key, wheel) for wheel in old['wheels']]
+            prior_entries = [entry for entry, _ in extracted]
+            combined = b'\n'.join(block for _, block in extracted)
+            require(old['notices'] == {NOTICE: digest(combined)}
+                    and all(license_value(e['metadata']) == old['license'] for e in prior_entries),
+                    'legacy evidence requires review: ' + key)
         for wheel, entry in zip(record['wheels'], record['wheel_evidence']):
             # Match full tags first. A changed tag needs a unique predecessor
             # on the same architecture, never the union of other wheels.
             tag = filename(wheel).rsplit('-', 3)[-3:]
-            candidates = [e for w, e in zip(old['wheels'], old['wheel_evidence'])
+            candidates = [e for w, e in zip(old['wheels'], prior_entries)
                           if filename(w).rsplit('-', 3)[-3:] == tag]
             if not candidates:
                 platform = platform_identity(wheel)
-                candidates = [e for w, e in zip(old['wheels'], old['wheel_evidence'])
+                candidates = [e for w, e in zip(old['wheels'], prior_entries)
                               if platform and platform_identity(w) == platform]
             require(len(candidates) == 1, 'wheel predecessor requires review: ' + filename(wheel))
             prior = candidates[0]
@@ -333,40 +346,48 @@ def publish(target, changes):
         return
     # A checkout can itself be a mount. Stage next to the files it replaces
     # and reject interrupted staging directories before any later validation.
-    with tempfile.TemporaryDirectory(dir=target, prefix='.notice-stage-') as tmp:
-        staged = Path(tmp)
+    staged = Path(tempfile.mkdtemp(dir=target, prefix='.notice-stage-'))
+    applied = []
+    created = []
+    try:
         for index, content in enumerate(changes.values()):
             if content is not None:
                 (staged / str(index)).write_bytes(content)
-        applied = []
-        created = []
-        try:
-            for index, (path, content) in enumerate(changes.items()):
-                if not path.parent.exists():
-                    path.parent.mkdir()
-                    created.append(path.parent)
-                backup = staged / f'old-{index}'
-                existed = path.exists()
-                applied.append((path, backup, existed))
-                if existed:
-                    os.replace(path, backup)
-                if content is not None:
-                    os.replace(staged / str(index), path)
-        except BaseException:
-            for path, backup, existed in reversed(applied):
-                if backup.exists():
-                    os.replace(backup, path)
-                elif not existed:
-                    path.unlink(missing_ok=True)
-            for directory in reversed(created):
-                directory.rmdir()
-            raise
+        for index, (path, content) in enumerate(changes.items()):
+            if not path.parent.exists():
+                path.parent.mkdir()
+                created.append(path.parent)
+            backup = staged / f'old-{index}'
+            existed = path.exists()
+            applied.append((path, backup, existed))
+            if existed:
+                os.replace(path, backup)
+            if content is not None:
+                os.replace(staged / str(index), path)
+    except BaseException:
+        # Keep backups if rollback itself fails.
+        for path, backup, existed in reversed(applied):
+            if backup.exists():
+                os.replace(backup, path)
+            elif not existed:
+                path.unlink(missing_ok=True)
+        for directory in reversed(created):
+            directory.rmdir()
+        shutil.rmtree(staged)
+        raise
+
+    # All replacements are committed. A cleanup error must never undo them.
+    try:
+        shutil.rmtree(staged)
+    except BaseException as error:
+        error.add_note('Python CLI notices committed; preserve staging and see docs/runtime-locks.md')
+        raise
 
 
 def sync(write=False, verify_against=None):
     target = ROOT / RELATIVE
     manifest_path = target / 'manifest.json'
-    require(not any(target.glob('.notice-stage-*')), 'interrupted Python CLI notice publication')
+    require(not any(target.glob('.notice-stage-*')), 'interrupted Python CLI notice publication; preserve staging and see docs/runtime-locks.md')
     packages = expected_packages()
     raw = read_file(manifest_path)
     files = {key: read_file(target / key / NOTICE) for key in packages}

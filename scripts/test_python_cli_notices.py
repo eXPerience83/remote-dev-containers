@@ -103,6 +103,18 @@ class Notices(unittest.TestCase):
             module.sync(write=True)
         self.assertEqual({p: p.stat().st_mtime_ns for p in target.rglob('*')}, before)
 
+    def test_multiple_versions_fail_before_predecessor_selection(self):
+        root, _ = self.fixture()
+        graph = next((root / '.mise/locks').rglob('uv.lock'))
+        text = graph.read_text()
+        package = next(part for part in text.split('[[package]]')
+                       if 'wheels = [' in part and 'mise-pypi-tool-environment' not in part)
+        graph.write_text(text + '\n[[package]]' + package.replace(
+            next(line for line in package.splitlines() if line.startswith('version = ')),
+            'version = "99.0.0"'))
+        with patch.object(module, 'ROOT', root), self.assertRaisesRegex(ValueError, 'multiple versions'):
+            module.expected_packages()
+
     def test_tampered_missing_and_symlinked_notices_rejected(self):
         for kind in ('tampered', 'missing', 'symlink'):
             root, target = self.fixture()
@@ -325,6 +337,26 @@ class Incremental(unittest.TestCase):
         module.sync(write=True)
         self.assertEqual(len(self.calls), 2)
 
+    def test_changed_legacy_seed_requires_continuity(self):
+        original = self.wheel('b', 'any', **{'embed/seed.whl': archive(
+            {'seed.dist-info/NOTICE': b'author', 'seed.dist-info/LICENSE': b'original'})})
+        self.packages['b-1'][1][0] = original
+        module.sync(write=True)
+        manifest = json.loads(self.manifest.read_text())
+        del manifest['packages']['b-1']['wheel_evidence']
+        self.manifest.write_text(json.dumps(manifest))
+        self.commit()
+        self.calls.clear()
+        before = self.snapshot()
+        changed = self.wheel('b', 'any', version='2', **{'embed/seed.whl': archive(
+            {'seed.dist-info/LICENSE': b'original'})})
+        del self.packages['b-1']
+        self.packages['b-2'] = ({'name': 'b', 'version': '2'}, [changed])
+        with self.assertRaisesRegex(ValueError, 'lost notice'):
+            module.sync(write=True)
+        self.assertEqual(self.calls, [changed['url'], original['url']])
+        self.assertEqual(self.snapshot(), before)
+
     def test_nested_notice_delta(self):
         for text in (b'seed\r\n', b'new seed\n'):
             nested = archive({'seed.dist-info/NOTICE': text})
@@ -392,6 +424,21 @@ class Incremental(unittest.TestCase):
         for write in (False, True):
             with self.assertRaisesRegex(ValueError, 'interrupted'):
                 module.sync(write=write)
+
+    def test_interrupted_cleanup_preserves_committed_set_and_recovery(self):
+        self.packages['a-1'][1][0] = self.wheel('a', 'arm', NOTICE=b'new')
+        with patch.object(module.shutil, 'rmtree', side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt) as raised:
+                module.sync(write=True)
+        self.assertIn('committed', raised.exception.__notes__[0])
+        self.assertIn(b'new', self.notice().read_bytes())
+        stage, = self.target.glob('.notice-stage-*')
+        self.assertTrue((stage / 'old-0').is_file())
+        with self.assertRaisesRegex(ValueError, 'interrupted'):
+            module.sync()
+        stage.rename(self.root / 'saved-backups')
+        module.sync(verify_against=self.base)
+        self.assertTrue((self.root / 'saved-backups/old-0').is_file())
 
     def test_interruption_after_backup_preserves_original(self):
         before = self.snapshot()

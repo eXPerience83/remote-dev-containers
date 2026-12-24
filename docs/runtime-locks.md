@@ -51,6 +51,15 @@ When changing Python, Node.js or uv:
 
 The Python CLI notice manifest keeps schema 1. A reviewed single-wheel record covers the whole `NOTICES.txt`. For new records and migrated multi-wheel packages, `wheel_evidence` follows the order of `wheels` and binds each labeled block to its size, SHA-256, member paths and license metadata. The old multi-wheel format retained only the last license value, so the first refresh verifies each of those wheels once. Use a reviewed checkout for `--write`. A changed working-tree hash cannot replace the reference at `HEAD`. Build AMD64 checks pull requests against the event base and verifies changed wheels from their pins. A missing notice or a metadata conflict requires review. See [validation tools](universal-validation-tools.md).
 
+### Interrupted notice refresh
+
+Stop concurrent updates. Keep the candidate locks, manifest, notices and every `.notice-stage-*` backup. The manifest is installed last. A cleanup interruption can leave a complete set, while an earlier stop may leave the only copy of a notice in staging.
+
+1. In a separate clean checkout of the reviewed base, apply the intended lock changes only. Run `python3 scripts/sync-python-cli-notices.py --write` and then `python3 scripts/sync-python-cli-notices.py --verify-against "$BASE_SHA"` with `BASE_SHA` set to the full SHA of that base. Check the inventory, pins and diff before using the recovered files.
+2. Compare the interrupted set with this verified result. If it differs, restore the verified manifest and managed notices, including any reviewed removals. Preserve unrelated files.
+3. Move the staging directories intact to private storage outside the checkout. Run the offline check and the same base verification again. Retain the backups until recovery succeeds.
+
+
 The daily upstream workflow follows the same procedure with a freshly downloaded mise binary whose SHA-256 is verified before it regenerates the lock. It gates new `ruff`, `pytest` and `pre-commit` PyPI candidates on **24 hours since the newest non-yanked distribution file**, matching mise/uv's normal minimum-release-age cutoff. An immature release keeps only its previously reviewed pin; Python and other unrelated updates may proceed. The workflow regenerates Python CLI notices after lock generation and **before** running `validate-version-pins.sh`, and its dual-Python regression checks both original and already-updated pins ([PRs #292–#293](https://github.com/eXPerience83/remote-dev-containers/pull/293)). There is no automatic hotfix bypass; an urgent exception would require a separate explicit security review and aligned resolver policy. A plain `mise lock` refreshes artifact metadata for the already pinned versions, so the workflow may propose a lock-only change when an upstream provider publishes a newer artifact for an unchanged runtime version. The workflow is restricted to `main`, serialized to prevent competing writers and uses a force-with-lease update for its dedicated automation branch.
 
 ## Recovery
