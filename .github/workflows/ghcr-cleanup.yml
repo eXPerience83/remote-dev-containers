@@ -1,127 +1,37 @@
-name: GHCR cleanup
-
-# Manual read-only lifecycle review; no package deletion or layer downloads.
+name: GHCR temporary lifecycle retirement
 on:
   workflow_dispatch:
     inputs:
       runtime_reference_review:
-        description: Review Runtime manifest graph (read-only)
         type: boolean
         default: true
       retirement_mode:
-        description: Preview or diagnostic-only review
+        description: "Execute the authorized Runtime and Base maintenance"
         type: choice
-        options:
-          - preview
-          - diagnostic
+        options: [preview, apply]
         default: preview
-
 permissions: {}
-
 concurrency:
   group: ghcr-cleanup
   cancel-in-progress: false
-
 jobs:
-  package-access:
-    if: github.ref == 'refs/heads/maintenance/ghcr-cleanup-temporary' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+  temporary-lifecycle-retirement:
+    if: github.ref == 'refs/heads/maintenance/ghcr-cleanup-temporary' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && github.run_attempt == 1 && inputs.retirement_mode == 'apply'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 360
     permissions:
       contents: read
-      packages: read
       actions: read
+      packages: write
     steps:
-      - name: Check local GHCR package metadata (read-only)
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          failed=0
-          for target in remote-dev-base:private remote-dev:public; do
-            package=${target%%:*}
-            expected_visibility=${target#*:}
-            endpoint="users/$GITHUB_REPOSITORY_OWNER/packages/container/$package"
-            printf '%s: checking package metadata (expected visibility: %s)\n' "$package" "$expected_visibility"
-            if metadata=$(gh api --method GET "$endpoint"); then
-              if ! jq -e --arg package "$package" --arg visibility "$expected_visibility" '
-                .name == $package and
-                .package_type == "container" and .visibility == $visibility
-              ' <<<"$metadata" >/dev/null; then
-                echo "::error::Package metadata validation failed for $package"
-                jq -c '{name, package_type, visibility}' <<<"$metadata" || true
-                failed=1
-              else
-                printf '%s: metadata OK\n' "$package"
-              fi
-            else
-              echo "::error::Package metadata GET failed for $package"
-              failed=1
-            fi
-            printf '%s: checking active version listing\n' "$package"
-            if versions=$(gh api --method GET "$endpoint/versions?per_page=1&state=active"); then
-              if ! jq -e '
-                type == "array" and length == 1 and
-                all(.[]; (.id | type == "number") and
-                  (.name | test("^sha256:[0-9a-f]{64}$")) and
-                  (.metadata.container.tags | type == "array"))
-              ' <<<"$versions" >/dev/null; then
-                echo "::error::Active version validation failed for $package"
-                jq -c 'if type == "array" then {count: length, fields: [ .[] | {id_type: (.id | type), digest_valid: (if (.name | type) == "string" then (.name | test("^sha256:[0-9a-f]{64}$")) else false end), tags_type: (.metadata.container.tags | type)} ]} else {response_type: type} end' <<<"$versions" || true
-                failed=1
-              else
-                printf '%s: active version listing OK\n' "$package"
-              fi
-            else
-              echo "::error::Active version GET failed for $package"
-              failed=1
-            fi
-          done
-          if (( failed )); then
-            exit 1
-          fi
-          echo "Package read access OK; write/admin access and retirement remain unverified."
-
-      - name: Checkout trusted main source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Checkout temporary guard
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-
-      - name: Authenticate GHCR for read-only manifest inspection
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ github.token }}
-
-      - name: Summarize lightweight inventory
-        if: ${{ !inputs.runtime_reference_review }}
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/ghcr-cleanup-plan.py
-
-      - name: Full read-only retirement diagnostic
-        if: inputs.retirement_mode == 'diagnostic' && inputs.runtime_reference_review
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/ghcr-cleanup-plan.py --runtime-reference-review
-
-      - name: Full read-only retirement preview
-        if: inputs.retirement_mode == 'preview' && inputs.runtime_reference_review
-        shell: bash
+          path: temporary
+      - name: Verify and retire eligible GHCR versions
+        working-directory: temporary
         env:
           GH_TOKEN: ${{ github.token }}
           GHCR_TRIGGERING_ACTOR: ${{ github.triggering_actor }}
-        run: python3 scripts/ghcr-cleanup-plan.py --runtime-reference-review --retirement-preview --output-dir ghcr-lifecycle-plan
-
-      - name: Upload read-only lifecycle plan artifacts
-        if: inputs.retirement_mode == 'preview' && inputs.runtime_reference_review
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: ghcr-lifecycle-plan-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ghcr-lifecycle-plan/public-summary.json
-          retention-days: 14
-          if-no-files-found: error
+        run: python3 scripts/ghcr-cleanup-plan.py
