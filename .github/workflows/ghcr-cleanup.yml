@@ -8,8 +8,8 @@ on:
       retirement_mode:
         description: "Execute the two specifically authorized Runtime deletions"
         type: choice
-        options: [apply]
-        default: apply
+        options: [preview, apply]
+        default: preview
 permissions: {}
 concurrency:
   group: ghcr-cleanup

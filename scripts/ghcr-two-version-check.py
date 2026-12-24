@@ -21,6 +21,8 @@ TARGETS = {
     1113277452: ('sha256:b79b1baf79a6e137206a97dd2ffa79361056a23f86b0ba5b2334e2d952d707f8', 'candidate-pr-116-f216191cfd4f'),
 }
 MAIN_SHA = '580471fa0d72fe798923e777a9a6a8a27aa7bbde'
+WRITERS = ('publish-edge-amd64.yml', 'release-stable-amd64.yml',
+           'publish-pr-candidate-worker-amd64.yml', 'publish-pr-candidate-amd64.yml')
 
 def read_json(args, timeout, label):
     try:
@@ -43,6 +45,10 @@ def main():
     guard.require(before >= 250, 'insufficient request budget')
     for vid, (digest, tag) in TARGETS.items():
         guard.quiet(read_json, revision, run_id)
+        for workflow in WRITERS:
+            state = read_json(['gh', 'api', f'repos/{guard.REPOSITORY}/actions/workflows/{workflow}'],
+                              30, 'writer state').get('state')
+            guard.require(state == 'disabled_manually', 'writer not disabled; stop')
         main_ref = read_json(['gh', 'api', 'repos/eXPerience83/remote-dev-containers/git/ref/heads/main'], 30, 'main')
         guard.require(main_ref.get('object', {}).get('sha') == MAIN_SHA, 'main changed')
         pr = read_json(['gh', 'api', 'repos/eXPerience83/remote-dev-containers/pulls/116'], 30, 'PR')
