@@ -314,7 +314,23 @@ def apply_lifecycle_batch(plan, approved, selection, inventories, runtime_graph,
                   if row.get("package") == package}
     require(all(vid in candidates for vid in selection), "selection is not eligible")
     batch = sorted((candidates[vid] for vid in selection), key=lambda row: row["deletion_order"])
-    selected_digests = {row["digest"] for row in batch}
+    selected_digests = {row["digest"] for row in batch if check_candidate(row)}
+    # Remove the entire affected closure before the first DELETE. A subject
+    # cannot be removed if one of its attestations will remain, and a child
+    # cannot be removed while an inventory parent remains.
+    while True:
+        ineligible = set()
+        for digest in selected_digests:
+            incoming = runtime_graph["incoming_from"].get(digest, set()) & inventories[package].keys()
+            artifacts = runtime_graph["artifacts_for"].get(digest, set()) & inventories[package].keys()
+            subject = runtime_graph["subject_of"].get(digest)
+            if not incoming <= selected_digests or not artifacts <= selected_digests:
+                ineligible.add(digest)
+            if subject in inventories[package] and subject not in selected_digests:
+                ineligible.add(digest)
+        if not ineligible:
+            break
+        selected_digests -= ineligible
     removed = set()
     expected = deepcopy(inventories)
     check_quiet()
@@ -329,7 +345,7 @@ def apply_lifecycle_batch(plan, approved, selection, inventories, runtime_graph,
         incoming = runtime_graph["incoming_from"].get(digest, set())
         # A reopened or unverifiable PR is skipped; its children remain in
         # place while independent candidates can still proceed.
-        if not incoming <= removed or not check_candidate(row):
+        if digest not in selected_digests or not incoming <= removed or not check_candidate(row):
             continue
         artifacts = runtime_graph["artifacts_for"].get(digest, set())
         if not artifacts <= selected_digests:
