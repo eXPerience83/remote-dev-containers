@@ -195,7 +195,10 @@ def read_file(path):
 def reviewed_manifest(revision):
     # A working-tree hash is not an independent reference for its own bytes.
     require(revision == 'HEAD' or re.fullmatch(r'[0-9a-f]{40}', revision), 'invalid baseline')
-    data = subprocess.check_output(['git', 'show', f'{revision}:{RELATIVE}/manifest.json'], cwd=ROOT)
+    # Git repository overrides take precedence over cwd, including in hooks.
+    env = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
+    data = subprocess.check_output(['git', 'show', f'{revision}:{RELATIVE}/manifest.json'],
+                                   cwd=ROOT, env=env)
     manifest = json.loads(data)
     require(manifest['schema_version'] == 1, 'unsupported reviewed format')
     return manifest['packages']
@@ -281,22 +284,27 @@ def check_delta(key, record, previous):
             require(old['notices'] == {NOTICE: digest(combined)}
                     and all(license_value(e['metadata']) == old['license'] for e in prior_entries),
                     'legacy evidence requires review: ' + key)
+        matched = set()
         for wheel, entry in zip(record['wheels'], record['wheel_evidence']):
             # Match full tags first. A changed tag needs a unique predecessor
             # on the same architecture, never the union of other wheels.
             tag = filename(wheel).rsplit('-', 3)[-3:]
-            candidates = [e for w, e in zip(old['wheels'], prior_entries)
+            candidates = [i for i, w in enumerate(old['wheels'])
                           if filename(w).rsplit('-', 3)[-3:] == tag]
             if not candidates:
                 platform = platform_identity(wheel)
-                candidates = [e for w, e in zip(old['wheels'], prior_entries)
+                candidates = [i for i, w in enumerate(old['wheels'])
                               if platform and platform_identity(w) == platform]
             require(len(candidates) == 1, 'wheel predecessor requires review: ' + filename(wheel))
-            prior = candidates[0]
+            index = candidates[0]
+            require(index not in matched, 'ambiguous wheel predecessor: ' + filename(wheel))
+            matched.add(index)
+            prior = prior_entries[index]
             require(prior['metadata'] == entry['metadata'], 'license metadata change requires review: ' + key)
             members = {notice_identity(n) for n in entry['members']}
             require(all(notice_identity(n) in members for n in prior['members']),
                     'lost notice requires review: ' + key)
+        require(len(matched) == len(prior_entries), 'removed wheel requires review: ' + key)
 
 
 def refresh(key, package, wheels, previous, data, candidate=None):
@@ -346,6 +354,8 @@ def publish(target, changes):
         return
     # A checkout can itself be a mount. Stage next to the files it replaces
     # and reject interrupted staging directories before any later validation.
+    # read_file already checked all ancestors, including a missing target.
+    target.mkdir(parents=True, exist_ok=True)
     staged = Path(tempfile.mkdtemp(dir=target, prefix='.notice-stage-'))
     applied = []
     created = []
@@ -364,16 +374,27 @@ def publish(target, changes):
                 os.replace(path, backup)
             if content is not None:
                 os.replace(staged / str(index), path)
-    except BaseException:
-        # Keep backups if rollback itself fails.
+    except BaseException as error:
+        # Keep the original error and all remaining backups if rollback fails.
+        failed = False
         for path, backup, existed in reversed(applied):
-            if backup.exists():
-                os.replace(backup, path)
-            elif not existed:
-                path.unlink(missing_ok=True)
-        for directory in reversed(created):
-            directory.rmdir()
-        shutil.rmtree(staged)
+            try:
+                if backup.exists():
+                    os.replace(backup, path)
+                elif not existed:
+                    path.unlink(missing_ok=True)
+            except OSError as restore_error:
+                failed = True
+                error.add_note(f'Cannot restore {path}: {restore_error}')
+        if failed:
+            error.add_note(f'Preserve {staged} and see docs/runtime-locks.md')
+        else:
+            try:
+                for directory in reversed(created):
+                    directory.rmdir()
+                shutil.rmtree(staged)
+            except OSError as cleanup_error:
+                error.add_note(f'Cleanup failed: {cleanup_error}. See docs/runtime-locks.md')
         raise
 
     # All replacements are committed. A cleanup error must never undo them.
@@ -387,7 +408,8 @@ def publish(target, changes):
 def sync(write=False, verify_against=None):
     target = ROOT / RELATIVE
     manifest_path = target / 'manifest.json'
-    require(not any(target.glob('.notice-stage-*')), 'interrupted Python CLI notice publication; preserve staging and see docs/runtime-locks.md')
+    require(not any(target.glob('.notice-stage-*')),
+            'interrupted Python CLI notice publication; preserve staging and see docs/runtime-locks.md')
     packages = expected_packages()
     raw = read_file(manifest_path)
     files = {key: read_file(target / key / NOTICE) for key in packages}

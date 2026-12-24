@@ -4,6 +4,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import shutil
 import sys
@@ -210,6 +211,30 @@ class Incremental(unittest.TestCase):
     def snapshot(self):
         return {p: (p.read_bytes(), p.stat().st_mtime_ns, p.stat().st_ino)
                 for p in self.target.rglob('*') if p.is_file()}
+
+    def test_git_overrides_cannot_redirect_reviewed_base(self):
+        before = self.snapshot()
+        with patch.dict(os.environ, GIT_DIR=str(self.root / 'other.git'),
+                        GIT_WORK_TREE=str(self.root / 'other')):
+            module.sync(write=True)
+            module.sync(verify_against=self.base)
+        self.assertEqual(self.calls, [])
+        self.assertEqual(before, self.snapshot())
+
+    def test_missing_managed_directory_is_rebuilt(self):
+        expected = {p: p.read_bytes() for p in self.snapshot()}
+        shutil.rmtree(self.target)
+        module.sync(write=True)
+        self.assertEqual(expected, {p: p.read_bytes() for p in self.snapshot()})
+        module.sync()
+
+    def test_removed_wheel_requires_review(self):
+        before = self.snapshot()
+        self.packages['a-1'][1].pop()
+        with self.assertRaisesRegex(ValueError, 'removed wheel requires review'):
+            module.sync(write=True)
+        self.assertEqual(self.calls, [])
+        self.assertEqual(before, self.snapshot())
 
     def test_isolated_version_and_retirement(self):
         before = self.snapshot()
@@ -482,6 +507,28 @@ class Incremental(unittest.TestCase):
             with self.assertRaisesRegex(OSError, 'disk error'):
                 module.sync(write=True)
         self.assertEqual(self.snapshot(), before)
+
+    def test_failed_restore_preserves_backups_and_continues(self):
+        before = self.snapshot()
+        self.packages['a-1'][1][0] = self.wheel('a', 'arm', NOTICE=b'new')
+        self.packages['b-1'][1][0] = self.wheel('b', 'any', NOTICE=b'new')
+        replace = module.os.replace
+
+        def fail_twice(source, destination):
+            if destination == self.manifest and not source.name.startswith('old-'):
+                raise OSError('publication failed')
+            if destination == self.notice('b-1') and source.name.startswith('old-'):
+                raise OSError('restore failed')
+            replace(source, destination)
+
+        with patch.object(module.os, 'replace', side_effect=fail_twice):
+            with self.assertRaisesRegex(OSError, 'publication failed') as raised:
+                module.sync(write=True)
+        stage, = self.target.glob('.notice-stage-*')
+        self.assertIn(str(stage), raised.exception.__notes__[-1])
+        self.assertEqual((stage / 'old-1').read_bytes(), before[self.notice('b-1')][0])
+        self.assertEqual(self.notice().read_bytes(), before[self.notice()][0])
+        self.assertEqual(self.manifest.read_bytes(), before[self.manifest][0])
 
     def test_symlink_parent_and_manifest_are_rejected(self):
         for path in (self.notice().parent, self.manifest):

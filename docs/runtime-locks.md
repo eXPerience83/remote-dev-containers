@@ -51,6 +51,8 @@ When changing Python, Node.js or uv:
 
 The Python CLI notice manifest keeps schema 1. A reviewed single-wheel record covers the whole `NOTICES.txt`. For new records and migrated multi-wheel packages, `wheel_evidence` follows the order of `wheels` and binds each labeled block to its size, SHA-256, member paths and license metadata. The old multi-wheel format retained only the last license value, so the first refresh verifies each of those wheels once. Use a reviewed checkout for `--write`. A changed working-tree hash cannot replace the reference at `HEAD`. Build AMD64 checks pull requests against the event base and verifies changed wheels from their pins. A missing notice or a metadata conflict requires review. See [validation tools](universal-validation-tools.md).
 
+If main moves between upstream generation and the dispatched Build AMD64 check, regenerate the candidate against current main before retrying. The build rechecks the latest reviewed base and may reject a stale candidate that would remove a newer attribution.
+
 ### Interrupted notice refresh
 
 Stop concurrent updates. Keep the candidate locks, manifest, notices and every `.notice-stage-*` backup. The manifest is installed last. A cleanup interruption can leave a complete set, while an earlier stop may leave the only copy of a notice in staging.
