@@ -203,6 +203,15 @@ class NativeNoticeTests(unittest.TestCase):
         self.pins = self.updater.parse_versions(source / "versions.env")
         self.native = self.third_party / "components/native"
 
+    def test_base_checks_inventory_with_locked_python_before_npm(self) -> None:
+        dockerfile = (SCRIPT.resolve().parents[1] / "images/base/Dockerfile").read_text()
+        install = dockerfile.index("mise install --locked")
+        check = dockerfile.index("bash /src/scripts/validate-third-party-inventory.sh")
+        self.assertLess(check, dockerfile.index("npm install --global"))
+        self.assertIn('PATH="$MISE_DATA_DIR/installs/python/$PYTHON_VERSION/bin:$PATH"',
+                      dockerfile[install:check])
+        self.assertIn("/src/third_party/inventory.json", dockerfile[check:])
+
     def test_build_context_verifies_native_evidence_and_effective_args(self) -> None:
         source = SCRIPT.resolve().parents[1]
         shutil.copytree(source / "scripts", self.root / "scripts")

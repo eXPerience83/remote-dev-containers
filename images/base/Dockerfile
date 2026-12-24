@@ -121,29 +121,6 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     && cut -f1-3 /usr/share/remote-dev/ubuntu-layer-notices.tsv > /usr/share/remote-dev/ubuntu-layer-sources.tsv \
     && rm -rf /var/lib/apt/lists/*
 
-# Validate the human inventory and optional-agent policy against only the files
-# it reads, so unrelated repository changes do not invalidate later tool layers.
-# Pass the effective build arguments explicitly so overrides cannot install a
-# release whose preserved license record belongs to a different version.
-RUN --mount=type=bind,source=scripts,target=/src/scripts,ro \
-    --mount=type=bind,source=third_party,target=/src/third_party,ro \
-    --mount=type=bind,source=versions.env,target=/src/versions.env,ro \
-    --mount=type=bind,source=config/playwright-browser-archives.json,target=/src/config/playwright-browser-archives.json,ro \
-    --mount=type=bind,source=mise.lock,target=/src/mise.lock,ro \
-    --mount=type=bind,source=images/base/Dockerfile,target=/src/images/base/Dockerfile,ro \
-    --mount=type=bind,source=images/codex/Dockerfile,target=/src/images/codex/Dockerfile,ro \
-    REMOTE_DEV_GH_VERSION="${GH_VERSION}" \
-    REMOTE_DEV_GH_AMD64_SHA256="${GH_AMD64_SHA256}" \
-    REMOTE_DEV_MISE_AMD64_SHA256="${MISE_AMD64_SHA256}" \
-    REMOTE_DEV_NPM_VERSION="${NPM_VERSION}" \
-    REMOTE_DEV_UV_VERSION="${UV_VERSION}" \
-    REMOTE_DEV_TTYD_VERSION="${TTYD_VERSION}" \
-    REMOTE_DEV_MISE_VERSION="${MISE_VERSION}" \
-    REMOTE_DEV_PLAYWRIGHT_MCP_VERSION="${PLAYWRIGHT_MCP_VERSION}" \
-    REMOTE_DEV_PYTHON_VERSION="${PYTHON_VERSION}" \
-    REMOTE_DEV_PYTHON_315_VERSION="${PYTHON_315_VERSION}" \
-    bash /src/scripts/validate-third-party-inventory.sh
-
 # GitHub CLI: exact release asset verified against a repository-controlled SHA-256.
 RUN case "${TARGETARCH}" in \
       amd64) gh_arch=amd64; expected_sha="$GH_AMD64_SHA256" ;; \
@@ -211,12 +188,32 @@ COPY .mise/locks/ /etc/mise/.mise/locks/
 # Keep Python 3.14 as the image default while bundling 3.15 for explicit project use.
 # Bind administrative Python once, from this neutral build CWD, to the exact
 # immutable installed runtime. Rebuilds follow the pin; runtime never calls mise.
-RUN --mount=type=bind,source=third_party/inventory.json,target=/tmp/inventory.json,ro \
+# Validate the mounted inventory with the locked Python before installing npm.
+RUN --mount=type=bind,source=scripts,target=/src/scripts,ro \
+    --mount=type=bind,source=third_party,target=/src/third_party,ro \
+    --mount=type=bind,source=versions.env,target=/src/versions.env,ro \
+    --mount=type=bind,source=config/playwright-browser-archives.json,target=/src/config/playwright-browser-archives.json,ro \
+    --mount=type=bind,source=mise.lock,target=/src/mise.lock,ro \
+    --mount=type=bind,source=images/base/Dockerfile,target=/src/images/base/Dockerfile,ro \
+    --mount=type=bind,source=images/codex/Dockerfile,target=/src/images/codex/Dockerfile,ro \
     test "$(stat -c '%a' "$MISE_SYSTEM_CONFIG_DIR")" = 755 \
     && UV_CACHE_DIR="$MISE_CACHE_DIR/uv" mise install --locked \
+    && PATH="$MISE_DATA_DIR/installs/python/$PYTHON_VERSION/bin:$PATH" \
+    PYTHONDONTWRITEBYTECODE=1 \
+    REMOTE_DEV_GH_VERSION="${GH_VERSION}" \
+    REMOTE_DEV_GH_AMD64_SHA256="${GH_AMD64_SHA256}" \
+    REMOTE_DEV_MISE_AMD64_SHA256="${MISE_AMD64_SHA256}" \
+    REMOTE_DEV_NPM_VERSION="${NPM_VERSION}" \
+    REMOTE_DEV_UV_VERSION="${UV_VERSION}" \
+    REMOTE_DEV_TTYD_VERSION="${TTYD_VERSION}" \
+    REMOTE_DEV_MISE_VERSION="${MISE_VERSION}" \
+    REMOTE_DEV_PLAYWRIGHT_MCP_VERSION="${PLAYWRIGHT_MCP_VERSION}" \
+    REMOTE_DEV_PYTHON_VERSION="${PYTHON_VERSION}" \
+    REMOTE_DEV_PYTHON_315_VERSION="${PYTHON_315_VERSION}" \
+    bash /src/scripts/validate-third-party-inventory.sh \
     && npm_sri="$(jq -er --arg version "$NPM_VERSION" \
       '.components[] | select(.id == "npm-cli" and .version == $version) | .notices[] | select(.path == "components/native/NPM-NOTICES.txt") | .integrity' \
-      /tmp/inventory.json)" \
+      /src/third_party/inventory.json)" \
     && curl --fail --silent --show-error --location --proto '=https' --retry 3 --connect-timeout 10 --max-time 300 \
       "https://registry.npmjs.org/npm/-/npm-${NPM_VERSION}.tgz" -o /tmp/npm.tgz \
     && test "sha512-$(openssl dgst -sha512 -binary /tmp/npm.tgz | openssl base64 -A)" = "$npm_sri" \
