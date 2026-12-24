@@ -176,6 +176,8 @@ class Incremental(unittest.TestCase):
         self.base = self.git('rev-parse', 'HEAD')
 
     def wheel(self, name, tag, *, version='1', meta='License-Expression: MIT', **files):
+        tag = {'arm': 'cp314-cp314-manylinux_2_17_aarch64',
+               'x86': 'cp314-cp314-manylinux_2_17_x86_64'}.get(tag, tag)
         data = archive({f'{name}-{version}.dist-info/METADATA': meta.encode(),
                         'LICENSE': b'original\r\n', **files})
         url = f'https://files.pythonhosted.org/packages/x/{name}-{version}-{tag}.whl'
@@ -224,7 +226,8 @@ class Incremental(unittest.TestCase):
         module.sync(write=True)
         self.assertEqual(self.calls, [new['url']])
         self.assertIn(b'added\r\n', self.notice().read_bytes())
-        self.assertTrue(self.notice().read_bytes().endswith(before[before.index(b'\n===== a-1-x86'):]))
+        second = b'\n===== ' + module.filename(self.b).encode()
+        self.assertTrue(self.notice().read_bytes().endswith(before[before.index(second):]))
         self.calls.clear()
         module.sync(verify_against=self.base)
         self.assertEqual(self.calls, [new['url']])
@@ -345,6 +348,51 @@ class Incremental(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'lost notice'):
             module.sync(write=True)
 
+    def test_aggregate_limit_rejects_candidate_before_publication(self):
+        before = self.snapshot()
+        self.packages['a-1'][1][0] = self.wheel('a', 'arm', NOTICE=b'x' * 4000)
+        self.packages['a-1'][1][1] = self.wheel('a', 'x86', NOTICE=b'y' * 4000)
+        with patch.object(module, 'LIMIT', 6000):
+            with self.assertRaisesRegex(ValueError, 'aggregate notice size'):
+                module.sync(write=True)
+            self.assertEqual(self.snapshot(), before)
+            self.packages['a-1'][1][:] = [self.a, self.b]
+            module.sync()
+
+    def test_platform_change_preserves_per_architecture_review(self):
+        second = 'cp314-cp314-manylinux_2_28_x86_64'
+        self.packages['a-1'][1][:] = [self.wheel('a', 'arm', **{'other/NOTICE': b'two'}),
+                                      self.wheel('a', 'x86', NOTICE=b'one')]
+        module.sync(write=True)
+        self.commit()
+        before = self.snapshot()
+        self.packages['a-1'][1][1] = self.wheel('a', second)
+        with self.assertRaisesRegex(ValueError, 'lost notice'):
+            module.sync(write=True)
+        self.assertEqual(self.snapshot(), before)
+        for index, tag in enumerate(('arm', second)):
+            self.packages['a-1'][1][index] = self.wheel(
+                'a', tag, meta='License: MIT', **{'other/NOTICE' if index == 0 else 'NOTICE': b'changed'})
+        with self.assertRaisesRegex(ValueError, 'license metadata change'):
+            module.sync(write=True)
+        self.packages['a-1'][1][0] = self.wheel('a', 'arm', **{'other/NOTICE': b'two'})
+        self.packages['a-1'][1][1] = self.wheel('a', second, NOTICE=b'one')
+        module.sync(write=True)
+        module.sync(verify_against=self.base)
+        self.packages['a-1'][1][1] = self.wheel('a', 'cp314-cp314-manylinux_2_28_ppc64le')
+        with self.assertRaisesRegex(ValueError, 'predecessor requires review'):
+            module.sync(write=True)
+
+    def test_stages_locally_and_rejects_interrupted_scratch(self):
+        self.packages['a-1'][1][0] = self.wheel('a', 'arm', NOTICE=b'new')
+        with patch.object(module.tempfile, 'tempdir', str(self.root / 'absent')):
+            module.sync(write=True)
+        self.assertFalse(list(self.target.glob('.notice-stage-*')))
+        (self.target / '.notice-stage-interrupted').mkdir()
+        for write in (False, True):
+            with self.assertRaisesRegex(ValueError, 'interrupted'):
+                module.sync(write=write)
+
     def test_interruption_after_backup_preserves_original(self):
         before = self.snapshot()
         self.packages['a-1'][1][0] = self.wheel('a', 'arm', NOTICE=b'new')
@@ -353,7 +401,7 @@ class Incremental(unittest.TestCase):
         def interrupt(source, destination):
             replace(source, destination)
             if source == self.notice():
-                self.assertFalse(destination.is_relative_to(self.root))
+                self.assertEqual(destination.parent.parent, self.target)
                 raise KeyboardInterrupt
 
         with patch.object(module.os, 'replace', side_effect=interrupt):

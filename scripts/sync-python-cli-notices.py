@@ -221,8 +221,9 @@ def validate(manifest, packages, files):
     for key, (package, wheels) in packages.items():
         record = records[key]
         data = files[key]
+        require(data and len(data) <= LIMIT, 'invalid aggregate notice size: ' + key)
         require(record['name'] == package['name'] and record['version'] == package['version']
-                and record['wheels'] == wheels and record['license'] and data
+                and record['wheels'] == wheels and record['license']
                 and record['notices'] == {NOTICE: digest(data)}, key)
         if 'wheel_evidence' in record:
             parts = list(blocks(record, data))
@@ -244,6 +245,20 @@ def notice_identity(name):
     return tuple(stable(part) for part in PurePosixPath(name).parts)
 
 
+def platform_identity(wheel):
+    # A wheel may advertise several manylinux baselines for one architecture.
+    platforms = filename(wheel).removesuffix('.whl').rsplit('-', 1)[-1].split('.')
+    if platforms == ['any']:
+        return 'any'
+    arches = set()
+    for platform in platforms:
+        match = re.fullmatch(r'manylinux(?:[0-9]+|_[0-9]+_[0-9]+)_(x86_64|aarch64)', platform)
+        if not match:
+            return None
+        arches.add(match[1])
+    return arches.pop() if len(arches) == 1 else None
+
+
 def check_delta(key, record, previous):
     # A new attribution is reviewable in the diff. Lost notices and changed
     # license terms require an explicit decision before refreshing the baseline.
@@ -254,13 +269,17 @@ def check_delta(key, record, previous):
         if 'wheel_evidence' not in old:
             continue
         for wheel, entry in zip(record['wheels'], record['wheel_evidence']):
-            # Compare the same wheel tags across version bumps. Never assign
-            # one architecture's notice coverage to a different architecture.
+            # Match full tags first. A changed tag needs a unique predecessor
+            # on the same architecture, never the union of other wheels.
             tag = filename(wheel).rsplit('-', 3)[-3:]
-            prior = next((e for w, e in zip(old['wheels'], old['wheel_evidence'])
-                          if filename(w).rsplit('-', 3)[-3:] == tag), None)
-            if prior is None:
-                continue
+            candidates = [e for w, e in zip(old['wheels'], old['wheel_evidence'])
+                          if filename(w).rsplit('-', 3)[-3:] == tag]
+            if not candidates:
+                platform = platform_identity(wheel)
+                candidates = [e for w, e in zip(old['wheels'], old['wheel_evidence'])
+                              if platform and platform_identity(w) == platform]
+            require(len(candidates) == 1, 'wheel predecessor requires review: ' + filename(wheel))
+            prior = candidates[0]
             require(prior['metadata'] == entry['metadata'], 'license metadata change requires review: ' + key)
             members = {notice_identity(n) for n in entry['members']}
             require(all(notice_identity(n) in members for n in prior['members']),
@@ -312,11 +331,10 @@ def publish(target, changes):
     """Stage every replacement before touching the live set. Publish the manifest last."""
     if not changes:
         return
-    # Scratch must stay outside the Git and Docker trees, even after interruption.
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
-        staged = Path(tmp).resolve()
-        require(not staged.is_relative_to(ROOT) and staged.stat().st_dev == target.stat().st_dev,
-                'use a temporary directory outside the checkout on the same filesystem')
+    # A checkout can itself be a mount. Stage next to the files it replaces
+    # and reject interrupted staging directories before any later validation.
+    with tempfile.TemporaryDirectory(dir=target, prefix='.notice-stage-') as tmp:
+        staged = Path(tmp)
         for index, content in enumerate(changes.values()):
             if content is not None:
                 (staged / str(index)).write_bytes(content)
@@ -348,6 +366,7 @@ def publish(target, changes):
 def sync(write=False, verify_against=None):
     target = ROOT / RELATIVE
     manifest_path = target / 'manifest.json'
+    require(not any(target.glob('.notice-stage-*')), 'interrupted Python CLI notice publication')
     packages = expected_packages()
     raw = read_file(manifest_path)
     files = {key: read_file(target / key / NOTICE) for key in packages}
@@ -388,6 +407,7 @@ def sync(write=False, verify_against=None):
             changes[path] = None
     if not raw or json.loads(raw) != result:
         changes[manifest_path] = (json.dumps(result, indent=2) + '\n').encode()
+        require(len(changes[manifest_path]) <= LIMIT, 'oversized Python CLI manifest')
     if verify_against:
         require(not changes, 'Python CLI evidence differs from reviewed base or verified wheels')
     else:
