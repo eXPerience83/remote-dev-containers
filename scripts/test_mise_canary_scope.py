@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Exercise the real git path comparison without network or vendor execution."""
+import hashlib
+import json
+import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -52,6 +56,53 @@ class CanaryScopeTests(unittest.TestCase):
                 self.git("commit", "-qm", path)
                 self.assertEqual(self.check_scope(), expected)
         self.assertEqual(self.check_scope("invalid-revision"), 2)
+
+    def test_live_canary_size_and_digest(self):
+        # Exercise the actual shell checks without a network or vendor binary.
+        scripts = self.root / "scripts"
+        scripts.mkdir()
+        canary = scripts / "test-upstream-mise-bootstrap.sh"
+        shutil.copy(SCOPE.with_name(canary.name), canary)
+        (self.root / "versions.env").write_text("MISE_VERSION=2026.12.13\nPYTHON_VERSION=3.14.11\n")
+        (scripts / "admit-mise-upstream.py").write_text('print("2026.12.16")\n')
+        for name, script in {
+            "gh": 'cat "$FIXTURE/release.json"',
+            "curl": 'printf "%s\n" "$@" > "$FIXTURE/arguments"\ncp "$FIXTURE/payload" "${!#}"',
+        }.items():
+            tool = self.root / name
+            tool.write_text("#!/bin/bash\nset -eu\n" + script + "\n")
+            tool.chmod(0o700)
+
+        payload = b"x" * 1000001
+        (self.root / "payload").write_bytes(payload)
+        digest = "sha256:" + hashlib.sha256(payload).hexdigest()
+        args = self.root / "arguments"
+        for size, checksum, expected in (
+            (300000000, digest, "out-of-range"),
+            (300000001, digest, "out-of-range"),
+            (1000000, digest, "out-of-range"),
+            (1000001.5, digest, "out-of-range"),
+            (271184576, digest, "size mismatch"),
+            (len(payload), "sha256:" + "0" * 64, "FAILED"),
+            (len(payload), digest, "OK latest verified mise"),
+        ):
+            with self.subTest(size=size, expected=expected):
+                args.unlink(missing_ok=True)
+                release = {"tag_name": "v2026.12.16", "assets": [{
+                    "name": "mise-v2026.12.16-linux-x64", "size": size, "digest": checksum,
+                }]}
+                (self.root / "release.json").write_text(json.dumps(release))
+                result = subprocess.run(
+                    ["bash", str(canary)], cwd=self.root, capture_output=True, text=True,
+                    env={"PATH": f"{self.root}:{os.environ['PATH']}", "FIXTURE": str(self.root),
+                         "TMPDIR": str(self.root)}, check=False,
+                )
+                self.assertIn(expected, result.stdout + result.stderr)
+                self.assertEqual(result.returncode == 0, expected.startswith("OK"))
+                if expected == "out-of-range":
+                    self.assertFalse(args.exists())
+                else:
+                    self.assertIn("--max-filesize\n300000000\n", args.read_text())
 
     def test_workflow_retains_live_and_pinned_checks(self):
         source = WORKFLOW.read_text()
