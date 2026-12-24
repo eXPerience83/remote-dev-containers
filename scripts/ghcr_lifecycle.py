@@ -332,7 +332,6 @@ def _classify_tagged_roots(
         edge_shas = [m.group(1) for tag in tags if (m := SHA_TAG_RE.fullmatch(tag))]
         pr_tags = [(int(m.group(1)), m.group(2)) for tag in tags if (m := PR_CANDIDATE_TAG_RE.fullmatch(tag))]
         pr_nums = [number for number, _ in pr_tags]
-        version_like = [t for t in tags if STABLE_TAG_RE.fullmatch(t) or BETA_TAG_RE.fullmatch(t)]
 
         for sha in edge_shas:
             info = edge_info.get(sha)

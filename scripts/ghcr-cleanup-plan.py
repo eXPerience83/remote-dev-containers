@@ -284,13 +284,16 @@ def inspect_package_manifests(package, digests):
 def fetch_referrers_for_package(package, digests, tags, auth):
     repo = f"experience83/{package}"
     states = {}
-    for digest in sorted(digests):
-        try:
-            states[digest] = graph.referrer_state(digest, tags, auth, repo=repo)
-        except ValueError as exc:
-            if str(exc).startswith("registry auth HTTP"):
-                raise
-            states[digest] = "referrers-unverified"
+    with ThreadPoolExecutor(max_workers=graph.WORKERS) as pool:
+        futures = {digest: pool.submit(graph.referrer_state, digest, tags, auth, repo=repo)
+                   for digest in sorted(digests)}
+        for digest, future in futures.items():
+            try:
+                states[digest] = future.result()
+            except ValueError as exc:
+                if str(exc).startswith("registry auth HTTP"):
+                    raise
+                states[digest] = "referrers-unverified"
     return states
 
 
