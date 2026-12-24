@@ -332,10 +332,11 @@ def apply_lifecycle_batch(plan, approved, selection, inventories, runtime_graph,
         if not incoming <= removed or not check_candidate(row):
             continue
         artifacts = runtime_graph["artifacts_for"].get(digest, set())
-        require(artifacts <= selected_digests, "candidate has retained attestations")
+        if not artifacts <= selected_digests:
+            continue
         subject = runtime_graph["subject_of"].get(digest)
-        require(not subject or subject in removed or subject not in inventories[package],
-                "candidate subject has not yet been retired")
+        if subject and subject not in removed and subject in inventories[package]:
+            continue
         check_quiet()
         require(fresh() == expected, "inventory changed before retirement")
         require(check_referrers(digest), "referrer evidence changed")

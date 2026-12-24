@@ -108,8 +108,18 @@ class LifecycleApplyTests(unittest.TestCase):
         self.assertEqual(calls, [('DELETE', 3), ('GET', 3)])
         self.assertEqual(set(actual['remote-dev']), {parent, child})
 
+    def test_retained_attestation_skips_only_its_subject(self):
+        plan, inventory, graph, root = fixture()
+        graph['artifacts_for'][root].add(digest('retained-attestation'))
+        calls = []
+        result = retirement.apply_lifecycle_batch(plan, plan['plan_sha256'], [123], inventory,
+            graph, lambda: copy.deepcopy(inventory), lambda: None, lambda: None,
+            lambda _: True, lambda *args: calls.append(args), lambda _: True)
+        self.assertEqual(calls, [])
+        self.assertEqual(result, {'deleted': 0, 'skipped': 1})
+
     def test_rejects_bad_hash_unknown_ids_and_dependency(self):
-        for variant in ('hash', 'selection', 'attestation'):
+        for variant in ('hash', 'selection'):
             with self.subTest(variant=variant):
                 plan, inventory, graph, root = fixture()
                 calls = []
