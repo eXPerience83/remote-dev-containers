@@ -288,6 +288,9 @@ def _propagate_closure(records, pkg_graph, classifications):
             continue
         seen.add(parent)
         neighbors = pkg_graph["children_of"].get(parent, set()) | pkg_graph["artifacts_for"].get(parent, set())
+        subject = pkg_graph["subject_of"].get(parent)
+        if subject:
+            neighbors = neighbors | {subject}
         for child in sorted(neighbors):
             if child not in records:
                 continue

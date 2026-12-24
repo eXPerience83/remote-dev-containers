@@ -352,6 +352,16 @@ class GhcrLifecycleTests(unittest.TestCase):
                                      {"remote-dev": docs, "remote-dev-base": {}}, now=NOW)
         self.assertEqual(by_digest(plan, "remote-dev")[att]["status"], lc.PROTECTED)
 
+    def test_recent_attestation_keeps_older_subject(self):
+        subject, att = digest("old-subject"), digest("recent-attestation")
+        records = {subject: make_rec(1, subject, []),
+                   att: make_rec(2, att, [], NOW.strftime("%Y-%m-%dT%H:%M:%SZ"))}
+        docs = {subject: img_manifest([digest("layer")]), att: att_manifest(subject)}
+        plan = lc.classify_lifecycle({"remote-dev": records, "remote-dev-base": {}},
+                                     {"remote-dev": docs, "remote-dev-base": {}},
+                                     referrers={"remote-dev": {subject: "api-empty"}}, now=NOW)
+        self.assertEqual(by_digest(plan, "remote-dev")[subject]["status"], lc.PROTECTED)
+
     def test_same_sha_rebuild_uses_age(self):
         old, current = digest("old-digest"), digest("new-digest")
         sha = "a" * 40
