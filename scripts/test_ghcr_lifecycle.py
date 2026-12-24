@@ -84,6 +84,25 @@ def by_digest(plan, pkg):
 
 
 class GhcrLifecycleTests(unittest.TestCase):
+    def test_recent_contradictory_identity_remains_hold(self):
+        d = digest("recent-conflicting-pr")
+        records = {d: make_rec(1, d, ["candidate-pr-1-aaaaaaaaaaaa", "candidate-pr-2-bbbbbbbbbbbb"],
+                               "2026-12-22T00:00:00Z")}
+        plan = lc.classify_lifecycle({"remote-dev": records, "remote-dev-base": {}},
+            {"remote-dev": {d: img_manifest([digest("layer")])}, "remote-dev-base": {}}, now=NOW)
+        row = by_digest(plan, "remote-dev")[d]
+        self.assertEqual(row["status"], lc.HOLD)
+        self.assertEqual(row["reason"], "contradictory-pr-identity")
+
+    def test_incomplete_graph_preserves_prior_hold_reason(self):
+        d = digest("conflicting-incomplete")
+        records = {d: make_rec(1, d, ["candidate-pr-1-aaaaaaaaaaaa", "candidate-pr-2-bbbbbbbbbbbb"])}
+        plan = lc.classify_lifecycle({"remote-dev": records, "remote-dev-base": {}},
+                                     {"remote-dev": {}, "remote-dev-base": {}}, now=NOW)
+        row = by_digest(plan, "remote-dev")[d]
+        self.assertEqual(row["status"], lc.HOLD)
+        self.assertIn("prior-hold:contradictory-pr-identity", row["relevant_references"])
+
     def test_stable_and_beta_protected_regardless_of_age(self):
         d_stable = digest("stable-old")
         d_beta = digest("beta-old")
@@ -576,12 +595,18 @@ class GhcrLifecycleTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             retirement.quiet(fake_read_json, "a" * 40, 999999)
 
-        # Inventory drift during preview raises ValueError
+        # Exercise the actual post-plan preview inventory guard.
         pages = [[{"id": 1, "name": digest("x"), "metadata": {"container": {"tags": ["stable"]}}}]]
         r1, _ = lc.parse_inventory_details(pages)
         pages2 = [[{"id": 2, "name": digest("y"), "metadata": {"container": {"tags": ["stable"]}}}]]
-        r2, _ = lc.parse_inventory_details(pages2)
-        self.assertNotEqual(r1, r2)
+        plan = {"summary": {pkg: {} for pkg in planner.PACKAGES}, "plan_sha256": "a" * 64}
+        with (mock.patch.dict("os.environ", {"GITHUB_RUN_ID": "123"}, clear=True),
+              mock.patch.object(sys, "argv", ["ghcr-cleanup-plan.py", "--runtime-reference-review", "--retirement-preview"]),
+              mock.patch.object(planner, "owner_context", return_value="a" * 40),
+              mock.patch.object(planner, "quiet"),
+              mock.patch.object(planner, "inventory", side_effect=[pages, pages, pages2]),
+              mock.patch.object(planner, "run_lifecycle_plan", return_value=(plan, {pkg: r1 for pkg in planner.PACKAGES}))):
+            self.assertEqual(planner.main(), 1)
 
     def test_determinism_csv_export_and_read_only_apply_block(self):
         d1 = digest("pr-old")

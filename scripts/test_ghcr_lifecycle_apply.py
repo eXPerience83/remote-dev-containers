@@ -29,6 +29,31 @@ def fixture():
 
 
 class LifecycleApplyTests(unittest.TestCase):
+    def test_quota_waits_for_reset_and_rechecks_before_continuing(self):
+        states = iter([{"resources": {"core": {"remaining": 1, "limit": 5000, "reset": 110}}},
+                       {"resources": {"core": {"remaining": 5000, "limit": 5000, "reset": 3700}}}])
+        waits = []
+        retirement.wait_for_request_budget(lambda *args: next(states), {"remote-dev": {}},
+                                           now=lambda: 100, sleep=waits.append)
+        self.assertEqual(waits, [12])
+
+    def test_budget_is_checked_before_each_delete_and_inventory_refreshed(self):
+        plan, inventory, graph, root = fixture()
+        actual = copy.deepcopy(inventory)
+        events = []
+        def request(method, version_id):
+            events.append(method)
+            if method == 'DELETE':
+                del actual['remote-dev'][root]
+                return 204
+            return 404
+        retirement.apply_lifecycle_batch(plan, plan['plan_sha256'], [123], inventory, graph,
+            lambda: (events.append('inventory') or copy.deepcopy(actual)), lambda: None,
+            lambda: None, lambda _: True, request, lambda _: True,
+            wait_budget=lambda _: events.append('budget'))
+        self.assertEqual(events.count('budget'), 2)
+        self.assertIn('inventory', events[events.index('DELETE') + 1:])
+
     def run_batch(self, plan, inventory, graph, selected, request, **overrides):
         retirement.apply_lifecycle_batch(
             plan, overrides.get('approved', plan['plan_sha256']), selected, inventory, graph,

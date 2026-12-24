@@ -19,7 +19,7 @@ from ghcr_lifecycle import (
     write_plan_artifacts,
 )
 from ghcr_retirement import (
-    apply_lifecycle_batch, owner_context, quiet, verify_preview, verify_protected,
+    apply_lifecycle_batch, owner_context, quiet, verify_preview, verify_protected, wait_for_request_budget,
 )
 import ghcr_runtime_graph as graph
 
@@ -525,6 +525,7 @@ def main():
                     raise ValueError("recorded Runtime pin missing")
                 for package in ("remote-dev", "remote-dev-base"):
                     if package == "remote-dev-base":
+                        wait_for_request_budget(read_json, inventories)
                         check_quiet()
                         pages_by_pkg = {pkg: inventory(pkg) for pkg in PACKAGES}
                         plan, inventories, manifests, referrers, tags = run_lifecycle_plan(
@@ -543,7 +544,8 @@ def main():
                                           lambda digest: graph.get(
                                               f"/v2/{repo}/manifests/{digest}", auth, graph.ACCEPT,
                                               repo=repo)[0] == 404, package=package,
-                                          check_candidate=current_pr_is_closed)
+                                          check_candidate=current_pr_is_closed,
+                                          wait_budget=lambda current: wait_for_request_budget(read_json, current))
                     print(f"{package}: retired={result['deleted']} skipped={result['skipped']}", flush=True)
                 return 0
             plan, inventories = run_lifecycle_plan(pages_by_pkg, revision=revision)

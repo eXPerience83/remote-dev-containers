@@ -476,7 +476,8 @@ def _finalize_package_classifications(
                 "status": HOLD,
                 "reason": "incomplete-reference-evidence",
                 "relevant_references": (entry["relevant_references"] if entry else set())
-                | ({"graph-incomplete"}),
+                | ({"graph-incomplete"})
+                | ({f"prior-hold:{entry['reason']}"} if entry and entry["status"] == HOLD else set()),
                 "pr_number": entry.get("pr_number") if entry else None,
                 "lifecycle_event_at": entry.get("lifecycle_event_at") if entry else None,
             }
@@ -639,7 +640,7 @@ def classify_lifecycle(
             except (TypeError, ValueError):
                 _set_hold(pkg_cls[package], digest, "missing-created-at")
                 continue
-            if now_dt - created <= timedelta(days=RETENTION_DAYS):
+            if now_dt - created <= timedelta(days=RETENTION_DAYS) and pkg_cls[package].get(digest, {}).get("status") != HOLD:
                 _set_protection(pkg_cls[package], digest, "recent-version")
             elif digest not in pkg_cls[package]:
                 pkg_cls[package][digest] = {

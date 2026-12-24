@@ -9,6 +9,7 @@ import json
 import os
 import re
 import subprocess
+import time
 
 import ghcr_runtime_graph as graph
 
@@ -288,10 +289,32 @@ def retire(snapshots, summary, identities, pins, read_json, fresh, apply=False):
                lambda digest: graph.get(f"{graph.PREFIX}/manifests/{digest}", auth, graph.ACCEPT)[0] == 404)
 
 
+def wait_for_request_budget(read_json, inventories, *, now=time.time, sleep=time.sleep):
+    """Reserve a complete deletion and readback, including inventory pagination.
+
+    Recheck the live budget after a reset: other jobs can share this quota.
+    No DELETE is attempted while the budget is insufficient.
+    """
+    pages = sum(len(records) // 100 + 1 for records in inventories.values())
+    required = 3 * pages + 150  # three inventories, quiet checks, readback and reserve
+    while True:
+        data = read_json(["gh", "api", "--method", "GET", "rate_limit"], 30, "rate limit GET")
+        core = data.get("resources", {}).get("core", {}) if isinstance(data, dict) else {}
+        remaining, limit, reset = core.get("remaining"), core.get("limit"), core.get("reset")
+        require(all(type(value) is int for value in (remaining, limit, reset))
+                and 0 <= remaining <= limit and limit >= required, "invalid or insufficient API quota")
+        if remaining >= required:
+            return
+        delay = max(1, reset - int(now()) + 2)
+        require(delay <= 3700, "invalid API quota reset")
+        print(f"API quota low; waiting {delay}s for reset before next batch", flush=True)
+        sleep(delay)
+
+
 def apply_lifecycle_batch(plan, approved, selection, inventories, runtime_graph,
                           fresh, check_quiet, check_pins, check_referrers,
                           request, registry_absent, package=PACKAGE,
-                          check_candidate=lambda row: True):
+                          check_candidate=lambda row: True, wait_budget=lambda inventories: None):
     """Apply one package's ordered candidates against a freshly checked snapshot.
 
     The caller must enforce a maintenance window, verify external references and
@@ -333,6 +356,7 @@ def apply_lifecycle_batch(plan, approved, selection, inventories, runtime_graph,
         selected_digests -= ineligible
     removed = set()
     expected = deepcopy(inventories)
+    wait_budget(expected)
     check_quiet()
     require(fresh() == expected, "inventory changed before retirement")
     check_pins()
@@ -353,6 +377,9 @@ def apply_lifecycle_batch(plan, approved, selection, inventories, runtime_graph,
         subject = runtime_graph["subject_of"].get(digest)
         if subject and subject not in removed and subject in inventories[package]:
             continue
+        # A single version is a dependency-safe batch. Refresh the complete
+        # inventory before and after each batch, and wait without reapproval.
+        wait_budget(expected)
         check_quiet()
         require(fresh() == expected, "inventory changed before retirement")
         require(check_referrers(digest), "referrer evidence changed")
