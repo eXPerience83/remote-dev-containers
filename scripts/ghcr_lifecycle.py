@@ -572,6 +572,7 @@ def classify_lifecycle(
     edge_runs=(),
     prs=None,
     pins=(),
+    base_pins=(),
     latest_main_sha=None,
     now=None,
     revision="",
@@ -607,7 +608,7 @@ def classify_lifecycle(
             beta_tags,
             edge_info,
             prs or {},
-            pins_set,
+            pins_set if package == "remote-dev" else set(base_pins or ()),
             now_dt,
         )
         # The latest successful main build is protected when a matching image
@@ -739,8 +740,21 @@ def classify_lifecycle(
         }
 
     candidates_out.sort(key=lambda r: r["deletion_order"])
+    # The reviewed plan includes the exact old Base identities that may become
+    # eligible after Runtime retirement. HOLD and recent versions are excluded.
+    base_scope = []
+    for row in candidates_out + protected_out:
+        if row["package"] != "remote-dev-base":
+            continue
+        if row["status"] == PROTECTED and row["reason"] not in {"required-base-image", "retained-parent-reference"}:
+            continue
+        if not row["published_at"] or now_dt - parse_iso_datetime(row["published_at"]) <= timedelta(days=RETENTION_DAYS):
+            continue
+        base_scope.append({"version_id": row["version_id"], "digest": row["digest"]})
+    base_scope.sort(key=lambda row: (row["version_id"], row["digest"]))
     canonical_payload = {
         "schema": 2,
+        "base_retirement_scope": base_scope,
         "revision": revision,
         "retention_policy": {
             "minimum_age_days": RETENTION_DAYS,

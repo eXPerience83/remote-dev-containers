@@ -161,6 +161,50 @@ class GhcrLifecycleTests(unittest.TestCase):
         plan = lc.classify_lifecycle(inventories, manifests, latest_main_sha=sha, now=NOW)
         self.assertEqual(by_digest(plan, 'remote-dev')[image]['reason'], 'latest-successful-main')
 
+    def test_private_base_pin_and_reviewed_base_scope(self):
+        parent, child, held, pin = (digest(name) for name in ('base-parent', 'base-child', 'base-hold', 'base-pin'))
+        records = {parent: make_rec(1, parent, ['stable']), child: make_rec(2, child, []),
+                   held: make_rec(3, held, []), pin: make_rec(4, pin, [])}
+        docs = {parent: idx_manifest([child]), child: img_manifest([digest('c')]),
+                held: img_manifest([digest('h')]), pin: img_manifest([digest('p')])}
+        plan = lc.classify_lifecycle({'remote-dev': {}, 'remote-dev-base': records},
+            {'remote-dev': {}, 'remote-dev-base': docs},
+            referrers={'remote-dev-base': {child: 'api-empty', pin: 'api-empty'}},
+            base_pins={pin}, now=NOW)
+        result = by_digest(plan, 'remote-dev-base')
+        self.assertEqual(result[pin]['reason'], 'deployment-pin')
+        scope = {(row['version_id'], row['digest']) for row in plan['base_retirement_scope']}
+        self.assertIn((2, child), scope)
+        self.assertNotIn((3, held), scope)
+        self.assertNotIn((4, pin), scope)
+
+    def test_private_pin_file_and_current_pr_check(self):
+        pin = digest('private-base-pin')
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'pins.json'
+            path.write_text(json.dumps({'remote-dev-base': [pin]}))
+            with mock.patch.dict('os.environ', {'GHCR_EXTRA_PINS_FILE': str(path)}):
+                self.assertEqual(planner.extra_pins()['remote-dev-base'], {pin})
+                path.write_text(json.dumps({'remote-dev-base': ['not-a-digest']}))
+                with self.assertRaises(ValueError):
+                    planner.extra_pins()
+        row = {'tags': ['candidate-pr-3-cccccccccccc']}
+        with mock.patch.object(planner, 'read_json', return_value={'number': 3, 'state': 'open'}):
+            self.assertFalse(planner.current_pr_is_closed(row))
+        with mock.patch.object(planner, 'read_json', return_value={'number': 3, 'state': 'closed'}):
+            self.assertTrue(planner.current_pr_is_closed(row))
+        with mock.patch.object(planner, 'read_json', side_effect=ValueError('unavailable')):
+            self.assertFalse(planner.current_pr_is_closed(row))
+
+    def test_base_replan_cannot_expand_reviewed_identity_scope(self):
+        allowed, newly_unheld = digest('allowed'), digest('newly-unheld')
+        fresh = {'candidates': [
+            {'package': 'remote-dev-base', 'version_id': 1, 'digest': allowed},
+            {'package': 'remote-dev-base', 'version_id': 2, 'digest': newly_unheld},
+        ]}
+        self.assertEqual(planner.select_lifecycle_candidates(fresh, 'remote-dev-base', {(1, allowed)}), [1])
+        self.assertEqual(planner.select_lifecycle_candidates(fresh, 'remote-dev-base', {(1, newly_unheld)}), [])
+
     def test_exact_30_day_boundary_and_missing_timestamp(self):
         exact, recent, old, missing = (digest(name) for name in ("exact", "recent", "old", "missing"))
         def timestamp(delta):

@@ -290,7 +290,8 @@ def retire(snapshots, summary, identities, pins, read_json, fresh, apply=False):
 
 def apply_lifecycle_batch(plan, approved, selection, inventories, runtime_graph,
                           fresh, check_quiet, check_pins, check_referrers,
-                          request, registry_absent, package=PACKAGE):
+                          request, registry_absent, package=PACKAGE,
+                          check_candidate=lambda row: True):
     """Apply one package's ordered candidates against a freshly checked snapshot.
 
     The caller must enforce a maintenance window, verify external references and
@@ -326,7 +327,10 @@ def apply_lifecycle_batch(plan, approved, selection, inventories, runtime_graph,
         require(record is not None and record["version_id"] == row["version_id"]
                 and list(record["tags"]) == row["tags"], "selection identity changed")
         incoming = runtime_graph["incoming_from"].get(digest, set())
-        require(incoming <= removed, "candidate still referenced by an active manifest")
+        # A reopened or unverifiable PR is skipped; its children remain in
+        # place while independent candidates can still proceed.
+        if not incoming <= removed or not check_candidate(row):
+            continue
         artifacts = runtime_graph["artifacts_for"].get(digest, set())
         require(artifacts <= selected_digests, "candidate has retained attestations")
         subject = runtime_graph["subject_of"].get(digest)
@@ -337,6 +341,8 @@ def apply_lifecycle_batch(plan, approved, selection, inventories, runtime_graph,
         require(check_referrers(digest), "referrer evidence changed")
         check_quiet()
         require(fresh() == expected, "inventory changed before retirement")
+        if not check_candidate(row):
+            continue
         require(request("DELETE", row["version_id"]) == 204, "retirement not confirmed; stop")
         del expected[package][digest]
         removed.add(digest)
@@ -346,3 +352,4 @@ def apply_lifecycle_batch(plan, approved, selection, inventories, runtime_graph,
         check_pins()
     check_quiet()
     require(fresh() == expected, "inventory changed after retirement")
+    return {"deleted": len(removed), "skipped": len(batch) - len(removed)}

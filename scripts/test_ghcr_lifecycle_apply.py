@@ -80,8 +80,36 @@ class LifecycleApplyTests(unittest.TestCase):
             lambda _: True, request, lambda _: True, package='remote-dev-base')
         self.assertEqual(calls, [('DELETE', 200), ('GET', 200), ('DELETE', 201), ('GET', 201)])
 
+    def test_reopened_pr_and_its_child_are_skipped_independently(self):
+        parent, child, other = (digest(name) for name in ('reopened', 'child', 'independent'))
+        rows = [dict(package='remote-dev', version_id=i, digest=d, tags=[], status='CANDIDATE',
+                     reason='older-than-30-days', object_type='image-manifest', deletion_order=i)
+                for i, d in ((1, parent), (2, child), (3, other))]
+        plan = dict(schema=2, revision='a' * 40, summary={'remote-dev': {'graph_complete': True}},
+                    candidates=rows, protected=[], hold=[])
+        plan['plan_sha256'] = hashlib.sha256(json.dumps(plan, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+        plan['generated_at'] = '2026-01-01T00:00:00Z'
+        inventory = {'remote-dev': {d: {'version_id': i, 'tags': ()}
+                                    for i, d in ((1, parent), (2, child), (3, other))},
+                     'remote-dev-base': {}}
+        actual = copy.deepcopy(inventory)
+        graph = {'incoming_from': {parent: set(), child: {parent}, other: set()},
+                 'artifacts_for': {}, 'subject_of': {}}
+        calls = []
+        def request(method, version_id):
+            calls.append((method, version_id))
+            if method == 'DELETE':
+                del actual['remote-dev'][other]
+                return 204
+            return 404
+        retirement.apply_lifecycle_batch(plan, plan['plan_sha256'], [1, 2, 3], inventory,
+            graph, lambda: copy.deepcopy(actual), lambda: None, lambda: None, lambda _: True,
+            request, lambda _: True, check_candidate=lambda row: row['digest'] != parent)
+        self.assertEqual(calls, [('DELETE', 3), ('GET', 3)])
+        self.assertEqual(set(actual['remote-dev']), {parent, child})
+
     def test_rejects_bad_hash_unknown_ids_and_dependency(self):
-        for variant in ('hash', 'selection', 'incoming', 'attestation'):
+        for variant in ('hash', 'selection', 'attestation'):
             with self.subTest(variant=variant):
                 plan, inventory, graph, root = fixture()
                 calls = []

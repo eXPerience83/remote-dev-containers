@@ -14,8 +14,13 @@ uncertainties remain HOLD. Edge replacement dates and PR closing dates do not
 determine retention. Untagged status alone is not proof of eligibility: the
 manifest, dependency and referrer checks still apply.
 
-The executor uses the reviewed plan for Runtime, then re-inventories and
-recalculates the Base plan against the surviving Runtime. It checks version
+The reviewed plan also contains `base_retirement_scope`: exact old Base IDs and
+digests that are either candidates or retained dependencies which could become
+eligible after Runtime retirement. The executor uses the reviewed plan for
+Runtime, then re-inventories and recalculates Base against surviving Runtime.
+It can select only identities in that reviewed scope, using the original 30-day
+cutoff; initially held or recent objects cannot become authorized merely because
+a later query changes. It checks version
 identity, ordering, pins, referrers, inventory and workflow activity, and reads
 back every deletion. A changed snapshot or uncertain response stops execution;
 a DELETE is never retried automatically. Missing graph evidence and double 404
@@ -25,9 +30,23 @@ of external deployments or selected rollback is inferred from registry tags.
 Before execution the owner must identify the actual Runtime and Base rollback
 digests and any directly deployed Base or Runtime digest not in the existing
 Runtime pins. Preserve any such digest and its closure. Confirm whether each
-Base candidate with double-404 referrer evidence is used by external consumers;
-unconfirmed Base objects stay HOLD. Review publication and license evidence
-before treating a version as disposable.
+Base HOLD with double-404 referrer evidence is used by external consumers.
+The current classifier always keeps these Base versions in HOLD; confirming pins
+alone does not release them. Review publication and license evidence before
+treating a version as disposable.
+
+If a required Runtime or Base digest is in the candidate or potential Base
+scope, stop. For a restricted local diagnostic, create an owner-only JSON file
+with `remote-dev` and `remote-dev-base` keys containing arrays of digest strings,
+and set `GHCR_EXTRA_PINS_FILE` to its path. Never put private Base digests in
+public workflow inputs or artifacts. Run the same revision locally using
+`--runtime-reference-review --evidence-revision <full-HEAD> --output-dir <private-dir>`;
+verify the exact plan hash and that each supplied pin and its closure are
+protected. Reproduce the workflow preview without a pin file and compare hashes
+before relying on its receipt. A workflow cannot access this local file: if
+extra pins are needed, do not use workflow apply without an equivalent restricted
+file handoff. A vetted local execution must load the same unchanged pin file and
+recheck its hash-bound plan and guards before any deletion.
 
 ## Temporary maintenance window
 
@@ -36,6 +55,8 @@ state of `publish-edge-amd64.yml`, `release-stable-amd64.yml`,
 `publish-pr-candidate-worker-amd64.yml`, and its indirect dispatcher
 `publish-pr-candidate-amd64.yml` with the Actions workflow GET API. Also prevent
 other package writers, including manual or external automation, from publishing.
+Prevent PR reopen/close transitions throughout the window: the executor checks
+current PR state immediately before deletion, but a check is not an atomic lock.
 The old `publish-amd64.yml` is retired and must not be enabled. The source
 recovery and image rescan workflows do not publish these images. The cleanup
 workflow itself is also a writer when apply is dispatched: run only one copy.
