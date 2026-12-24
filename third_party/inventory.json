@@ -211,7 +211,8 @@
         },
         {
           "path": "components/native/NPM-NOTICES.txt",
-          "source": "artifact"
+          "source": "artifact",
+          "sha256": "b9f62e435baab11b6fc2531e5a847c00a977be66051cfb663219482b677b6057"
         }
       ]
     },

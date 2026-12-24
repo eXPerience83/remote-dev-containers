@@ -1,10 +1,10 @@
 Rust standard library and dependency notices
 
 AMD64 release assets. See ../../standalone-artifact-inspection.json for exact origins.
-mise 2026.12.13  sha256:5f60bd854e7d8c8d48554dd4e15e10d62225755413b1e8fd3a08eebff482acdf
-uv 0.14.0  sha256:5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9
-codex-cli rust-v0.179.0  sha256:8b465d21c85547983e2b4c789f5c05075b746fcff7cd67455b65481c78c93e74
-codex-code-mode-host rust-v0.179.0  sha256:38d6eed0a9bd7c7aad9d038c9a9c3bad36edf669b9523aec4723abef11b3763a
+mise 2026.12.13  sha256:5f60bd854e7d8c8d48554dd4e15e10d62225755413b1e8fd3a08eebff482acdf  https://github.com/jdx/mise/releases/download/v2026.12.13/mise-v2026.12.13-linux-x64
+uv 0.14.0  sha256:5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9  https://github.com/astral-sh/uv/releases/download/0.14.0/uv-x86_64-unknown-linux-gnu.tar.gz
+codex-cli rust-v0.179.0  sha256:8b465d21c85547983e2b4c789f5c05075b746fcff7cd67455b65481c78c93e74  https://github.com/openai/codex/releases/download/rust-v0.179.0/codex-x86_64-unknown-linux-musl.tar.gz
+codex-code-mode-host rust-v0.179.0  sha256:38d6eed0a9bd7c7aad9d038c9a9c3bad36edf669b9523aec4723abef11b3763a  https://github.com/openai/codex/releases/download/rust-v0.179.0/codex-code-mode-host-x86_64-unknown-linux-musl.tar.gz
 
 uv and uvx carry the same .dep-v0 package list. For mise and the two
 Codex executables the available evidence is compiled source paths and
@@ -15,23 +15,23 @@ checked against the lock checksums. Identical files are reproduced once.
 The primary licenses and Codex NOTICE remain in the component directories.
 
 MPL 2.0 source locations for the identified unmodified crates (including
-the MPL option for priority-queue). Check the corresponding Cargo.lock
-for the exact checksums. These are upstream source locations.
-uv | https://static.crates.io/crates/astral-pubgrub/astral-pubgrub-0.7.1.crate
-uv | https://static.crates.io/crates/astral-version-ranges/astral-version-ranges-0.2.3.crate
-mise | https://static.crates.io/crates/nucleo-matcher/nucleo-matcher-0.3.1.crate
-uv | https://static.crates.io/crates/option-ext/option-ext-0.2.0.crate
-uv | https://static.crates.io/crates/priority-queue/priority-queue-2.7.0.crate
-mise | https://static.crates.io/crates/rops/rops-0.1.7.crate
-codex, codex-code-mode-host | https://static.crates.io/crates/symphonia-bundle-mp3/symphonia-bundle-mp3-0.6.0.crate
-codex, codex-code-mode-host | https://static.crates.io/crates/symphonia-common/symphonia-common-0.6.0.crate
-codex, codex-code-mode-host | https://static.crates.io/crates/symphonia-core/symphonia-core-0.6.0.crate
-codex, codex-code-mode-host | https://static.crates.io/crates/symphonia-format-isomp4/symphonia-format-isomp4-0.6.0.crate
-codex, codex-code-mode-host | https://static.crates.io/crates/symphonia-format-mkv/symphonia-format-mkv-0.6.0.crate
-codex, codex-code-mode-host | https://static.crates.io/crates/symphonia-format-ogg/symphonia-format-ogg-0.6.0.crate
-codex, codex-code-mode-host | https://static.crates.io/crates/symphonia-format-riff/symphonia-format-riff-0.6.0.crate
-codex, codex-code-mode-host | https://static.crates.io/crates/symphonia-metadata/symphonia-metadata-0.6.0.crate
-mise | https://static.crates.io/crates/uluru/uluru-3.1.0.crate
+the MPL option for priority-queue). The SHA-256 values below are from
+the corresponding Cargo.lock files. These are upstream source locations.
+uv | https://static.crates.io/crates/astral-pubgrub/astral-pubgrub-0.7.1.crate  sha256:73b349cbc6c24307c261a3cedb2ac126b247cc04e122090981e04daadd2d9295
+uv | https://static.crates.io/crates/astral-version-ranges/astral-version-ranges-0.2.3.crate  sha256:b315acc4dc7f0d3ccdd557a01b6a89fa2d896e99a450b98e829fc8152f0b2f98
+mise | https://static.crates.io/crates/nucleo-matcher/nucleo-matcher-0.3.1.crate  sha256:bf33f538733d1a5a3494b836ba913207f14d9d4a1d3cd67030c5061bdd2cac85
+uv | https://static.crates.io/crates/option-ext/option-ext-0.2.0.crate  sha256:04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d
+uv | https://static.crates.io/crates/priority-queue/priority-queue-2.7.0.crate  sha256:93980406f12d9f8140ed5abe7155acb10bb1e69ea55c88960b9c2f117445ef96
+mise | https://static.crates.io/crates/rops/rops-0.1.7.crate  sha256:b4beb52a5d008a707436d388c05e9fee9ae81039cce62813ee750918a13c0aaf
+codex, codex-code-mode-host | https://static.crates.io/crates/symphonia-bundle-mp3/symphonia-bundle-mp3-0.6.0.crate  sha256:350f1f2f2e19ad4dd315db94304d1eb361b29af070681f94e51b8fdaad769546
+codex, codex-code-mode-host | https://static.crates.io/crates/symphonia-common/symphonia-common-0.6.0.crate  sha256:8257891ffa7f05e02b58f4761e2abf7e5278c8744fd59e981559e050f86eef55
+codex, codex-code-mode-host | https://static.crates.io/crates/symphonia-core/symphonia-core-0.6.0.crate  sha256:95ec293b5f288383b72a7bffcade6b2860b642cf66f28b3bd5967349a49938b1
+codex, codex-code-mode-host | https://static.crates.io/crates/symphonia-format-isomp4/symphonia-format-isomp4-0.6.0.crate  sha256:2d179a01305b3505940135a9f0180d6ef4b487912748fe97554756f120fbd05e
+codex, codex-code-mode-host | https://static.crates.io/crates/symphonia-format-mkv/symphonia-format-mkv-0.6.0.crate  sha256:fb17713e134f5ad316c2690fa3104590ccc85842cdbcf82c3cd1a845cb08aa74
+codex, codex-code-mode-host | https://static.crates.io/crates/symphonia-format-ogg/symphonia-format-ogg-0.6.0.crate  sha256:b05a67e02b1e4fca1a261ba4fe06910a9357489ad8c36aafdd2960e9c6559433
+codex, codex-code-mode-host | https://static.crates.io/crates/symphonia-format-riff/symphonia-format-riff-0.6.0.crate  sha256:17424452a777666d3eaf09a5c651029b15b6a333812fcc5b5474f2a3f0cff3f0
+codex, codex-code-mode-host | https://static.crates.io/crates/symphonia-metadata/symphonia-metadata-0.6.0.crate  sha256:a31acf5cd623398a6208e2225d18f4b20f761c55098a796a5247ad516a4a8681
+mise | https://static.crates.io/crates/uluru/uluru-3.1.0.crate  sha256:7c8a2469e56e6e5095c82ccd3afb98dad95f7af7929aab6d8ba8d6e0f73657da
 
 ======================================================================
 codex | addr2line-0.25.1/LICENSE-APACHE
@@ -39394,4 +39394,31 @@ SHA-256: b26f6338741265dfe17c0f56d34a3058e7ac784908122acbe89729a5cdea0871 (391 b
  * of this source tree. You may select, at your option, one of the
  * above-listed licenses.
  */
+
+
+======================================================================
+uv | difflib-0.4.0 | https://raw.githubusercontent.com/DimaKudosh/difflib/31ea2a244aa4ccd5954af544998426be13392341/LICENSE
+SHA-256: 6725d1437fc6c77301f2ff0e7d52914cf4f9509213e1078dc77d9356dbe6eac5 (1086 bytes)
+
+The MIT License (MIT)
+
+Copyright (c) 2015-2016 Kevin B. Knapp
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 

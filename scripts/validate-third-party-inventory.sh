@@ -43,6 +43,7 @@ jq -e '
 ' "$inventory" >/dev/null
 
 if [[ -s "$versions" ]]; then
+  python3 "$root/scripts/update-third-party-inventory.py" --check --root "$root"
   # shellcheck disable=SC1090
   source "$versions"
 

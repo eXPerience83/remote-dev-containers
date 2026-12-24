@@ -22,6 +22,7 @@ ARG PYTHON_VERSION=3.14.11
 ARG PYTHON_315_VERSION=3.15.3
 ARG NODE_VERSION=24.24.0
 ARG NPM_VERSION=12.2.3
+ARG NPM_SRI_SHA512=sha512-ovmNRRe76Jvcp1E6iOePQ6H9Zr4XMOrqgfaeGNhtRvP3XSl2Lo/a9C1N5/jRlLLrsqCem/omgGdZHpZ5a6yn1Q==
 ARG UV_VERSION=0.14.0
 
 LABEL org.opencontainers.image.title="Remote Dev Base" \
@@ -207,7 +208,11 @@ COPY .mise/locks/ /etc/mise/.mise/locks/
 # immutable installed runtime. Rebuilds follow the pin; runtime never calls mise.
 RUN test "$(stat -c '%a' "$MISE_SYSTEM_CONFIG_DIR")" = 755 \
     && UV_CACHE_DIR="$MISE_CACHE_DIR/uv" mise install --locked \
-    && npm install --global --ignore-scripts --no-audit --no-fund "npm@${NPM_VERSION}" \
+    && curl --fail --silent --show-error --location --proto '=https' --retry 3 --connect-timeout 10 --max-time 300 \
+      "https://registry.npmjs.org/npm/-/npm-${NPM_VERSION}.tgz" -o /tmp/npm.tgz \
+    && test "sha512-$(openssl dgst -sha512 -binary /tmp/npm.tgz | openssl base64 -A)" = "$NPM_SRI_SHA512" \
+    && npm install --global --ignore-scripts --no-audit --no-fund /tmp/npm.tgz \
+    && rm -f /tmp/npm.tgz \
     && install -d -o 0 -g 0 -m 0755 /usr/local/lib/remote-dev \
     && admin_python="$(realpath "$(mise which python)")" \
     && test "${admin_python%/*}" = "$MISE_DATA_DIR/installs/python/$PYTHON_VERSION/bin" \

@@ -1,10 +1,10 @@
 Go standard library and module notices
 
 AMD64 release assets. See ../../standalone-artifact-inspection.json for exact origins.
-github-cli 2.108.0  sha256:09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e
-actionlint 1.7.12  sha256:8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
-shfmt 3.15.0  sha256:f2492d84c0608cccadabf7b1f94f0b669352f17c5d19ecac5f1418b6835f5e41
-yq 4.55.1  sha256:6e92be74575f4a03255b0aff9f7fcba37071a26c955387d4f62ca21ed4e190e9
+github-cli 2.108.0  sha256:09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e  https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_linux_amd64.tar.gz
+actionlint 1.7.12  sha256:8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+shfmt 3.15.0  sha256:f2492d84c0608cccadabf7b1f94f0b669352f17c5d19ecac5f1418b6835f5e41  https://github.com/mvdan/sh/releases/download/v3.15.0/shfmt_v3.15.0_linux_amd64
+yq 4.55.1  sha256:6e92be74575f4a03255b0aff9f7fcba37071a26c955387d4f62ca21ed4e190e9  https://github.com/mikefarah/yq/releases/download/v4.55.1/yq_linux_amd64
 
 Module names and versions come from the executables' Go build information.
 Module archives were checked against their embedded h1 values. Paths after
@@ -14,8 +14,8 @@ files are reproduced once with every applicable origin.
 
 Source access for MPL 2.0 covered files in the unmodified Go modules
 (see the original licenses below):
-https://proxy.golang.org/github.com/hashicorp/go-version/@v/v1.9.0.zip
-https://proxy.golang.org/github.com/hashicorp/hcl/v2/@v/v2.25.0.zip
+https://proxy.golang.org/github.com/hashicorp/go-version/@v/v1.9.0.zip  h1:CeOIz6k+LoN3qX9Z0tyQrPtiB1DFYRPfCIBtaXPSCnA=
+https://proxy.golang.org/github.com/hashicorp/hcl/v2/@v/v2.25.0.zip  h1:HmmQVYRny4MaBo4b20TjmL46wyuUxpnMWkPZ4+NTbWk=
 
 ======================================================================
 actionlint | github.com/bmatcuk/doublestar/v4@v4.10.0/LICENSE
