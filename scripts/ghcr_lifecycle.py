@@ -759,6 +759,10 @@ def classify_lifecycle(
     # eligible after Runtime retirement. HOLD and recent versions are excluded.
     base_scope = []
     for row in candidates_out + protected_out:
+        # An uninspected manifest may conceal relationships to other objects,
+        # so an incomplete original graph cannot authorize a Base scope.
+        if not pkg_complete["remote-dev"] or not pkg_complete["remote-dev-base"]:
+            break
         if row["package"] != "remote-dev-base":
             continue
         if row["status"] == PROTECTED and row["reason"] not in {"required-base-image", "retained-parent-reference"}:

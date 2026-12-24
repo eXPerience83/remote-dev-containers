@@ -294,6 +294,26 @@ class GhcrLifecycleTests(unittest.TestCase):
         self.assertEqual(by_digest(plan, 'remote-dev-base')[base]['status'], lc.PROTECTED)
         self.assertNotIn((2, base), {(r['version_id'], r['digest']) for r in plan['base_retirement_scope']})
 
+    def test_incomplete_original_base_graph_has_no_retirement_scope(self):
+        runtime, base = digest('runtime-with-uninspected-base'), digest('uninspected-base')
+        inv = {'remote-dev': {runtime: make_rec(1, runtime, ['stable'])},
+               'remote-dev-base': {base: make_rec(2, base, [])}}
+        docs = {'remote-dev': {runtime: img_manifest([digest('layer')], base_digest=base)},
+                'remote-dev-base': {base: {'__error__': 'registry GET failed'}}}
+        plan = lc.classify_lifecycle(inv, docs, referrers={'remote-dev-base': {base: 'api-empty'}}, now=NOW)
+        self.assertEqual(by_digest(plan, 'remote-dev-base')[base]['status'], lc.PROTECTED)
+        self.assertFalse(plan['summary']['remote-dev-base']['graph_complete'])
+        self.assertEqual(plan['base_retirement_scope'], [])
+
+    def test_orphan_attestation_can_be_replanned_after_subject_retirement(self):
+        subject, att = digest('deleted-subject'), digest('surviving-attestation')
+        records = {att: make_rec(2, att, [])}
+        docs = {att: att_manifest(subject)}
+        plan = lc.classify_lifecycle({'remote-dev': records, 'remote-dev-base': {}},
+            {'remote-dev': docs, 'remote-dev-base': {}},
+            referrers={'remote-dev': {att: 'api-empty'}}, now=NOW)
+        self.assertEqual(by_digest(plan, 'remote-dev')[att]['status'], lc.CANDIDATE)
+
     def test_exact_30_day_boundary_and_missing_timestamp(self):
         exact, recent, old, missing = (digest(name) for name in ("exact", "recent", "old", "missing"))
         def timestamp(delta):

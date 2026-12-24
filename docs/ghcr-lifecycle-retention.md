@@ -21,7 +21,8 @@ Runtime, then re-inventories and recalculates Base against every surviving
 Runtime version, including candidates skipped during the first phase.
 It can select only identities in that reviewed scope, using the original 30-day
 cutoff; initially held or recent objects cannot become authorized merely because
-a later query changes. It checks version
+a later query changes. If either initial graph is incomplete, the reviewed Base
+scope is empty. It checks version
 identity, ordering, pins, referrers, inventory and workflow activity, and reads
 back every deletion. A changed snapshot or uncertain response stops execution;
 a DELETE is never retried automatically. Missing graph evidence and double 404
