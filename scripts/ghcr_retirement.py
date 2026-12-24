@@ -297,6 +297,7 @@ def wait_for_request_budget(read_json, inventories, *, now=time.time, sleep=time
     """
     pages = sum(len(records) // 100 + 1 for records in inventories.values())
     required = 3 * pages + 150  # three inventories, quiet checks, readback and reserve
+    waited = False
     while True:
         data = read_json(["gh", "api", "--method", "GET", "rate_limit"], 30, "rate limit GET")
         core = data.get("resources", {}).get("core", {}) if isinstance(data, dict) else {}
@@ -304,17 +305,19 @@ def wait_for_request_budget(read_json, inventories, *, now=time.time, sleep=time
         require(all(type(value) is int for value in (remaining, limit, reset))
                 and 0 <= remaining <= limit and limit >= required, "invalid or insufficient API quota")
         if remaining >= required:
-            return
+            return waited
         delay = max(1, reset - int(now()) + 2)
         require(delay <= 3700, "invalid API quota reset")
         print(f"API quota low; waiting {delay}s for reset before next batch", flush=True)
         sleep(delay)
+        waited = True
 
 
 def apply_lifecycle_batch(plan, approved, selection, inventories, runtime_graph,
                           fresh, check_quiet, check_pins, check_referrers,
                           request, registry_absent, package=PACKAGE,
-                          check_candidate=lambda row: True, wait_budget=lambda inventories: None):
+                          check_candidate=lambda row: True, wait_budget=lambda inventories: None,
+                          report=lambda phase, row: None):
     """Apply one package's ordered candidates against a freshly checked snapshot.
 
     The caller must enforce a maintenance window, verify external references and
@@ -339,8 +342,9 @@ def apply_lifecycle_batch(plan, approved, selection, inventories, runtime_graph,
     batch = sorted((candidates[vid] for vid in selection), key=lambda row: row["deletion_order"])
     selected_digests = {row["digest"] for row in batch if check_candidate(row)}
     # Remove the entire affected closure before the first DELETE. A subject
-    # cannot be removed if one of its attestations will remain, and a child
-    # cannot be removed while an inventory parent remains.
+    # and its attestations must share the eligible selection at preflight.
+    # A later PR-state change can leave an orphan attestation for a new plan.
+    # A child cannot be removed while an inventory parent remains.
     while True:
         ineligible = set()
         for digest in selected_digests:
@@ -388,12 +392,21 @@ def apply_lifecycle_batch(plan, approved, selection, inventories, runtime_graph,
         if not check_candidate(row):
             continue
         require(request("DELETE", row["version_id"]) == 204, "retirement not confirmed; stop")
+        report("DELETE HTTP 204", row)
         del expected[package][digest]
         removed.add(digest)
-        require(request("GET", row["version_id"]) == 404 and registry_absent(digest),
-                "retired identity still accessible; stop without retry")
+        # Both endpoints can lag a successful mutation. Read only until
+        # absence is visible. The DELETE stays outside this bounded loop.
+        for delay in (0, 2, 5, 10):
+            if delay:
+                time.sleep(delay)
+            if request("GET", row["version_id"]) == 404 and registry_absent(digest):
+                break
+        else:
+            raise ValueError("retired identity still accessible; stop without retry")
         require(fresh() == expected, "inventory changed after retirement")
         check_pins()
+        report("verified absent", row)
     check_quiet()
     require(fresh() == expected, "inventory changed after retirement")
     return {"deleted": len(removed), "skipped": len(batch) - len(removed)}

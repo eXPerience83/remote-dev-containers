@@ -4,6 +4,7 @@ import copy
 import hashlib
 import json
 import unittest
+from unittest.mock import patch
 
 import ghcr_retirement as retirement
 
@@ -60,7 +61,8 @@ class LifecycleApplyTests(unittest.TestCase):
             overrides.get('fresh', lambda: copy.deepcopy(inventory)),
             overrides.get('quiet', lambda: None), overrides.get('pins', lambda: None),
             overrides.get('referrers', lambda digest: True), request,
-            overrides.get('absent', lambda digest: True))
+            overrides.get('absent', lambda digest: True),
+            report=overrides.get('report', lambda phase, row: None))
 
     def test_exact_selected_root_readback_and_preservation(self):
         plan, inventory, graph, root = fixture()
@@ -73,8 +75,11 @@ class LifecycleApplyTests(unittest.TestCase):
                 del actual['remote-dev'][root]
                 return 204
             return 404
-        self.run_batch(plan, original, graph, [123], request, fresh=lambda: copy.deepcopy(actual))
+        phases = []
+        self.run_batch(plan, original, graph, [123], request, fresh=lambda: copy.deepcopy(actual),
+                       report=lambda phase, row: phases.append((phase, row['version_id'])))
         self.assertEqual(calls, [('DELETE', 123), ('GET', 123)])
+        self.assertEqual(phases, [('DELETE HTTP 204', 123), ('verified absent', 123)])
         self.assertEqual(actual['remote-dev-base'], original['remote-dev-base'])
 
     def test_base_parent_and_child_are_retired_in_dependency_order(self):
@@ -171,15 +176,26 @@ class LifecycleApplyTests(unittest.TestCase):
         self.assertEqual(calls, [])
         self.assertEqual(result, {'deleted': 0, 'skipped': 1})
 
-    def test_rejects_bad_hash_unknown_ids_and_dependency(self):
+    def test_delayed_readback_repeats_get_only(self):
+        plan, inventory, graph, root = fixture()
+        actual = copy.deepcopy(inventory)
+        calls = []
+        def request(method, vid):
+            calls.append(method)
+            if method == "DELETE":
+                del actual["remote-dev"][root]
+                return 204
+            return 200 if len(calls) == 2 else 404
+        with patch.object(retirement.time, "sleep"):
+            self.run_batch(plan, inventory, graph, [123], request,
+                           fresh=lambda: copy.deepcopy(actual))
+        self.assertEqual(calls, ["DELETE", "GET", "GET"])
+
+    def test_rejects_bad_hash_and_unknown_ids(self):
         for variant in ('hash', 'selection'):
             with self.subTest(variant=variant):
                 plan, inventory, graph, root = fixture()
                 calls = []
-                if variant == 'incoming':
-                    graph['incoming_from'][root].add(digest('parent'))
-                if variant == 'attestation':
-                    graph['artifacts_for'][root].add(digest('attestation'))
                 with self.assertRaises(ValueError):
                     self.run_batch(plan, inventory, graph, [999 if variant == 'selection' else 123],
                                    lambda *args: calls.append(args),

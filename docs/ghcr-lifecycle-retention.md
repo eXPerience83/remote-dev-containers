@@ -6,11 +6,14 @@ private Base metadata and belong in owner-restricted storage. The hash identifie
 an exact plan; dispatching apply is the authorization to execute it.
 
 Versions at most 30 days old are retained, as are published final and beta
-releases, matching images of the latest successful main build, current Edge and
-its identified rollback, open PR candidates, known deployment pins, and their
-OCI and Base dependencies. Older versions require a complete graph and usable
-referrer evidence. Unverified release or PR identities and other concrete
-uncertainties remain HOLD. Edge replacement dates and PR closing dates do not
+releases, the most recent successful main build with an image in either package,
+current Edge and its identified rollback, open PR candidates, known deployment
+pins, and their OCI and Base dependencies. Older versions require a complete graph and usable
+referrer evidence. The planner checks open PR numbers against the full live
+list. Older candidates need no historical commit lookup. A semantic release tag remains
+protected even without a matching Release record. Unknown publication history
+alone does not protect an old version. Incomplete graph or reference evidence
+can still require HOLD. Edge replacement dates and PR closing dates do not
 determine retention. Untagged status alone is not proof of eligibility: the
 manifest, dependency and referrer checks still apply.
 
@@ -22,20 +25,27 @@ Runtime version, including candidates skipped during the first phase.
 It can select only identities in that reviewed scope, using the original 30-day
 cutoff; initially held or recent objects cannot become authorized merely because
 a later query changes. If either initial graph is incomplete, the reviewed Base
-scope is empty. It checks version
-identity, ordering, pins, referrers, inventory and workflow activity, and reads
-back every deletion. A changed snapshot or uncertain response stops execution;
-a DELETE is never retried automatically. Missing graph evidence and double 404
-without the necessary package pin confirmation remain HOLD. No complete record
+scope is empty. The executor checks version identity, ordering, pins, referrers,
+inventory and workflow activity, and reads back every deletion. It reports HTTP 204 and verified absence separately. Runtime
+receipts identify the public version ID. Base receipts identify the position in
+`base_retirement_scope` of the approved private preview, starting at 1.
+A changed snapshot, failed concurrency or pin check, or uncertain DELETE outcome
+stops execution. A candidate whose PR has reopened or whose state cannot be
+verified is skipped along with its required dependencies. Independent candidates can proceed. A DELETE
+is never retried automatically. A successful DELETE can take time to propagate,
+so the executor retries only the readbacks for up to 17 seconds of waiting.
+Missing graph evidence and double 404 without the necessary package pin
+confirmation remain HOLD. No complete record
 of external deployments or selected rollback is inferred from registry tags.
 
 Before execution the owner must identify the actual Runtime and Base rollback
 digests and any directly deployed Base or Runtime digest not in the existing
-Runtime pins. Preserve any such digest and its closure. Confirm whether each
-Base HOLD with double-404 referrer evidence is used by external consumers.
-The current classifier always keeps these Base versions in HOLD; confirming pins
-alone does not release them. Review publication and license evidence before
-treating a version as disposable.
+Runtime pins. Preserve any such digest and its closure. The planner uses the
+declared pin sets for both packages, including an explicitly empty Base set.
+A double 404 from the referrers API and fallback tag is usable only with complete
+graphs, all known pins present and no retained incoming references. The owner
+must confirm those pin sets before apply. Review publication and license
+evidence before treating a version as disposable.
 
 If a required Runtime or Base digest is in the candidate or potential Base
 scope, stop. For a restricted local diagnostic, create an owner-only JSON file
@@ -68,10 +78,11 @@ disable API. Install a shell `trap` before the first disable to re-enable exactl
 those that were active, even after errors or interruption; leave previously
 inactive workflows untouched. Verify each resulting state by GET. Drain and
 check all queued, requested, pending, waiting and in-progress runs and jobs,
-including already dispatched worker runs. The two known ghost runs may be
-excluded only in the temporary #499 guard after its exact identity, original
-queued timestamp and zero jobs are verified again. Check the registry inventory
-and main SHA again after the window is established. Abort on any unexpected
+including already dispatched worker runs. On main, any other observed active run
+blocks preview and apply, including stale queued runs with zero jobs. If such a
+run persists and GitHub cannot cancel it, restore the publishers and stop the
+main procedure until GitHub clears the run. Check the registry inventory and
+main SHA again after the window is established. Abort on any unexpected
 writer, changed inventory, unverifiable state or missing pin; always restore the
 recorded workflow states and verify restoration. Workflow disabling is not a
 lock on credentials outside Actions, so the owner must also ensure no such
@@ -79,6 +90,7 @@ writer operates during the window.
 
 The existing local `gh` credential has only `read:packages`; it cannot be
 assumed to delete. The owner-dispatched workflow requests `packages: write` and
-both packages are linked to this repository, but effective delete/admin access
-must be established without a test DELETE. If it cannot be established, stop;
-do not create credentials or infer permission from a successful read.
+both packages are linked to this repository. The maintenance on 24 December
+2026 verified successful retirement for both packages with that token. Check
+that access still applies before future runs. A successful read alone does not
+establish delete permission.
