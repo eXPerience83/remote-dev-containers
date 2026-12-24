@@ -62,7 +62,7 @@ def main():
         guard.verify_protected(planner.PRESERVED_RUNTIME_PINS, lambda d: graph.fetch_manifest(d, auth))
         # The complete graph in the previous private plan had no incoming links.
         # Since that plan, no new Runtime versions may have been published.
-        recent = read_json(['gh', 'api', endpoint + '?per_page=100&state=active'], 30, 'recent versions')
+        recent = read_json(['gh', 'api', endpoint.rstrip('/') + '?per_page=100&state=active'], 30, 'recent versions')
         guard.require(isinstance(recent, list) and len(recent) == 100
                       and all(x.get('created_at', '') < '2026-12-24T04:06:36Z' for x in recent),
                       'new versions require graph review')
