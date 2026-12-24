@@ -44,12 +44,16 @@
       "version_key": "GH_VERSION",
       "version": "2.108.0",
       "source": "https://github.com/cli/cli",
-      "license": "MIT",
+      "license": "MIT plus bundled dependency terms",
       "notices": [
         {
           "path": "components/github-cli/LICENSE",
           "source": "repository",
           "reviewed_from": "https://raw.githubusercontent.com/cli/cli/v2.108.0/LICENSE"
+        },
+        {
+          "path": "components/native/GO-NOTICES.txt",
+          "source": "artifact"
         }
       ]
     },
@@ -112,12 +116,16 @@
       "version_key": "MISE_VERSION",
       "version": "2026.12.13",
       "source": "https://github.com/jdx/mise",
-      "license": "MIT",
+      "license": "MIT plus bundled dependency terms",
       "notices": [
         {
           "path": "components/mise/LICENSE",
           "source": "repository",
           "reviewed_from": "https://raw.githubusercontent.com/jdx/mise/v2026.12.13/LICENSE"
+        },
+        {
+          "path": "components/native/RUST-NOTICES.txt",
+          "source": "artifact"
         }
       ]
     },
@@ -173,6 +181,10 @@
         {
           "path": "runtime/node/",
           "source": "runtime"
+        },
+        {
+          "path": "runtime/node/LICENSE",
+          "source": "runtime"
         }
       ]
     },
@@ -188,6 +200,18 @@
         {
           "path": "runtime/npm/",
           "source": "runtime"
+        },
+        {
+          "path": "runtime/npm/LICENSE",
+          "source": "runtime"
+        },
+        {
+          "path": "runtime/npm/node_modules/spdx-expression-parse/AUTHORS",
+          "source": "runtime"
+        },
+        {
+          "path": "components/native/NPM-NOTICES.txt",
+          "source": "artifact"
         }
       ]
     },
@@ -198,7 +222,7 @@
       "version_key": "UV_VERSION",
       "version": "0.14.0",
       "source": "https://github.com/astral-sh/uv",
-      "license": "Apache-2.0 OR MIT",
+      "license": "Apache-2.0 OR MIT plus bundled dependency terms",
       "notices": [
         {
           "path": "components/uv/LICENSE-APACHE-2.0",
@@ -209,6 +233,10 @@
           "path": "components/uv/LICENSE-MIT",
           "source": "repository",
           "reviewed_from": "https://raw.githubusercontent.com/astral-sh/uv/0.14.0/LICENSE-MIT"
+        },
+        {
+          "path": "components/native/RUST-NOTICES.txt",
+          "source": "artifact"
         }
       ]
     },
@@ -219,7 +247,7 @@
       "version_key": "CODEX_RELEASE_TAG",
       "version": "rust-v0.179.0",
       "source": "https://github.com/openai/codex",
-      "license": "Apache-2.0",
+      "license": "Apache-2.0 plus bundled dependency terms",
       "notices": [
         {
           "path": "components/codex/LICENSE",
@@ -230,6 +258,10 @@
           "path": "components/codex/NOTICE",
           "source": "repository",
           "reviewed_from": "https://raw.githubusercontent.com/openai/codex/rust-v0.179.0/NOTICE"
+        },
+        {
+          "path": "components/native/RUST-NOTICES.txt",
+          "source": "artifact"
         }
       ]
     },
@@ -240,12 +272,16 @@
       "version_key": "YQ_VERSION",
       "version": "4.55.1",
       "source": "https://github.com/mikefarah/yq",
-      "license": "MIT",
+      "license": "MIT plus bundled dependency terms",
       "notices": [
         {
           "path": "components/yq/LICENSE",
           "source": "repository",
           "reviewed_from": "https://raw.githubusercontent.com/mikefarah/yq/v4.55.1/LICENSE"
+        },
+        {
+          "path": "components/native/GO-NOTICES.txt",
+          "source": "artifact"
         }
       ]
     },
@@ -256,12 +292,16 @@
       "version_key": "SHFMT_VERSION",
       "version": "3.15.0",
       "source": "https://github.com/mvdan/sh",
-      "license": "BSD-3-Clause",
+      "license": "BSD-3-Clause plus bundled dependency terms",
       "notices": [
         {
           "path": "components/shfmt/LICENSE",
           "source": "repository",
           "reviewed_from": "https://raw.githubusercontent.com/mvdan/sh/v3.15.0/LICENSE"
+        },
+        {
+          "path": "components/native/GO-NOTICES.txt",
+          "source": "artifact"
         }
       ]
     },
@@ -272,12 +312,16 @@
       "version_key": "ACTIONLINT_VERSION",
       "version": "1.7.12",
       "source": "https://github.com/rhysd/actionlint",
-      "license": "MIT",
+      "license": "MIT plus bundled dependency terms",
       "notices": [
         {
           "path": "components/actionlint/LICENSE.txt",
           "source": "repository",
           "reviewed_from": "https://raw.githubusercontent.com/rhysd/actionlint/v1.7.12/LICENSE.txt"
+        },
+        {
+          "path": "components/native/GO-NOTICES.txt",
+          "source": "artifact"
         }
       ]
     },
@@ -301,6 +345,26 @@
         },
         {
           "path": "runtime/playwright/playwright-core/ThirdPartyNotices.txt",
+          "source": "runtime"
+        },
+        {
+          "path": "runtime/playwright/@playwright/mcp/LICENSE",
+          "source": "runtime"
+        },
+        {
+          "path": "runtime/playwright/playwright/LICENSE",
+          "source": "runtime"
+        },
+        {
+          "path": "runtime/playwright/playwright/NOTICE",
+          "source": "runtime"
+        },
+        {
+          "path": "runtime/playwright/playwright-core/LICENSE",
+          "source": "runtime"
+        },
+        {
+          "path": "runtime/playwright/playwright-core/NOTICE",
           "source": "runtime"
         }
       ]
