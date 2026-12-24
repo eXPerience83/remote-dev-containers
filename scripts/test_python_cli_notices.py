@@ -47,6 +47,18 @@ class Notices(unittest.TestCase):
         self.assertEqual(module.licenses(data), {'pkg.dist-info/licenses/LICENSE': b'own\r\n',
                          'embed/seed.whl/seed.dist-info/LICENSE': b'seed\n'})
 
+    def test_declared_license_files_including_seeds(self):
+        meta = b'License-File: legal/MIT.txt\n'
+        files = {'pkg.dist-info/METADATA': meta, 'pkg.dist-info/licenses/legal/MIT.txt': b'terms\r\n'}
+        data = archive({**files, 'seed.whl': archive(files)})
+        self.assertEqual(module.licenses(data), {
+            'pkg.dist-info/licenses/legal/MIT.txt': b'terms\r\n',
+            'seed.whl/pkg.dist-info/licenses/legal/MIT.txt': b'terms\r\n'})
+        for name in ('../LICENSE', '/LICENSE', 'missing.txt'):
+            with self.assertRaises(ValueError):
+                module.licenses(archive({'pkg.dist-info/METADATA': ('License-File: ' + name).encode(),
+                                         'LICENSE': b'other'}))
+
     def test_zip_traversal_and_recursive_nesting_rejected(self):
         with self.assertRaises(ValueError):
             module.licenses(archive({'../LICENSE': b'bad'}))
@@ -320,6 +332,34 @@ class Incremental(unittest.TestCase):
             self.commit()
             module.sync(write=True)
         self.assertEqual(self.calls, [self.c['url']] * 2)
+
+    def test_nested_notice_cannot_be_substituted_by_same_basename(self):
+        def seed(package, version):
+            return {f'embed/{package}-{version}-py3-none-any.whl':
+                    archive({f'{package}-{version}.dist-info/LICENSE': b'original'})}
+        for version in ('1', '2'):
+            self.packages['b-1'][1][0] = self.wheel('b', 'any', **seed('pip', version))
+            module.sync(write=True)
+            self.commit()
+        self.packages['b-1'][1][0] = self.wheel('b', 'any', **seed('other', '2'))
+        with self.assertRaisesRegex(ValueError, 'lost notice'):
+            module.sync(write=True)
+
+    def test_interruption_after_backup_preserves_original(self):
+        before = self.snapshot()
+        self.packages['a-1'][1][0] = self.wheel('a', 'arm', NOTICE=b'new')
+        replace = module.os.replace
+
+        def interrupt(source, destination):
+            replace(source, destination)
+            if source == self.notice():
+                self.assertFalse(destination.is_relative_to(self.root))
+                raise KeyboardInterrupt
+
+        with patch.object(module.os, 'replace', side_effect=interrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                module.sync(write=True)
+        self.assertEqual(before, self.snapshot())
 
     def test_failure_after_first_extraction_or_during_publication(self):
         before = self.snapshot()

@@ -53,33 +53,61 @@ def download(wheel):
     return data
 
 
-def licenses(data, prefix='', depth=0):
+def declared_files(wheel):
+    paths = [name for name in wheel.namelist() if name.endswith('.dist-info/METADATA')]
+    require(len(paths) <= 1, 'ambiguous METADATA')
+    if not paths:
+        return None, set()
+    msg = email.message_from_bytes(wheel.read(paths[0]))
+    directory = paths[0].removesuffix('METADATA')
+    declared = set()
+    for name in msg.get_all('License-File', []):
+        path = PurePosixPath(name)
+        require(name and not path.is_absolute() and '..' not in path.parts and str(path) == name,
+                'unsafe License-File')
+        candidates = [directory + 'licenses/' + name, directory + name]
+        found = [n for n in candidates if n in wheel.namelist()]
+        require(len(found) == 1, 'missing or ambiguous declared license file: ' + name)
+        declared.add(found[0])
+    return msg, declared
+
+
+def wheel_contents(data, prefix='', depth=0):
     require(depth <= 1)
     result = {}
     with zipfile.ZipFile(io.BytesIO(data)) as wheel:
-        require(len(wheel.infolist()) <= 4096)
-        require(sum(e.file_size for e in wheel.infolist()) <= 128 * 1024 * 1024)
-        require(len(wheel.namelist()) == len(set(wheel.namelist())), 'duplicate ZIP entry')
-        for entry in wheel.infolist():
+        entries = wheel.infolist()
+        require(len(entries) <= 4096)
+        require(sum(e.file_size for e in entries) <= 128 * 1024 * 1024)
+        require(len(entries) == len(set(wheel.namelist())), 'duplicate ZIP entry')
+        for entry in entries:
             path = PurePosixPath(entry.filename)
             require(not path.is_absolute() and '..' not in path.parts and '\\' not in entry.filename
                     and not any(ord(ch) < 32 for ch in entry.filename)
                     and str(path) == entry.filename.rstrip('/'), 'unsafe ZIP entry')
+            require(entry.file_size <= LIMIT)
+        msg, declared = declared_files(wheel)
+        for entry in entries:
             if entry.is_dir():
                 continue
-            require(entry.file_size <= LIMIT)
-            if path.name.lower().startswith(('license', 'copying', 'notice', 'authors')):
+            name = entry.filename
+            basename = PurePosixPath(name).name.lower()
+            if name in declared or basename.startswith(('license', 'copying', 'notice', 'authors')):
                 content = wheel.read(entry)
                 require(content.strip(), 'empty notice')
-                require(prefix + entry.filename not in result, 'duplicate notice')
-                result[prefix + entry.filename] = content
+                require(prefix + name not in result, 'duplicate notice')
+                result[prefix + name] = content
             # virtualenv redistributes seed wheels; preserve their notices too.
-            if entry.filename.endswith('.whl'):
-                nested = licenses(wheel.read(entry), prefix + entry.filename + '/', depth + 1)
+            if name.endswith('.whl'):
+                nested, _ = wheel_contents(wheel.read(entry), prefix + name + '/', depth + 1)
                 require(nested, 'missing embedded wheel notices')
                 require(result.keys().isdisjoint(nested), 'duplicate embedded notice')
                 result.update(nested)
-    return result
+    return result, msg
+
+
+def licenses(data):
+    return wheel_contents(data)[0]
 
 
 def expected_packages():
@@ -127,12 +155,9 @@ def header(wheel, member):
 
 def extract(key, wheel):
     data = download(wheel)
-    members = licenses(data)
+    members, msg = wheel_contents(data)
+    require(msg is not None, 'missing METADATA: ' + key)
     require(any('.whl/' not in name for name in members), 'missing wheel notices: ' + key)
-    with zipfile.ZipFile(io.BytesIO(data)) as archive:
-        paths = [n for n in archive.namelist() if n.endswith('.dist-info/METADATA')]
-        require(len(paths) == 1, 'ambiguous METADATA: ' + key)
-        msg = email.message_from_bytes(archive.read(paths[0]))
     metadata = {}
     for field in ('License-Expression', 'License'):
         values = msg.get_all(field, [])
@@ -146,10 +171,6 @@ def extract(key, wheel):
         metadata['License-File'] = msg.get_all('License-File')
     require(license_value(metadata).strip() and not (
         'License-Expression' in metadata and 'License' in metadata), 'missing or conflicting license: ' + key)
-    for name in metadata.get('License-File', []):
-        require(paths[0].removesuffix('METADATA') + 'licenses/' + name in members
-                or paths[0].removesuffix('METADATA') + name in members,
-                'missing declared license file: ' + name)
     block = b'\n'.join(header(wheel, name) + members[name] for name in sorted(members))
     return {'metadata': metadata, 'members': sorted(members), 'size': len(block), 'sha256': digest(block)}, block
 
@@ -211,6 +232,18 @@ def validate(manifest, packages, files):
             require(all(b'\n===== ' + filename(w).encode() + b'/' in data for w in wheels), key)
 
 
+def notice_identity(name):
+    # Preserve the embedded distribution and its member paths across version bumps.
+    # Only normalize the version in standard wheel and dist-info names.
+    def stable(part):
+        if part.endswith('.whl') and len(part.split('-')) >= 5:
+            return part.split('-', 1)[0] + '.whl'
+        if part.endswith('.dist-info') and '-' in part.removesuffix('.dist-info'):
+            return part.removesuffix('.dist-info').rsplit('-', 1)[0] + '.dist-info'
+        return part
+    return tuple(stable(part) for part in PurePosixPath(name).parts)
+
+
 def check_delta(key, record, previous):
     # A new attribution is reviewable in the diff. Lost notices and changed
     # license terms require an explicit decision before refreshing the baseline.
@@ -229,9 +262,8 @@ def check_delta(key, record, previous):
             if prior is None:
                 continue
             require(prior['metadata'] == entry['metadata'], 'license metadata change requires review: ' + key)
-            # Ignore versioned directory names, but retain the kind of each notice.
-            kinds = {PurePosixPath(n).name.lower() for n in entry['members']}
-            require(all(PurePosixPath(n).name.lower() in kinds for n in prior['members']),
+            members = {notice_identity(n) for n in entry['members']}
+            require(all(notice_identity(n) in members for n in prior['members']),
                     'lost notice requires review: ' + key)
 
 
@@ -280,8 +312,11 @@ def publish(target, changes):
     """Stage every replacement before touching the live set. Publish the manifest last."""
     if not changes:
         return
-    with tempfile.TemporaryDirectory(dir=target) as tmp:
-        staged = Path(tmp)
+    # Scratch must stay outside the Git and Docker trees, even after interruption.
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        staged = Path(tmp).resolve()
+        require(not staged.is_relative_to(ROOT) and staged.stat().st_dev == target.stat().st_dev,
+                'use a temporary directory outside the checkout on the same filesystem')
         for index, content in enumerate(changes.values()):
             if content is not None:
                 (staged / str(index)).write_bytes(content)
@@ -293,16 +328,17 @@ def publish(target, changes):
                     path.parent.mkdir()
                     created.append(path.parent)
                 backup = staged / f'old-{index}'
-                if path.exists():
+                existed = path.exists()
+                applied.append((path, backup, existed))
+                if existed:
                     os.replace(path, backup)
-                applied.append((path, backup))
                 if content is not None:
                     os.replace(staged / str(index), path)
         except BaseException:
-            for path, backup in reversed(applied):
+            for path, backup, existed in reversed(applied):
                 if backup.exists():
                     os.replace(backup, path)
-                else:
+                elif not existed:
                     path.unlink(missing_ok=True)
             for directory in reversed(created):
                 directory.rmdir()
