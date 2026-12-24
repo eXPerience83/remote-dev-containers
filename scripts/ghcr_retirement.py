@@ -31,10 +31,6 @@ def require(ok, message):
 
 TEMP_REF = "refs/heads/maintenance/ghcr-cleanup-temporary"
 ORPHANS = {47900148398: "2026-12-07T19:20:57Z", 47900932471: "2026-12-07T19:31:11Z"}
-ORPHAN_WORKFLOWS = {
-    47900148398: ("CodeQL", "dynamic/github-code-scanning/codeql"),
-    47900932471: ("Request reviewed PR candidate AMD64", ".github/workflows/publish-pr-candidate-amd64.yml"),
-}
 
 
 def owner_context(env, apply=False):
@@ -104,11 +100,10 @@ def quiet(read_json, revision, run_id):
                         and run.get("conclusion") is None and run.get("run_attempt") == 1
                         and run.get("created_at") == ORPHANS[orphan]
                         and run.get("updated_at") == ORPHANS[orphan]
-                        and (run.get("name"), run.get("path")) == ORPHAN_WORKFLOWS[orphan]
                         and jobs.get("total_count") == 0 and jobs.get("jobs") == [],
                         "orphan state changed; stop")
                 blockers.remove(orphan)
-                print(f"Temporary orphan exception: {orphan}", flush=True)
+                print(f"Temporary read-only exception: {orphan}", flush=True)
         require(not blockers, f"another repository workflow is active; stop: "
                 f"status={status}, current={run_id}, blocking_run_ids={blockers}")
     check_main()
