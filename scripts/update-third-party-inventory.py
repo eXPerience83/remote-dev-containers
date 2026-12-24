@@ -232,7 +232,7 @@ def check_native_notices(root: Path, inventory: dict[str, Any], versions: dict[s
         lines = data.split(b"\n", 8)
         if group == "NPM":
             version = versions.get("NPM_VERSION", "")
-            sri = versions.get("NPM_SRI_SHA512", "")
+            sri = matches[0].get("integrity", "")
             header = [
                 f"Supplemental notices for npm {version}",
                 f"https://registry.npmjs.org/npm/-/npm-{version}.tgz",

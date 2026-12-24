@@ -213,7 +213,7 @@ class NativeNoticeTests(unittest.TestCase):
     def test_stale_evidence_stops_before_download_or_write(self) -> None:
         for key, component in (("GH_VERSION", "github-cli"),
                                ("CODEX_CODE_MODE_HOST_AMD64_SHA256", "codex-code-mode-host"),
-                               ("MISE_AMD64_SHA256", "mise"), ("NPM_SRI_SHA512", "npm-cli")):
+                               ("MISE_AMD64_SHA256", "mise"), ("NPM_VERSION", "npm-cli")):
             with self.subTest(key=key):
                 pins = dict(self.pins, **{key: "1.2.3" if key.endswith("VERSION") else "0" * 64})
                 with mock.patch.object(self.updater, "download_notice") as fetch, \
@@ -223,6 +223,14 @@ class NativeNoticeTests(unittest.TestCase):
                             operation(self.root, self.inventory, pins)
                     fetch.assert_not_called()
                     write.assert_not_called()
+
+    def test_same_version_npm_tarball_change_requires_review(self) -> None:
+        npm = next(c for c in self.inventory["components"] if c["id"] == "npm-cli")
+        notice = next(n for n in npm["notices"] if n["source"] == "artifact")
+        notice["integrity"] = "sha512-" + "A" * 86 + "=="
+        for operation in (self.updater.check_inventory, self.updater.update_inventory):
+            with self.assertRaisesRegex(SystemExit, "npm-cli: stale .*NPM-NOTICES"):
+                operation(self.root, self.inventory, self.pins)
 
     def test_same_version_lock_change_is_scoped_to_one_tool(self) -> None:
         original = self.lock.read_text()

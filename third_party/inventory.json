@@ -212,6 +212,7 @@
         {
           "path": "components/native/NPM-NOTICES.txt",
           "source": "artifact",
+          "integrity": "sha512-ovmNRRe76Jvcp1E6iOePQ6H9Zr4XMOrqgfaeGNhtRvP3XSl2Lo/a9C1N5/jRlLLrsqCem/omgGdZHpZ5a6yn1Q==",
           "sha256": "b9f62e435baab11b6fc2531e5a847c00a977be66051cfb663219482b677b6057"
         }
       ]
