@@ -7,6 +7,8 @@ import json
 from pathlib import Path
 import shutil
 import sys
+import subprocess
+from types import SimpleNamespace
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -70,6 +72,25 @@ class Notices(unittest.TestCase):
         root, _ = self.fixture()
         self.check(root)
 
+    def test_real_noop_does_not_download_or_rewrite(self):
+        root, target = self.fixture()
+        # Model the checked-in inventory as the reviewed base, independently
+        # of the caller's current branch and uncommitted changes.
+        def git(*args):
+            subprocess.run(['git', *args], cwd=root, check=True)
+
+        git('init', '-q')
+        git('add', 'third_party')
+        git('-c', 'user.name=Fixture', '-c', 'user.email=test@example.invalid',
+            'commit', '-qm', 'reviewed')
+        before = {p: p.stat().st_mtime_ns for p in target.rglob('*')}
+        with patch.object(module, 'ROOT', root), \
+                patch.object(module.urllib.request, 'build_opener', side_effect=AssertionError('network')), \
+                patch.object(module, 'download', side_effect=AssertionError('download')):
+            module.sync(write=True)
+            module.sync(write=True)
+        self.assertEqual({p: p.stat().st_mtime_ns for p in target.rglob('*')}, before)
+
     def test_tampered_missing_and_symlinked_notices_rejected(self):
         for kind in ('tampered', 'missing', 'symlink'):
             root, target = self.fixture()
@@ -88,6 +109,15 @@ class Notices(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.check(root)
 
+    def test_graph_origin_fails_offline(self):
+        for old, new in (('https://pypi.org/simple/', 'https://other.invalid/simple/'),
+                         ('https://files.pythonhosted.org/', 'https://other.invalid/')):
+            root, _ = self.fixture()
+            graph = next((root / '.mise/locks').glob('pypi-ruff/*/uv.lock'))
+            graph.write_text(graph.read_text().replace(old, new))
+            with self.assertRaises(ValueError):
+                self.check(root)
+
     def test_wheel_record_mismatch_rejected(self):
         root, target = self.fixture()
         path = target / 'manifest.json'
@@ -96,6 +126,237 @@ class Notices(unittest.TestCase):
         path.write_text(json.dumps(manifest))
         with self.assertRaises(ValueError):
             self.check(root)
+
+
+class Incremental(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.target = self.root / module.RELATIVE
+        self.target.mkdir(parents=True)
+        self.manifest = self.target / 'manifest.json'
+        self.enterContext(patch.object(module, 'ROOT', self.root))
+        self.wheels = {}
+        self.calls = []
+        self.enterContext(patch.object(module.urllib.request, 'build_opener', self.opener))
+        self.packages = {}
+        self.enterContext(patch.object(module, 'expected_packages', return_value=self.packages))
+        self.a = self.wheel('a', 'arm')
+        self.b = self.wheel('a', 'x86')
+        self.c = self.wheel('b', 'any')
+        self.packages.update({'a-1': ({'name': 'a', 'version': '1'}, [self.a, self.b]),
+                              'b-1': ({'name': 'b', 'version': '1'}, [self.c])})
+        self.git('init', '-q')
+        self.manifest.write_text('{"schema_version":1,"packages":{}}')
+        self.commit()
+        module.sync(write=True)
+        self.commit()
+        self.calls.clear()
+
+    def git(self, *args):
+        return subprocess.check_output(['git', *args], cwd=self.root, text=True).strip()
+
+    def commit(self):
+        self.git('add', '.')
+        self.git('-c', 'user.name=Fixture', '-c', 'user.email=test@example.invalid',
+                 'commit', '-qm', 'reviewed')
+        self.base = self.git('rev-parse', 'HEAD')
+
+    def wheel(self, name, tag, *, version='1', meta='License-Expression: MIT', **files):
+        data = archive({f'{name}-{version}.dist-info/METADATA': meta.encode(),
+                        'LICENSE': b'original\r\n', **files})
+        url = f'https://files.pythonhosted.org/packages/x/{name}-{version}-{tag}.whl'
+        self.wheels[url] = data
+        return {'url': url, 'hash': 'sha256:' + hashlib.sha256(data).hexdigest()}
+
+    def opener(self, *args):
+        def open_wheel(url, timeout):
+            self.calls.append(url)
+            response = io.BytesIO(self.wheels[url])
+            response.geturl = lambda: url
+            return response
+        return SimpleNamespace(open=open_wheel)
+
+    def notice(self, key='a-1'):
+        return self.target / key / 'NOTICES.txt'
+
+    def snapshot(self):
+        return {p: (p.read_bytes(), p.stat().st_mtime_ns, p.stat().st_ino)
+                for p in self.target.rglob('*') if p.is_file()}
+
+    def test_isolated_version_and_retirement(self):
+        before = self.snapshot()
+        unrelated = self.notice('b-1').with_name('keep.txt')
+        unrelated.write_bytes(b'other')
+        updated = self.wheel('b', 'any', version='2', NOTICE=b'new author')
+        del self.packages['b-1']
+        self.packages['b-2'] = ({'name': 'b', 'version': '2'}, [updated])
+        module.sync(write=True)
+        self.assertEqual(self.calls, [updated['url']])
+        self.assertFalse(self.notice('b-1').exists())
+        self.assertEqual(unrelated.read_bytes(), b'other')
+        self.assertIn(b'new author', self.notice('b-2').read_bytes())
+        self.assertEqual(self.snapshot()[self.notice()], before[self.notice()])
+        module.sync()
+        self.commit()
+        before = self.snapshot()
+        module.sync(write=True)
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(self.calls, [updated['url']])
+
+    def test_single_wheel_delta_and_exact_reuse(self):
+        before = self.notice().read_bytes()
+        new = self.wheel('a', 'arm', NOTICE=b'added\r\n')
+        self.packages['a-1'][1][0] = new
+        module.sync(write=True)
+        self.assertEqual(self.calls, [new['url']])
+        self.assertIn(b'added\r\n', self.notice().read_bytes())
+        self.assertTrue(self.notice().read_bytes().endswith(before[before.index(b'\n===== a-1-x86'):]))
+        self.calls.clear()
+        module.sync(verify_against=self.base)
+        self.assertEqual(self.calls, [new['url']])
+
+    def test_same_notice_changed_url_and_hash(self):
+        old = self.snapshot()
+        moved = dict(self.b, url=self.b['url'].replace('/x/', '/y/'))
+        self.wheels[moved['url']] = self.wheels[self.b['url']]
+        self.packages['a-1'][1][1] = moved
+        module.sync(write=True)
+        self.assertEqual(self.calls, [moved['url']])
+        self.assertEqual(self.snapshot()[self.notice()], old[self.notice()])
+        self.packages['a-1'][1][1] = dict(moved, hash='sha256:' + '0' * 64)
+        with self.assertRaisesRegex(ValueError, 'SHA-256'):
+            module.sync(write=True)
+        self.assertEqual(self.calls, [moved['url']] * 2)
+
+    def test_metadata_and_notice_loss_fail_before_publication(self):
+        before = self.snapshot()
+        for meta in ('License-Expression: GPL-3.0-only', 'License: MIT',
+                     'License-Expression: MIT\nClassifier: License :: Another',
+                     'License-Expression: MIT\nLicense: GPL', 'License-File: NOTICE', ''):
+            with self.subTest(meta=meta):
+                self.packages['a-1'][1][1] = self.wheel('a', 'x86', meta=meta)
+                with self.assertRaises(ValueError):
+                    module.sync(write=True)
+                self.assertEqual(self.snapshot(), before)
+        self.packages['a-1'][1][1] = self.b
+        self.packages['b-1'][1][0] = self.wheel('b', 'any', NOTICE=b'attribution')
+        module.sync(write=True)
+        self.commit()
+        self.packages['b-1'][1][0] = self.wheel('b', 'any', other=b'changed')
+        with self.assertRaisesRegex(ValueError, 'lost notice'):
+            module.sync(write=True)
+
+    def test_corruption_and_missing(self):
+        original = self.notice().read_bytes()
+        self.notice().write_bytes(original.replace(b'original', b'badbytes', 1))
+        module.sync(write=True)
+        self.assertEqual(self.calls, [self.a['url']])
+        self.assertEqual(self.notice().read_bytes(), original)
+        self.notice().unlink()
+        self.calls.clear()
+        module.sync(write=True)
+        self.assertEqual(self.calls, [self.a['url'], self.b['url']])
+        self.assertEqual(self.notice().read_bytes(), original)
+
+    def test_forged_hashes_and_metadata_do_not_authorize_reuse(self):
+        original = self.notice().read_bytes()
+        forged = original.replace(b'original', b'badbytes', 1)
+        self.notice().write_bytes(forged)
+        manifest = json.loads(self.manifest.read_text())
+        record = manifest['packages']['a-1']
+        record['notices']['NOTICES.txt'] = module.digest(forged)
+        block = record['wheel_evidence'][0]
+        block['sha256'] = module.digest(forged[:block['size']])
+        self.manifest.write_text(json.dumps(manifest))
+        with self.assertRaisesRegex(ValueError, 'committed record'):
+            module.sync()
+        with self.assertRaisesRegex(ValueError, 'reviewed base'):
+            module.sync(verify_against=self.base)
+        self.assertEqual(self.notice().read_bytes(), forged)
+        self.calls.clear()
+        module.sync(write=True)
+        self.assertEqual(self.calls, [self.a['url']])
+        self.assertEqual(self.notice().read_bytes(), original)
+        self.assertEqual(json.loads(self.manifest.read_text())['packages']['a-1']['license'], 'MIT')
+
+    def test_unreviewed_new_identity_requires_verified_bytes(self):
+        self.packages['b-1'][1][0] = self.wheel('b', 'any', NOTICE=b'new author')
+        module.sync(write=True)
+        candidate = json.loads(self.manifest.read_text())
+        record = candidate['packages']['b-1']
+        record['license'] = 'GPL'
+        record['wheel_evidence'][0]['metadata']['License-Expression'] = 'GPL'
+        self.manifest.write_text(json.dumps(candidate))
+        self.commit()
+        self.calls.clear()
+        with self.assertRaisesRegex(ValueError, 'reviewed base'):
+            module.sync(verify_against=self.git('rev-parse', 'HEAD^'))
+        self.assertEqual(self.calls, [self.c['url']])
+
+    def test_legacy_multi_requires_each_wheel_once(self):
+        manifest = json.loads(self.manifest.read_text())
+        for record in manifest['packages'].values():
+            del record['wheel_evidence']
+        self.manifest.write_text(json.dumps(manifest))
+        self.commit()
+        before = self.snapshot()
+        module.sync(write=True)
+        self.assertEqual(self.calls, [self.a['url'], self.b['url']])
+        for path in (self.notice(), self.notice('b-1')):
+            self.assertEqual(self.snapshot()[path], before[path])
+        self.commit()
+        module.sync(write=True)
+        self.assertEqual(len(self.calls), 2)
+
+    def test_nested_notice_delta(self):
+        for text in (b'seed\r\n', b'new seed\n'):
+            nested = archive({'seed.dist-info/NOTICE': text})
+            self.packages['b-1'][1][0] = self.wheel('b', 'any', **{'embed/seed.whl': nested})
+            module.sync(write=True)
+            self.assertIn(b'embed/seed.whl/seed.dist-info/NOTICE =====\n' + text,
+                          self.notice('b-1').read_bytes())
+            self.commit()
+            module.sync(write=True)
+        self.assertEqual(self.calls, [self.c['url']] * 2)
+
+    def test_failure_after_first_extraction_or_during_publication(self):
+        before = self.snapshot()
+        self.packages['a-1'][1][0] = self.wheel('a', 'arm', NOTICE=b'new')
+        self.packages['b-1'][1][0] = self.wheel('b', 'any', **{'../LICENSE': b'bad'})
+        with self.assertRaisesRegex(ValueError, 'unsafe ZIP'):
+            module.sync(write=True)
+        self.assertEqual(self.snapshot(), before)
+        self.packages['b-1'][1][0] = self.c
+        self.wheels[self.c['url']] = b'wrong artifact'
+        self.notice('b-1').unlink()
+        with self.assertRaisesRegex(ValueError, 'SHA-256'):
+            module.sync(write=True)
+        self.assertEqual(self.snapshot()[self.notice()], before[self.notice()])
+        self.notice('b-1').write_bytes(before[self.notice('b-1')][0])
+        before = self.snapshot()
+        replace = module.os.replace
+
+        def fail_manifest(source, destination):
+            if destination == self.manifest and not source.name.startswith('old-'):
+                raise OSError('disk error')
+            replace(source, destination)
+
+        with patch.object(module.os, 'replace', side_effect=fail_manifest):
+            with self.assertRaisesRegex(OSError, 'disk error'):
+                module.sync(write=True)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_symlink_parent_and_manifest_are_rejected(self):
+        for path in (self.notice().parent, self.manifest):
+            original = self.root / 'original'
+            path.rename(original)
+            path.symlink_to(original)
+            with self.assertRaisesRegex(ValueError, 'symlink'):
+                module.sync(write=True)
+            path.unlink()
+            original.rename(path)
 
 
 if __name__ == '__main__':

@@ -245,7 +245,41 @@
       ],
       "notices": {
         "NOTICES.txt": "cfa351e231948c626fa933b7c606538b122253b7fb49b957a889735366547a6c"
-      }
+      },
+      "wheel_evidence": [
+        {
+          "metadata": {
+            "License": "MIT",
+            "Classifier": [
+              "License :: OSI Approved :: MIT License"
+            ],
+            "License-File": [
+              "LICENSE"
+            ]
+          },
+          "members": [
+            "pyyaml-6.0.5.dist-info/licenses/LICENSE"
+          ],
+          "size": 1251,
+          "sha256": "9bdffaaacf39e5e506462c405421525e2f4faaf0c5897d3afef192dda741fa9f"
+        },
+        {
+          "metadata": {
+            "License": "MIT",
+            "Classifier": [
+              "License :: OSI Approved :: MIT License"
+            ],
+            "License-File": [
+              "LICENSE"
+            ]
+          },
+          "members": [
+            "pyyaml-6.0.5.dist-info/licenses/LICENSE"
+          ],
+          "size": 1248,
+          "sha256": "92e39ea6015a03270fe3ba1335f1937cc20630ab3ae364833586cf8704bbe53a"
+        }
+      ]
     },
     "ruff-0.17.8": {
       "name": "ruff",
@@ -267,7 +301,35 @@
       ],
       "notices": {
         "NOTICES.txt": "22b0fd6e20b40ad59aeb3cc4ca58dae7e7b9a0a61963d30c1ea43786323fd4f5"
-      }
+      },
+      "wheel_evidence": [
+        {
+          "metadata": {
+            "License-Expression": "MIT",
+            "License-File": [
+              "LICENSE"
+            ]
+          },
+          "members": [
+            "ruff-0.17.8.dist-info/licenses/LICENSE"
+          ],
+          "size": 20924,
+          "sha256": "171791c9d522330fb17f2c1e033a2c6f3a86cd48672593b6aa0b8bff82ac3d19"
+        },
+        {
+          "metadata": {
+            "License-Expression": "MIT",
+            "License-File": [
+              "LICENSE"
+            ]
+          },
+          "members": [
+            "ruff-0.17.8.dist-info/licenses/LICENSE"
+          ],
+          "size": 20922,
+          "sha256": "b0046e1677193795f712762183baaf64d20ae8af0491cb0c38515d891fe26b54"
+        }
+      ]
     },
     "virtualenv-21.19.0": {
       "name": "virtualenv",
