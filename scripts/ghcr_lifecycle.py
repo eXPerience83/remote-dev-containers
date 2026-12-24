@@ -155,7 +155,9 @@ def _build_edge_timeline(edge_runs):
         if run.get("status") != "completed" or run.get("conclusion") != "success":
             continue
         sha = run.get("head_sha")
-        ts = run.get("updated_at") or run.get("created_at")
+        # updated_at can change when old run artifacts are maintained and is
+        # not publication order. Use the immutable run creation timestamp.
+        ts = run.get("created_at")
         if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha) or not ts:
             continue
         dt = parse_iso_datetime(ts)

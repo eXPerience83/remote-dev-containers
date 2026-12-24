@@ -139,10 +139,10 @@ class GhcrLifecycleTests(unittest.TestCase):
         }
         referrers = {"remote-dev": {d1: "api-empty", d2: "api-empty"}, "remote-dev-base": {}}
         edge_runs = [
-            {"head_sha": sha_old_expired, "status": "completed", "conclusion": "success", "updated_at": "2026-12-01T00:00:00Z"},
-            {"head_sha": sha_old_window, "status": "completed", "conclusion": "success", "updated_at": "2026-12-05T00:00:00Z"},
-            {"head_sha": sha_rollback, "status": "completed", "conclusion": "success", "updated_at": "2026-12-15T00:00:00Z"},
-            {"head_sha": sha_current, "status": "completed", "conclusion": "success", "updated_at": "2026-12-20T00:00:00Z"},
+            {"head_sha": sha_old_expired, "status": "completed", "conclusion": "success", "created_at": "2026-12-01T00:00:00Z"},
+            {"head_sha": sha_old_window, "status": "completed", "conclusion": "success", "created_at": "2026-12-05T00:00:00Z"},
+            {"head_sha": sha_rollback, "status": "completed", "conclusion": "success", "created_at": "2026-12-15T00:00:00Z"},
+            {"head_sha": sha_current, "status": "completed", "conclusion": "success", "created_at": "2026-12-20T00:00:00Z"},
         ]
         plan = lc.classify_lifecycle(inventories, manifests, referrers=referrers, edge_runs=edge_runs, now=NOW)
         res = by_digest(plan, "remote-dev")
@@ -248,6 +248,21 @@ class GhcrLifecycleTests(unittest.TestCase):
             lambda _: True, request, lambda _: True)
         self.assertEqual(calls, [('DELETE', 1), ('GET', 1), ('DELETE', 2), ('GET', 2)])
 
+    def test_old_run_updated_later_does_not_change_edge_order(self):
+        older, rollback, current = 'a' * 40, 'b' * 40, 'c' * 40
+        runs = [
+            {'head_sha': older, 'status': 'completed', 'conclusion': 'success',
+             'created_at': '2026-09-01T00:00:00Z', 'updated_at': '2026-12-24T00:00:00Z'},
+            {'head_sha': rollback, 'status': 'completed', 'conclusion': 'success',
+             'created_at': '2026-12-19T00:00:00Z', 'updated_at': '2026-12-19T01:00:00Z'},
+            {'head_sha': current, 'status': 'completed', 'conclusion': 'success',
+             'created_at': '2026-12-20T00:00:00Z', 'updated_at': '2026-12-20T01:00:00Z'},
+        ]
+        timeline = lc._build_edge_timeline(runs)
+        self.assertEqual(timeline[older]['role'], 'superseded-edge')
+        self.assertEqual(timeline[rollback]['role'], 'rollback-pin')
+        self.assertEqual(timeline[current]['role'], 'current-edge')
+
     def test_exact_30_day_boundary_and_missing_timestamp(self):
         exact, recent, old, missing = (digest(name) for name in ("exact", "recent", "old", "missing"))
         def timestamp(delta):
@@ -348,10 +363,10 @@ class GhcrLifecycleTests(unittest.TestCase):
             },
         }
         edge_runs = [
-            {"head_sha": "2" * 40, "status": "completed", "conclusion": "success", "updated_at": "2026-11-01T00:00:00Z"},
-            {"head_sha": "1" * 40, "status": "completed", "conclusion": "success", "updated_at": "2026-11-05T00:00:00Z"},
-            {"head_sha": "3" * 40, "status": "completed", "conclusion": "success", "updated_at": "2026-11-10T00:00:00Z"},
-            {"head_sha": "4" * 40, "status": "completed", "conclusion": "success", "updated_at": "2026-12-21T00:00:00Z"},
+            {"head_sha": "2" * 40, "status": "completed", "conclusion": "success", "created_at": "2026-11-01T00:00:00Z"},
+            {"head_sha": "1" * 40, "status": "completed", "conclusion": "success", "created_at": "2026-11-05T00:00:00Z"},
+            {"head_sha": "3" * 40, "status": "completed", "conclusion": "success", "created_at": "2026-11-10T00:00:00Z"},
+            {"head_sha": "4" * 40, "status": "completed", "conclusion": "success", "created_at": "2026-12-21T00:00:00Z"},
         ]
         prs = {99: {"number": 99, "state": "closed", "verified_prefixes": ["111111111111", "222222222222", "aaaaaaaaaaaa", "bbbbbbbbbbbb", "cccccccccccc", "dddddddddddd", "eeeeeeeeeeee", "abcdabcdabcd"], "closed_at": "2026-12-01T00:00:00Z"}}
         referrers = {
@@ -467,10 +482,10 @@ class GhcrLifecycleTests(unittest.TestCase):
                    current: make_rec(2, current, ["edge", "sha-" + later])}
         docs = {d: img_manifest([digest(d)]) for d in records}
         runs = [
-            {"head_sha": sha, "status": "completed", "conclusion": "success", "updated_at": "2026-10-01T00:00:00Z"},
-            {"head_sha": sha, "status": "completed", "conclusion": "success", "updated_at": "2026-11-01T00:00:00Z"},
-            {"head_sha": "c" * 40, "status": "completed", "conclusion": "success", "updated_at": "2026-11-02T00:00:00Z"},
-            {"head_sha": later, "status": "completed", "conclusion": "success", "updated_at": "2026-11-03T00:00:00Z"},
+            {"head_sha": sha, "status": "completed", "conclusion": "success", "created_at": "2026-10-01T00:00:00Z"},
+            {"head_sha": sha, "status": "completed", "conclusion": "success", "created_at": "2026-11-01T00:00:00Z"},
+            {"head_sha": "c" * 40, "status": "completed", "conclusion": "success", "created_at": "2026-11-02T00:00:00Z"},
+            {"head_sha": later, "status": "completed", "conclusion": "success", "created_at": "2026-11-03T00:00:00Z"},
         ]
         plan = lc.classify_lifecycle({"remote-dev": records, "remote-dev-base": {}},
                                      {"remote-dev": docs, "remote-dev-base": {}},
@@ -573,9 +588,9 @@ class GhcrLifecycleTests(unittest.TestCase):
             },
         }
         edge_runs = [
-            {"head_sha": "e" * 40, "status": "completed", "conclusion": "success", "updated_at": "2026-11-01T00:00:00Z"},
-            {"head_sha": "d" * 40, "status": "completed", "conclusion": "success", "updated_at": "2026-11-02T00:00:00Z"},
-            {"head_sha": sha_cur, "status": "completed", "conclusion": "success", "updated_at": "2026-12-20T00:00:00Z"},
+            {"head_sha": "e" * 40, "status": "completed", "conclusion": "success", "created_at": "2026-11-01T00:00:00Z"},
+            {"head_sha": "d" * 40, "status": "completed", "conclusion": "success", "created_at": "2026-11-02T00:00:00Z"},
+            {"head_sha": sha_cur, "status": "completed", "conclusion": "success", "created_at": "2026-12-20T00:00:00Z"},
         ]
         prs = {55: {"number": 55, "state": "closed", "verified_prefixes": ["111111111111", "222222222222", "aaaaaaaaaaaa", "bbbbbbbbbbbb", "cccccccccccc", "dddddddddddd", "eeeeeeeeeeee", "abcdabcdabcd"], "closed_at": "2026-12-01T00:00:00Z"}}
         referrers = {
