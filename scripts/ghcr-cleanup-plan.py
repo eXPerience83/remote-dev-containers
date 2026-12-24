@@ -339,7 +339,8 @@ def select_lifecycle_candidates(plan, package, approved_base):
                 or (row["version_id"], row["digest"]) in approved_base)]
 
 
-def run_lifecycle_plan(pages_by_pkg, revision="", now=None, include_evidence=False):
+def run_lifecycle_plan(pages_by_pkg, revision="", now=None, include_evidence=False,
+                       all_runtime_retained=False):
     inventories = {}
     tags_by_pkg = {}
     pr_numbers = set()
@@ -414,6 +415,7 @@ def run_lifecycle_plan(pages_by_pkg, revision="", now=None, include_evidence=Fal
         prs=prs,
         pins=PRESERVED_RUNTIME_PINS | additional_pins["remote-dev"],
         base_pins=additional_pins["remote-dev-base"],
+        all_runtime_retained=all_runtime_retained,
         latest_main_sha=latest_main_sha,
         now=now or datetime.now(timezone.utc),
         revision=revision,
@@ -526,7 +528,8 @@ def main():
                         check_quiet()
                         pages_by_pkg = {pkg: inventory(pkg) for pkg in PACKAGES}
                         plan, inventories, manifests, referrers, tags = run_lifecycle_plan(
-                            pages_by_pkg, revision=revision, now=cutoff, include_evidence=True)
+                            pages_by_pkg, revision=revision, now=cutoff, include_evidence=True,
+                            all_runtime_retained=True)
                     pkg_graph = _inspect_package_manifests(inventories[package], manifests[package])
                     selected = select_lifecycle_candidates(plan, package, approved_base)
                     repo = f"experience83/{package}"

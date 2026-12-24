@@ -219,7 +219,9 @@ def _inspect_package_manifests(records, manifests_map):
         for child in info["children"]:
             if child not in manifests_map:
                 errors[child] = "manifest-not-inspected"
-        for child in info["children"] | info["refs"]:
+        # Subject links are represented separately as subject -> artifact;
+        # treating them as artifact -> subject creates an ordering cycle.
+        for child in info["children"] | (info["refs"] - {info["subject"]}):
             if child in records and digest in records and child != digest:
                 children_of[digest].add(child)
                 incoming_from[child].add(digest)
@@ -393,9 +395,10 @@ def _protect_required_bases(
     base_records,
     base_graph,
     base_cls,
+    all_runtime_retained=False,
 ):
-    """Protect all remote-dev-base images needed by retained (PROTECTED/HOLD) Runtime images."""
-    retained_runtime = {
+    """Protect Base dependencies of retained Runtime images."""
+    retained_runtime = set(runtime_records) if all_runtime_retained else {
         d for d, entry in runtime_cls.items() if entry["status"] in {PROTECTED, HOLD}
     }
     # Index base image manifests by layer tuple and base tags
@@ -573,6 +576,7 @@ def classify_lifecycle(
     prs=None,
     pins=(),
     base_pins=(),
+    all_runtime_retained=False,
     latest_main_sha=None,
     now=None,
     revision="",
@@ -656,6 +660,7 @@ def classify_lifecycle(
         inventories["remote-dev-base"],
         pkg_graphs["remote-dev-base"],
         pkg_cls["remote-dev-base"],
+        all_runtime_retained=all_runtime_retained,
     )
     _propagate_closure(
         inventories["remote-dev-base"],
@@ -755,6 +760,7 @@ def classify_lifecycle(
     canonical_payload = {
         "schema": 2,
         "base_retirement_scope": base_scope,
+        "base_runtime_policy": "all-survivors" if all_runtime_retained else "retained-only",
         "revision": revision,
         "retention_policy": {
             "minimum_age_days": RETENTION_DAYS,

@@ -205,6 +205,49 @@ class GhcrLifecycleTests(unittest.TestCase):
         self.assertEqual(planner.select_lifecycle_candidates(fresh, 'remote-dev-base', {(1, allowed)}), [1])
         self.assertEqual(planner.select_lifecycle_candidates(fresh, 'remote-dev-base', {(1, newly_unheld)}), [])
 
+    def test_base_replan_preserves_dependencies_of_all_runtime_survivors(self):
+        rt, base = digest('runtime-survivor'), digest('base-dependency')
+        inventories = {'remote-dev': {rt: make_rec(1, rt, [])},
+                       'remote-dev-base': {base: make_rec(2, base, [])}}
+        manifests = {'remote-dev': {rt: img_manifest([digest('layer'), digest('rt')], base_digest=base)},
+                     'remote-dev-base': {base: img_manifest([digest('layer')])}}
+        refs = {'remote-dev': {rt: 'api-empty'}, 'remote-dev-base': {base: 'api-empty'}}
+        before = lc.classify_lifecycle(inventories, manifests, referrers=refs, now=NOW)
+        after = lc.classify_lifecycle(inventories, manifests, referrers=refs, now=NOW,
+                                      all_runtime_retained=True)
+        self.assertEqual(by_digest(before, 'remote-dev-base')[base]['status'], lc.CANDIDATE)
+        self.assertEqual(by_digest(after, 'remote-dev-base')[base]['reason'], 'required-base-image')
+        self.assertEqual(after['base_runtime_policy'], 'all-survivors')
+
+    def test_subject_reference_does_not_create_retirement_cycle(self):
+        subject, att = digest('candidate-subject'), digest('candidate-attestation')
+        records = {subject: make_rec(1, subject, []), att: make_rec(2, att, [])}
+        docs = {subject: img_manifest([digest('layer')]), att: att_manifest(subject)}
+        graph = lc._inspect_package_manifests(records, docs)
+        self.assertNotIn(att, graph['incoming_from'][subject])
+        self.assertEqual(graph['subject_of'][att], subject)
+        plan = lc.classify_lifecycle({'remote-dev': records, 'remote-dev-base': {}},
+            {'remote-dev': docs, 'remote-dev-base': {}},
+            referrers={'remote-dev': {subject: 'api-empty', att: 'api-empty'}}, now=NOW)
+        rows = by_digest(plan, 'remote-dev')
+        self.assertEqual(rows[subject]['status'], lc.CANDIDATE)
+        self.assertEqual(rows[att]['status'], lc.CANDIDATE)
+        self.assertLess(rows[subject]['deletion_order'], rows[att]['deletion_order'])
+        import copy
+        inventory = {'remote-dev': records, 'remote-dev-base': {}}
+        live = copy.deepcopy(inventory)
+        calls = []
+        def request(method, version_id):
+            calls.append((method, version_id))
+            if method == 'DELETE':
+                del live['remote-dev'][subject if version_id == 1 else att]
+                return 204
+            return 404
+        retirement.apply_lifecycle_batch(plan, plan['plan_sha256'], [1, 2], inventory,
+            graph, lambda: copy.deepcopy(live), lambda: None, lambda: None,
+            lambda _: True, request, lambda _: True)
+        self.assertEqual(calls, [('DELETE', 1), ('GET', 1), ('DELETE', 2), ('GET', 2)])
+
     def test_exact_30_day_boundary_and_missing_timestamp(self):
         exact, recent, old, missing = (digest(name) for name in ("exact", "recent", "old", "missing"))
         def timestamp(delta):

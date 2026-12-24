@@ -17,7 +17,8 @@ manifest, dependency and referrer checks still apply.
 The reviewed plan also contains `base_retirement_scope`: exact old Base IDs and
 digests that are either candidates or retained dependencies which could become
 eligible after Runtime retirement. The executor uses the reviewed plan for
-Runtime, then re-inventories and recalculates Base against surviving Runtime.
+Runtime, then re-inventories and recalculates Base against every surviving
+Runtime version, including candidates skipped during the first phase.
 It can select only identities in that reviewed scope, using the original 30-day
 cutoff; initially held or recent objects cannot become authorized merely because
 a later query changes. It checks version
