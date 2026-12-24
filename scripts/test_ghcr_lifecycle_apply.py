@@ -108,6 +108,34 @@ class LifecycleApplyTests(unittest.TestCase):
         self.assertEqual(calls, [('DELETE', 3), ('GET', 3)])
         self.assertEqual(set(actual['remote-dev']), {parent, child})
 
+    def test_skipped_attestation_preserves_subject_and_independent_candidate_proceeds(self):
+        subject, att, external, other = (digest(name) for name in ('subject', 'att', 'external', 'other'))
+        rows = [dict(package='remote-dev', version_id=i, digest=d, tags=[], status='CANDIDATE',
+                     reason='older-than-30-days', object_type='image-manifest', deletion_order=i)
+                for i, d in ((1, subject), (2, att), (3, other))]
+        plan = dict(schema=2, revision='a' * 40, summary={'remote-dev': {'graph_complete': True}},
+                    candidates=rows, protected=[], hold=[])
+        plan['plan_sha256'] = hashlib.sha256(json.dumps(plan, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+        plan['generated_at'] = '2026-01-01T00:00:00Z'
+        inventory = {'remote-dev': {d: {'version_id': i, 'tags': ()}
+                                    for i, d in ((1, subject), (2, att), (3, other), (4, external))},
+                     'remote-dev-base': {}}
+        actual = copy.deepcopy(inventory)
+        graph = {'incoming_from': {subject: set(), att: {external}, other: set()},
+                 'artifacts_for': {subject: {att}}, 'subject_of': {att: subject}}
+        calls = []
+        def request(method, version_id):
+            calls.append((method, version_id))
+            if method == 'DELETE':
+                del actual['remote-dev'][other]
+                return 204
+            return 404
+        result = retirement.apply_lifecycle_batch(plan, plan['plan_sha256'], [1, 2, 3], inventory,
+            graph, lambda: copy.deepcopy(actual), lambda: None, lambda: None,
+            lambda _: True, request, lambda _: True)
+        self.assertEqual(calls, [('DELETE', 3), ('GET', 3)])
+        self.assertEqual(result, {'deleted': 1, 'skipped': 2})
+
     def test_retained_attestation_skips_only_its_subject(self):
         plan, inventory, graph, root = fixture()
         graph['artifacts_for'][root].add(digest('retained-attestation'))
