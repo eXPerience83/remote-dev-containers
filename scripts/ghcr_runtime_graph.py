@@ -47,23 +47,19 @@ def get(path, auth, accept, repo=REPO):
     request = urllib.request.Request(HOST + path,
                                      headers={"Authorization": auth, "Accept": accept},
                                      method="GET")
-    # A transport failure can interrupt a readback after a successful DELETE.
-    # Retry only the idempotent registry GET, never the mutation.
-    for attempt in range(2):
-        try:
-            with urllib.request.build_opener(NoRedirect()).open(request, timeout=15) as response:
-                data = response.read(MAX_BYTES + 1)
-                require(len(data) <= MAX_BYTES, "registry response exceeds bound")
-                return response.status, response.headers, data
-        except urllib.error.HTTPError as exc:
-            if exc.code == 404:
-                return 404, {}, b""
-            if exc.code in {401, 403}:
-                raise ValueError(f"registry auth HTTP {exc.code}") from None
-            raise ValueError(f"registry HTTP {exc.code}") from None
-        except (OSError, urllib.error.URLError, http.client.HTTPException):
-            if attempt:
-                raise ValueError("registry GET failed") from None
+    try:
+        with urllib.request.build_opener(NoRedirect()).open(request, timeout=15) as response:
+            data = response.read(MAX_BYTES + 1)
+            require(len(data) <= MAX_BYTES, "registry response exceeds bound")
+            return response.status, response.headers, data
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return 404, {}, b""
+        if exc.code in {401, 403}:
+            raise ValueError(f"registry auth HTTP {exc.code}") from None
+        raise ValueError(f"registry HTTP {exc.code}") from None
+    except (OSError, urllib.error.URLError, http.client.HTTPException):
+        raise ValueError("registry GET failed") from None
 
 
 def pull_token(repo=REPO):

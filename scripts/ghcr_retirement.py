@@ -9,7 +9,6 @@ import json
 import os
 import re
 import subprocess
-import time
 
 import ghcr_runtime_graph as graph
 
@@ -32,17 +31,13 @@ def require(ok, message):
 
 TEMP_REF = "refs/heads/maintenance/ghcr-cleanup-temporary"
 ORPHANS = {47900148398: "2026-12-07T19:20:57Z", 47900932471: "2026-12-07T19:31:11Z"}
-ORPHAN_WORKFLOWS = {
-    47900148398: ("CodeQL", "dynamic/github-code-scanning/codeql"),
-    47900932471: ("Request reviewed PR candidate AMD64", ".github/workflows/publish-pr-candidate-amd64.yml"),
-}
-
 
 
 def owner_context(env, apply=False):
+    require(not apply, "temporary branch is read-only")
     require(env.get("GITHUB_REPOSITORY") == REPOSITORY
             and env.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
-            and env.get("GITHUB_REF") == "refs/heads/main"
+            and env.get("GITHUB_REF") == TEMP_REF
             and env.get("GITHUB_ACTOR") == OWNER
             and env.get("GHCR_TRIGGERING_ACTOR") == OWNER,
             "trusted owner main dispatch required")
@@ -69,12 +64,12 @@ def assert_snapshot(expected, fresh):
 
 def quiet(read_json, revision, run_id):
     """No other observed active repository runs; not a global registry lock."""
-    def check_temp_ref():
+    def check_main():
         data = read_json(["gh", "api", "--hostname", "github.com", "--method", "GET",
-                          f"repos/{REPOSITORY}/git/ref/heads/maintenance/ghcr-cleanup-temporary"], 30, "temporary ref GET")
+                          f"repos/{REPOSITORY}/git/ref/heads/maintenance/ghcr-cleanup-temporary"], 30, "main GET")
         require(isinstance(data, dict) and isinstance(data.get("object"), dict)
-                and data["object"].get("sha") == revision, "temporary revision changed; stop")
-    check_temp_ref()
+                and data["object"].get("sha") == revision, "main changed; new preview required")
+    check_main()
     for status in ACTIVE:
         pages = read_json(["gh", "api", "--hostname", "github.com", "--method", "GET",
                            "--paginate", "--slurp",
@@ -105,13 +100,13 @@ def quiet(read_json, revision, run_id):
                         and run.get("conclusion") is None and run.get("run_attempt") == 1
                         and run.get("created_at") == ORPHANS[orphan]
                         and run.get("updated_at") == ORPHANS[orphan]
-                        and (run.get("name"), run.get("path")) == ORPHAN_WORKFLOWS[orphan]
                         and jobs.get("total_count") == 0 and jobs.get("jobs") == [],
                         "orphan state changed; stop")
                 blockers.remove(orphan)
+                print(f"Temporary read-only exception: {orphan}", flush=True)
         require(not blockers, f"another repository workflow is active; stop: "
                 f"status={status}, current={run_id}, blocking_run_ids={blockers}")
-    check_temp_ref()
+    check_main()
 
 
 def protected_roots(records, pins):
@@ -312,129 +307,60 @@ def retire(snapshots, summary, identities, pins, read_json, fresh, apply=False):
                lambda digest: graph.get(f"{graph.PREFIX}/manifests/{digest}", auth, graph.ACCEPT)[0] == 404)
 
 
-def wait_for_request_budget(read_json, inventories, *, now=time.time, sleep=time.sleep):
-    """Reserve a complete deletion and readback, including inventory pagination.
-
-    Recheck the live budget after a reset: other jobs can share this quota.
-    No DELETE is attempted while the budget is insufficient.
-    """
-    pages = sum(len(records) // 100 + 1 for records in inventories.values())
-    required = 3 * pages + 150  # three inventories, quiet checks, readback and reserve
-    while True:
-        data = read_json(["gh", "api", "--method", "GET", "rate_limit"], 30, "rate limit GET")
-        core = data.get("resources", {}).get("core", {}) if isinstance(data, dict) else {}
-        remaining, limit, reset = core.get("remaining"), core.get("limit"), core.get("reset")
-        require(all(type(value) is int for value in (remaining, limit, reset))
-                and 0 <= remaining <= limit and limit >= required, "invalid or insufficient API quota")
-        if remaining >= required:
-            return
-        delay = max(1, reset - int(now()) + 2)
-        require(delay <= 3700, "invalid API quota reset")
-        print(f"API quota low; waiting {delay}s for reset before next batch", flush=True)
-        sleep(delay)
-
-
 def apply_lifecycle_batch(plan, approved, selection, inventories, runtime_graph,
                           fresh, check_quiet, check_pins, check_referrers,
-                          request, registry_absent, package=PACKAGE,
-                          check_candidate=lambda row: True, wait_budget=lambda inventories: None,
-                          check_identity=None, batch_size=1):
-    """Apply one package's ordered candidates against a freshly checked snapshot.
+                          request, registry_absent):
+    """Apply an explicitly selected batch of isolated Runtime PR roots.
 
-    The caller must enforce a maintenance window, verify external references and
-    recompute the Base plan after Runtime. DELETE outcomes are never retried.
+    Callers must separately authenticate the owner, confirm external references,
+    and verify a successful preview. Only this narrow initial batch is supported;
+    children, attestations, Base and uncertain Edge versions remain untouched.
     """
     from copy import deepcopy
 
-    require(package in {"remote-dev", "remote-dev-base"}, "invalid package")
-    require(type(batch_size) is int and 1 <= batch_size <= 12, "invalid batch size")
-    require(batch_size == 1 or check_identity is not None, "batched retirement needs identity readback")
     require(isinstance(plan, dict) and isinstance(approved, str) and HEX.fullmatch(approved),
-            "invalid lifecycle plan hash")
+            "invalid lifecycle approval")
     payload = {key: value for key, value in plan.items() if key not in {"generated_at", "plan_sha256"}}
     calculated = hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     require(hmac.compare_digest(calculated, approved)
-            and hmac.compare_digest(plan.get("plan_sha256", ""), approved), "lifecycle plan hash mismatch")
-    require(isinstance(selection, list) and all(type(value) is int and value > 0 for value in selection)
+            and hmac.compare_digest(plan.get("plan_sha256", ""), approved),
+            "lifecycle plan hash mismatch")
+    require(isinstance(selection, list) and 0 < len(selection) <= 50
+            and all(type(value) is int and value > 0 for value in selection)
             and len(set(selection)) == len(selection), "invalid lifecycle selection")
-    require(plan.get("summary", {}).get(package, {}).get("graph_complete") is True,
-            "package graph incomplete")
+    require(plan.get("summary", {}).get(PACKAGE, {}).get("graph_complete") is True,
+            "Runtime graph incomplete")
     candidates = {row["version_id"]: row for row in plan.get("candidates", [])
-                  if row.get("package") == package}
+                  if row.get("package") == PACKAGE}
     require(all(vid in candidates for vid in selection), "selection is not eligible")
-    batch = sorted((candidates[vid] for vid in selection), key=lambda row: row["deletion_order"])
-    selected_digests = {row["digest"] for row in batch if check_candidate(row)}
-    # Remove the entire affected closure before the first DELETE. A subject
-    # cannot be removed if one of its attestations will remain, and a child
-    # cannot be removed while an inventory parent remains.
-    while True:
-        ineligible = set()
-        for digest in selected_digests:
-            incoming = runtime_graph["incoming_from"].get(digest, set()) & inventories[package].keys()
-            artifacts = runtime_graph["artifacts_for"].get(digest, set()) & inventories[package].keys()
-            subject = runtime_graph["subject_of"].get(digest)
-            if not incoming <= selected_digests or not artifacts <= selected_digests:
-                ineligible.add(digest)
-            if subject in inventories[package] and subject not in selected_digests:
-                ineligible.add(digest)
-        if not ineligible:
-            break
-        selected_digests -= ineligible
-    removed = set()
+    batch = [candidates[vid] for vid in selection]
+    for row in batch:
+        digest = row.get("digest")
+        require(row.get("status") == "CANDIDATE" and row.get("reason") == "expired-closed-pr"
+                and row.get("object_type") in {"oci-index", "image-manifest"}
+                and graph.is_digest(digest)
+                and not runtime_graph["incoming_from"].get(digest)
+                and not runtime_graph["artifacts_for"].get(digest)
+                and digest not in runtime_graph["subject_of"], "selection is not an isolated PR root")
+        record = inventories[PACKAGE].get(digest)
+        require(record is not None and record["version_id"] == row["version_id"]
+                and list(record["tags"]) == row["tags"], "selection identity changed")
+    batch.sort(key=lambda row: row["deletion_order"])
     expected = deepcopy(inventories)
-    wait_budget(expected)
     check_quiet()
     require(fresh() == expected, "inventory changed before retirement")
     check_pins()
-    pending_readback = 0
     for row in batch:
-        digest = row.get("digest")
-        require(row.get("status") == "CANDIDATE" and graph.is_digest(digest), "invalid candidate")
-        record = expected[package].get(digest)
-        require(record is not None and record["version_id"] == row["version_id"]
-                and list(record["tags"]) == row["tags"], "selection identity changed")
-        incoming = runtime_graph["incoming_from"].get(digest, set())
-        # A reopened or unverifiable PR is skipped; its children remain in
-        # place while independent candidates can still proceed.
-        if digest not in selected_digests or not incoming <= removed or not check_candidate(row):
-            continue
-        artifacts = runtime_graph["artifacts_for"].get(digest, set())
-        if not artifacts <= selected_digests:
-            continue
-        subject = runtime_graph["subject_of"].get(digest)
-        if subject and subject not in removed and subject in inventories[package]:
-            continue
-        if pending_readback == 0:
-            wait_budget(expected)
-            check_quiet()
-            require(fresh() == expected, "inventory changed before retirement")
-        require(check_referrers(digest), "referrer evidence changed")
-        if check_identity is None:
-            check_quiet()
-            require(fresh() == expected, "inventory changed before retirement")
-        else:
-            require(check_identity(row["version_id"]) == (digest, record), "selection identity changed")
-        if not check_candidate(row):
-            continue
+        check_quiet()
+        require(fresh() == expected, "inventory changed before retirement")
+        require(check_referrers(row["digest"]), "referrer evidence changed")
+        check_quiet()
+        require(fresh() == expected, "inventory changed before retirement")
         require(request("DELETE", row["version_id"]) == 204, "retirement not confirmed; stop")
-        print(f"DELETE 204 {package} plan row {row['deletion_order']}", flush=True)
-        del expected[package][digest]
-        removed.add(digest)
-        # Both endpoints can lag a successful mutation. Read only until
-        # absence is visible. The DELETE stays outside this bounded loop.
-        for delay in (0, 2, 5, 10):
-            if delay:
-                time.sleep(delay)
-            if request("GET", row["version_id"]) == 404 and registry_absent(digest):
-                break
-        else:
-            raise ValueError("retired identity still accessible; stop without retry")
-        pending_readback += 1
-        if pending_readback == batch_size:
-            require(fresh() == expected, "inventory changed after retirement")
-            check_pins()
-            pending_readback = 0
+        del expected[PACKAGE][row["digest"]]
+        require(request("GET", row["version_id"]) == 404 and registry_absent(row["digest"]),
+                "retired identity still accessible; stop without retry")
+        require(fresh() == expected, "inventory changed after retirement")
+        check_pins()
     check_quiet()
     require(fresh() == expected, "inventory changed after retirement")
-    check_pins()
-    return {"deleted": len(removed), "skipped": len(batch) - len(removed)}
