@@ -68,6 +68,15 @@ class RetirementTests(unittest.TestCase):
                               self.quiet, self.referrers, self.inspect, self.request,
                               self.registry_absent)
 
+    def test_unreadable_retained_child_stops_retirement(self):
+        def inspect(digest_id):
+            if digest_id == self.child:
+                raise ValueError("manifest missing")
+            return {self.child}, {self.child}
+
+        with self.assertRaisesRegex(ValueError, "protected manifest closure unavailable"):
+            retirement.verify_protected({digest(50)}, inspect)
+
     def test_preview_is_stable_and_root_only(self):
         plan, roots = self.plan()
         self.assertEqual(plan, self.plan()[0])

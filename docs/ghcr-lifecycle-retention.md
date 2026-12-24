@@ -25,9 +25,12 @@ Runtime version, including candidates skipped during the first phase.
 It can select only identities in that reviewed scope, using the original 30-day
 cutoff; initially held or recent objects cannot become authorized merely because
 a later query changes. If either initial graph is incomplete, the reviewed Base
-scope is empty. The executor checks version identity, ordering, pins, referrers,
-inventory and workflow activity, and reads back every deletion. It reports HTTP 204 and verified absence separately. Runtime
-receipts identify the public version ID. Base receipts identify the position in
+scope is empty. Apply first checks package identity and visibility in the same
+dispatch. The executor checks ordering, inventory, workflow activity and
+referrers. It verifies all protected Runtime manifests and their children
+before retirement and after each deletion, along with any explicit Base pins.
+It reports HTTP 204 and verified absence separately. Runtime receipts identify
+the public version ID. Base receipts identify the position in
 `base_retirement_scope` of the approved private preview, starting at 1.
 A changed snapshot, failed concurrency or pin check, or uncertain DELETE outcome
 stops execution. A candidate whose PR has reopened or whose state cannot be

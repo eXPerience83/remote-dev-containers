@@ -514,10 +514,14 @@ def main():
                 pinned_rows = {(row["package"], row["digest"]) for row in plan["protected"]}
                 if any((pkg, digest) not in pinned_rows for pkg in PACKAGES for digest in extra[pkg]):
                     raise ValueError("extra pins changed during planning")
+                protected_runtime = runtime_pins | {
+                    digest for pkg, digest in pinned_rows if pkg == "remote-dev"
+                }
+
                 def check_pins():
                     if extra_pins() != extra:
                         raise ValueError("extra pins changed during retirement")
-                    verify_protected(runtime_pins, lambda digest: graph.fetch_manifest(digest, runtime_auth))
+                    verify_protected(protected_runtime, lambda digest: graph.fetch_manifest(digest, runtime_auth))
                     if base_auth:
                         verify_protected(extra["remote-dev-base"],
                             lambda digest: graph.fetch_manifest(digest, base_auth, repo=base_repo))

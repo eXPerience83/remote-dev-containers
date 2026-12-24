@@ -101,14 +101,8 @@ def protected_roots(records, pins):
 
 def verify_protected(roots, inspect):
     """Check selected live channel, deployment, release and child manifests."""
-    pending, seen = set(roots), set()
-    while pending:
-        require(len(pending | seen) <= graph.MAX_MANIFESTS, "protected closure exceeds bound")
-        digest = min(pending)
-        pending.remove(digest)
-        children, _ = inspect(digest)
-        seen.add(digest)
-        pending.update(children - seen)
+    result = graph.inspect_graph(roots, set(), inspect)
+    require(result["complete_observed_graph"], "protected manifest closure unavailable")
 
 
 def prepare_plan(snapshots, summary, identities, pins, revision, inspect_document):
