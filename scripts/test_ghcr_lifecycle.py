@@ -284,6 +284,16 @@ class GhcrLifecycleTests(unittest.TestCase):
         self.assertEqual(by_digest(plan, 'remote-dev-base')[base]['status'], lc.PROTECTED)
         self.assertNotIn((2, base), {(r['version_id'], r['digest']) for r in plan['base_retirement_scope']})
 
+    def test_preexisting_identity_hold_is_not_masked_by_base_protection(self):
+        runtime, base = digest('runtime-with-base'), digest('unverified-release-base')
+        inv = {'remote-dev': {runtime: make_rec(1, runtime, ['stable'])},
+               'remote-dev-base': {base: make_rec(2, base, ['v9.9.9'])}}
+        docs = {'remote-dev': {runtime: img_manifest([digest('layer'), digest('extra')], base_digest=base)},
+                'remote-dev-base': {base: img_manifest([digest('layer')])}}
+        plan = lc.classify_lifecycle(inv, docs, referrers={'remote-dev-base': {base: 'api-empty'}}, now=NOW)
+        self.assertEqual(by_digest(plan, 'remote-dev-base')[base]['status'], lc.PROTECTED)
+        self.assertNotIn((2, base), {(r['version_id'], r['digest']) for r in plan['base_retirement_scope']})
+
     def test_exact_30_day_boundary_and_missing_timestamp(self):
         exact, recent, old, missing = (digest(name) for name in ("exact", "recent", "old", "missing"))
         def timestamp(delta):

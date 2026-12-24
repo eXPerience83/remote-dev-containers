@@ -256,6 +256,7 @@ def _set_protection(classifications, digest, reason, ref=None):
         "status": PROTECTED,
         "reason": reason,
         "relevant_references": refs,
+        "had_hold": bool(cur and (cur["status"] == HOLD or cur.get("had_hold"))),
         "pr_number": cur.get("pr_number") if cur else None,
         "lifecycle_event_at": cur.get("lifecycle_event_at") if cur else None,
     }
@@ -266,6 +267,7 @@ def _set_hold(classifications, digest, reason, ref=None, pr_number=None):
     if cur is not None and cur["status"] == PROTECTED:
         if ref:
             cur["relevant_references"].add(ref)
+        cur["had_hold"] = True
         return
     refs = set(cur["relevant_references"]) if cur else set()
     if ref:
@@ -274,6 +276,7 @@ def _set_hold(classifications, digest, reason, ref=None, pr_number=None):
         "status": HOLD,
         "reason": reason,
         "relevant_references": refs,
+        "had_hold": True,
         "pr_number": pr_number if pr_number is not None else (cur.get("pr_number") if cur else None),
         "lifecycle_event_at": cur.get("lifecycle_event_at") if cur else None,
     }
@@ -759,6 +762,8 @@ def classify_lifecycle(
         if row["package"] != "remote-dev-base":
             continue
         if row["status"] == PROTECTED and row["reason"] not in {"required-base-image", "retained-parent-reference"}:
+            continue
+        if pkg_cls["remote-dev-base"][row["digest"]].get("had_hold"):
             continue
         # A later replan cannot convert originally incomplete evidence into
         # authorization, even when closure made the object PROTECTED.
