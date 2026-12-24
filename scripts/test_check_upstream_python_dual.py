@@ -78,6 +78,38 @@ def validate_step(body: str) -> None:
 
 
 
+def test_native_deferral(body: str, root: Path) -> None:
+    """Run the actual selection logic with simultaneous native and unrelated deltas."""
+    start = body.index("retain_native_pin() {")
+    end = body.index("# Use the exact verified mise release", start)
+    # The fixture runs only the local candidate selection, never the writer.
+    fixture = """
+set -eu
+source versions.env
+latest_gh="$GH_VERSION"
+gh_amd64_sha256=changed
+gh_arm64_sha256="$GH_ARM64_SHA256"
+latest_codex=rust-v9.0.0
+codex_amd64_sha256=changed
+codex_arm64_sha256=changed
+codex_code_mode_host_amd64_sha256=changed
+codex_code_mode_host_arm64_sha256=changed
+latest_npm=12.99.0
+latest_uv=0.99.0
+declare -A validation_versions=([YQ]=9.9.9 [SHFMT]=9.9.9 [ACTIONLINT]=9.9.9 [RUFF]=0.99.0)
+"""
+    check = """
+[[ "$gh_amd64_sha256" == "$GH_AMD64_SHA256" && "$latest_codex" == "$CODEX_RELEASE_TAG" ]]
+[[ "$codex_code_mode_host_amd64_sha256" == "$CODEX_CODE_MODE_HOST_AMD64_SHA256" ]]
+[[ "$latest_npm" == "$NPM_VERSION" && "$latest_uv" == "$UV_VERSION" ]]
+[[ "${validation_versions[YQ]}" == "$YQ_VERSION" && "${validation_versions[RUFF]}" == 0.99.0 ]]
+"""
+    result = subprocess.run(["bash"], input=fixture + body[start:end] + check,
+                            cwd=root, text=True, capture_output=True, check=True)
+    if "npm-cli: 12.99.0 requires native notice review" not in result.stdout:
+        raise AssertionError("missing targeted native review diagnostic")
+
+
 def simulate_version_updates(
     body: str, root: Path, *, fixture_content: str | None = None
 ) -> None:
@@ -308,6 +340,7 @@ def main() -> int:
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
     root = parser.parse_args().root
     body = shell_step((root / ".github/workflows/check-upstream.yml").read_text(encoding="utf-8"))
+    test_native_deferral(body, root)
     validate_step(body)
     simulate_version_updates(body, root)
     simulate_post_update_pin_fixture(body, root)

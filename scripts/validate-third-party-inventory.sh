@@ -73,23 +73,35 @@ if [[ -s "$versions" ]]; then
     diff -u <(printf '%s\n' "$version_keys") <(printf '%s\n' "$inventory_keys") >&2 || true
     exit 1
   fi
-else
-  # Docker builds mount only the files read by this validator. Compare effective
-  # versions passed by the Dockerfile without requiring the complete repository.
-  declare -A build_versions=(
-    [GH_VERSION]="${REMOTE_DEV_GH_VERSION:-}"
-    [TTYD_VERSION]="${REMOTE_DEV_TTYD_VERSION:-}"
-    [MISE_VERSION]="${REMOTE_DEV_MISE_VERSION:-}"
-    [PLAYWRIGHT_MCP_VERSION]="${REMOTE_DEV_PLAYWRIGHT_MCP_VERSION:-}"
-    [PYTHON_VERSION]="${REMOTE_DEV_PYTHON_VERSION:-}"
-    [PYTHON_315_VERSION]="${REMOTE_DEV_PYTHON_315_VERSION:-}"
-  )
-  for key in "${!build_versions[@]}"; do
-    actual="${build_versions[$key]}"
-    [[ -n "$actual" ]] || continue
-    expected="$(jq -er --arg key "$key" '.components[] | select(.version_key == $key) | .version' "$inventory")"
-    if [[ "$actual" != "$expected" ]]; then
-      echo "ERROR: effective $key is $actual but the inventory records $expected" >&2
+fi
+
+# Compare effective build arguments with the inventory even when the build
+# mounts the full pin set for native supplemental notice validation.
+declare -A build_versions=(
+  [GH_VERSION]="${REMOTE_DEV_GH_VERSION:-}"
+  [TTYD_VERSION]="${REMOTE_DEV_TTYD_VERSION:-}"
+  [MISE_VERSION]="${REMOTE_DEV_MISE_VERSION:-}"
+  [PLAYWRIGHT_MCP_VERSION]="${REMOTE_DEV_PLAYWRIGHT_MCP_VERSION:-}"
+  [PYTHON_VERSION]="${REMOTE_DEV_PYTHON_VERSION:-}"
+  [PYTHON_315_VERSION]="${REMOTE_DEV_PYTHON_315_VERSION:-}"
+  [NPM_VERSION]="${REMOTE_DEV_NPM_VERSION:-}"
+  [UV_VERSION]="${REMOTE_DEV_UV_VERSION:-}"
+)
+for key in "${!build_versions[@]}"; do
+  actual="${build_versions[$key]}"
+  [[ -n "$actual" ]] || continue
+  expected="$(jq -er --arg key "$key" '.components[] | select(.version_key == $key) | .version' "$inventory")"
+  if [[ "$actual" != "$expected" ]]; then
+    echo "ERROR: effective $key is $actual but the inventory records $expected" >&2
+    exit 1
+  fi
+done
+
+if [[ -s "$versions" ]]; then
+  for key in GH_AMD64_SHA256 MISE_AMD64_SHA256; do
+    build_key="REMOTE_DEV_$key"
+    if [[ -n "${!build_key:-}" && "${!build_key}" != "${!key}" ]]; then
+      echo "ERROR: effective $key differs from the native notice pin" >&2
       exit 1
     fi
   done

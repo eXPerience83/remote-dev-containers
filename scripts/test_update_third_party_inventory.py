@@ -6,6 +6,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -201,6 +202,25 @@ class NativeNoticeTests(unittest.TestCase):
         self.inventory = self.updater.load_inventory(self.third_party / "inventory.json")
         self.pins = self.updater.parse_versions(source / "versions.env")
         self.native = self.third_party / "components/native"
+
+    def test_build_context_verifies_native_evidence_and_effective_args(self) -> None:
+        source = SCRIPT.resolve().parents[1]
+        shutil.copytree(source / "scripts", self.root / "scripts")
+        shutil.copy(source / "versions.env", self.root / "versions.env")
+        script = self.root / "scripts/validate-third-party-inventory.sh"
+        command = ["bash", str(script)]
+        subprocess.run(command, check=True, capture_output=True)
+        for key in ("GH_AMD64_SHA256", "MISE_AMD64_SHA256", "NPM_VERSION"):
+            with self.subTest(key=key):
+                result = subprocess.run(["env", f"REMOTE_DEV_{key}=changed", *command],
+                                        capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(key, result.stderr)
+        path = self.native / "RUST-NOTICES.txt"
+        path.write_bytes(path.read_bytes()[:-2] + b"X\n")
+        result = subprocess.run(command, capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("RUST-NOTICES.txt", result.stderr)
 
     def test_current_evidence_is_an_offline_no_op(self) -> None:
         with mock.patch.object(self.updater, "download_notice") as fetch, \

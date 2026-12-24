@@ -127,10 +127,16 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
 # release whose preserved license record belongs to a different version.
 RUN --mount=type=bind,source=scripts,target=/src/scripts,ro \
     --mount=type=bind,source=third_party,target=/src/third_party,ro \
+    --mount=type=bind,source=versions.env,target=/src/versions.env,ro \
+    --mount=type=bind,source=config/playwright-browser-archives.json,target=/src/config/playwright-browser-archives.json,ro \
     --mount=type=bind,source=mise.lock,target=/src/mise.lock,ro \
     --mount=type=bind,source=images/base/Dockerfile,target=/src/images/base/Dockerfile,ro \
     --mount=type=bind,source=images/codex/Dockerfile,target=/src/images/codex/Dockerfile,ro \
     REMOTE_DEV_GH_VERSION="${GH_VERSION}" \
+    REMOTE_DEV_GH_AMD64_SHA256="${GH_AMD64_SHA256}" \
+    REMOTE_DEV_MISE_AMD64_SHA256="${MISE_AMD64_SHA256}" \
+    REMOTE_DEV_NPM_VERSION="${NPM_VERSION}" \
+    REMOTE_DEV_UV_VERSION="${UV_VERSION}" \
     REMOTE_DEV_TTYD_VERSION="${TTYD_VERSION}" \
     REMOTE_DEV_MISE_VERSION="${MISE_VERSION}" \
     REMOTE_DEV_PLAYWRIGHT_MCP_VERSION="${PLAYWRIGHT_MCP_VERSION}" \
