@@ -205,9 +205,13 @@ def git_environment():
     return {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
 
 
+def check_revision(revision):
+    require(revision == 'HEAD' or re.fullmatch(r'[0-9a-f]{40}', revision), 'invalid baseline')
+
+
 def reviewed_manifest(revision):
     # A working-tree hash is not an independent reference for its own bytes.
-    require(revision == 'HEAD' or re.fullmatch(r'[0-9a-f]{40}', revision), 'invalid baseline')
+    check_revision(revision)
     data = subprocess.check_output(['git', 'show', f'{revision}:{RELATIVE}/manifest.json'],
                                    cwd=ROOT, env=git_environment())
     manifest = json.loads(data)
@@ -426,6 +430,8 @@ def publish(target, changes):
 
 
 def sync(write=False, verify_against=None):
+    if verify_against is not None:
+        check_revision(verify_against)
     target = ROOT / RELATIVE
     manifest_path = target / 'manifest.json'
     require(not any(target.glob('.notice-stage-*')),
@@ -437,7 +443,7 @@ def sync(write=False, verify_against=None):
         require(raw, 'missing Python CLI manifest')
         manifest = json.loads(raw)
         validate(manifest, packages, files)
-        if not verify_against:
+        if verify_against is None:
             # Source archives and Docker contexts can check internal integrity
             # offline. In a checkout, also reject changes to reviewed identities.
             if (ROOT / '.git').exists():
@@ -454,7 +460,7 @@ def sync(write=False, verify_against=None):
     records = {}
     refreshed = {}
     for key, (package, wheels) in sorted(packages.items()):
-        candidate = manifest['packages'][key] if verify_against else None
+        candidate = manifest['packages'][key] if verify_against is not None else None
         if candidate and 'wheel_evidence' not in candidate:
             candidate = None
         records[key], refreshed[key] = refresh(key, package, wheels, previous, files[key], candidate)
@@ -471,7 +477,7 @@ def sync(write=False, verify_against=None):
     if not raw or json.loads(raw) != result:
         changes[manifest_path] = (json.dumps(result, indent=2) + '\n').encode()
         require(len(changes[manifest_path]) <= LIMIT, 'oversized Python CLI manifest')
-    if verify_against:
+    if verify_against is not None:
         require(not changes, 'Python CLI evidence differs from reviewed base or verified wheels')
     else:
         publish(target, changes)

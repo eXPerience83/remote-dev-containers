@@ -93,6 +93,11 @@ class Notices(unittest.TestCase):
                 patch.object(module.urllib.request, 'build_opener', side_effect=AssertionError('passive network')):
             module.main()
 
+    def test_explicit_empty_base_is_not_an_offline_check(self):
+        with patch.object(sys, 'argv', ['sync-python-cli-notices', '--verify-against', '']), \
+                self.assertRaisesRegex(ValueError, 'invalid baseline'):
+            module.main()
+
     def test_real_evidence_check_is_offline(self):
         root, _ = self.fixture()
         self.check(root)
