@@ -290,56 +290,57 @@ def retire(snapshots, summary, identities, pins, read_json, fresh, apply=False):
 
 def apply_lifecycle_batch(plan, approved, selection, inventories, runtime_graph,
                           fresh, check_quiet, check_pins, check_referrers,
-                          request, registry_absent):
-    """Apply an explicitly selected batch of isolated Runtime PR roots.
+                          request, registry_absent, package=PACKAGE):
+    """Apply one package's ordered candidates against a freshly checked snapshot.
 
-    Callers must separately authenticate the owner, confirm external references,
-    and verify a successful preview. Only this narrow initial batch is supported;
-    children, attestations, Base and uncertain Edge versions remain untouched.
+    The caller must enforce a maintenance window, verify external references and
+    recompute the Base plan after Runtime. DELETE outcomes are never retried.
     """
     from copy import deepcopy
 
+    require(package in {"remote-dev", "remote-dev-base"}, "invalid package")
     require(isinstance(plan, dict) and isinstance(approved, str) and HEX.fullmatch(approved),
-            "invalid lifecycle approval")
+            "invalid lifecycle plan hash")
     payload = {key: value for key, value in plan.items() if key not in {"generated_at", "plan_sha256"}}
     calculated = hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     require(hmac.compare_digest(calculated, approved)
-            and hmac.compare_digest(plan.get("plan_sha256", ""), approved),
-            "lifecycle plan hash mismatch")
-    require(isinstance(selection, list) and 0 < len(selection) <= 50
-            and all(type(value) is int and value > 0 for value in selection)
+            and hmac.compare_digest(plan.get("plan_sha256", ""), approved), "lifecycle plan hash mismatch")
+    require(isinstance(selection, list) and all(type(value) is int and value > 0 for value in selection)
             and len(set(selection)) == len(selection), "invalid lifecycle selection")
-    require(plan.get("summary", {}).get(PACKAGE, {}).get("graph_complete") is True,
-            "Runtime graph incomplete")
+    require(plan.get("summary", {}).get(package, {}).get("graph_complete") is True,
+            "package graph incomplete")
     candidates = {row["version_id"]: row for row in plan.get("candidates", [])
-                  if row.get("package") == PACKAGE}
+                  if row.get("package") == package}
     require(all(vid in candidates for vid in selection), "selection is not eligible")
-    batch = [candidates[vid] for vid in selection]
-    for row in batch:
-        digest = row.get("digest")
-        require(row.get("status") == "CANDIDATE" and row.get("reason") == "expired-closed-pr"
-                and row.get("object_type") in {"oci-index", "image-manifest"}
-                and graph.is_digest(digest)
-                and not runtime_graph["incoming_from"].get(digest)
-                and not runtime_graph["artifacts_for"].get(digest)
-                and digest not in runtime_graph["subject_of"], "selection is not an isolated PR root")
-        record = inventories[PACKAGE].get(digest)
-        require(record is not None and record["version_id"] == row["version_id"]
-                and list(record["tags"]) == row["tags"], "selection identity changed")
-    batch.sort(key=lambda row: row["deletion_order"])
+    batch = sorted((candidates[vid] for vid in selection), key=lambda row: row["deletion_order"])
+    selected_digests = {row["digest"] for row in batch}
+    removed = set()
     expected = deepcopy(inventories)
     check_quiet()
     require(fresh() == expected, "inventory changed before retirement")
     check_pins()
     for row in batch:
+        digest = row.get("digest")
+        require(row.get("status") == "CANDIDATE" and graph.is_digest(digest), "invalid candidate")
+        record = expected[package].get(digest)
+        require(record is not None and record["version_id"] == row["version_id"]
+                and list(record["tags"]) == row["tags"], "selection identity changed")
+        incoming = runtime_graph["incoming_from"].get(digest, set())
+        require(incoming <= removed, "candidate still referenced by an active manifest")
+        artifacts = runtime_graph["artifacts_for"].get(digest, set())
+        require(artifacts <= selected_digests, "candidate has retained attestations")
+        subject = runtime_graph["subject_of"].get(digest)
+        require(not subject or subject in removed or subject not in inventories[package],
+                "candidate subject has not yet been retired")
         check_quiet()
         require(fresh() == expected, "inventory changed before retirement")
-        require(check_referrers(row["digest"]), "referrer evidence changed")
+        require(check_referrers(digest), "referrer evidence changed")
         check_quiet()
         require(fresh() == expected, "inventory changed before retirement")
         require(request("DELETE", row["version_id"]) == 204, "retirement not confirmed; stop")
-        del expected[PACKAGE][row["digest"]]
-        require(request("GET", row["version_id"]) == 404 and registry_absent(row["digest"]),
+        del expected[package][digest]
+        removed.add(digest)
+        require(request("GET", row["version_id"]) == 404 and registry_absent(digest),
                 "retired identity still accessible; stop without retry")
         require(fresh() == expected, "inventory changed after retirement")
         check_pins()

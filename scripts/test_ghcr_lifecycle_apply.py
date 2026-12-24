@@ -52,6 +52,34 @@ class LifecycleApplyTests(unittest.TestCase):
         self.assertEqual(calls, [('DELETE', 123), ('GET', 123)])
         self.assertEqual(actual['remote-dev-base'], original['remote-dev-base'])
 
+    def test_base_parent_and_child_are_retired_in_dependency_order(self):
+        parent, child = digest('base-parent'), digest('base-child')
+        rows = [dict(package='remote-dev-base', version_id=version_id, digest=d,
+                     tags=[], status='CANDIDATE', reason='older-than-30-days',
+                     object_type='oci-index' if d == parent else 'image-manifest', deletion_order=order)
+                for d, version_id, order in ((parent, 200, 1), (child, 201, 2))]
+        plan = dict(schema=2, revision='a' * 40,
+                    summary={'remote-dev-base': {'graph_complete': True}},
+                    candidates=rows, protected=[], hold=[])
+        plan['plan_sha256'] = hashlib.sha256(json.dumps(plan, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+        plan['generated_at'] = '2026-01-01T00:00:00Z'
+        inventory = {'remote-dev': {}, 'remote-dev-base': {
+            parent: {'version_id': 200, 'tags': ()}, child: {'version_id': 201, 'tags': ()}}}
+        actual = copy.deepcopy(inventory)
+        dependencies = {'incoming_from': {parent: set(), child: {parent}},
+                        'artifacts_for': {}, 'subject_of': {}}
+        calls = []
+        def request(method, version_id):
+            calls.append((method, version_id))
+            if method == 'DELETE':
+                del actual['remote-dev-base'][parent if version_id == 200 else child]
+                return 204
+            return 404
+        retirement.apply_lifecycle_batch(plan, plan['plan_sha256'], [201, 200], inventory,
+            dependencies, lambda: copy.deepcopy(actual), lambda: None, lambda: None,
+            lambda _: True, request, lambda _: True, package='remote-dev-base')
+        self.assertEqual(calls, [('DELETE', 200), ('GET', 200), ('DELETE', 201), ('GET', 201)])
+
     def test_rejects_bad_hash_unknown_ids_and_dependency(self):
         for variant in ('hash', 'selection', 'incoming', 'attestation'):
             with self.subTest(variant=variant):

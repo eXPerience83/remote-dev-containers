@@ -137,7 +137,7 @@ class GhcrLifecycleTests(unittest.TestCase):
             "remote-dev": {d: img_manifest([digest("l" + str(i))]) for i, d in enumerate((d1, d2, d3, d4))},
             "remote-dev-base": {},
         }
-        referrers = {"remote-dev": {d1: "api-empty"}, "remote-dev-base": {}}
+        referrers = {"remote-dev": {d1: "api-empty", d2: "api-empty"}, "remote-dev-base": {}}
         edge_runs = [
             {"head_sha": sha_old_expired, "status": "completed", "conclusion": "success", "updated_at": "2026-12-01T00:00:00Z"},
             {"head_sha": sha_old_window, "status": "completed", "conclusion": "success", "updated_at": "2026-12-05T00:00:00Z"},
@@ -146,57 +146,40 @@ class GhcrLifecycleTests(unittest.TestCase):
         ]
         plan = lc.classify_lifecycle(inventories, manifests, referrers=referrers, edge_runs=edge_runs, now=NOW)
         res = by_digest(plan, "remote-dev")
-        self.assertEqual((res[d1]["status"], res[d1]["reason"]), (lc.HOLD, "unknown-supersession-date"))
-        self.assertEqual((res[d2]["status"], res[d2]["reason"]), (lc.PROTECTED, "edge-retention-window"))
+        self.assertEqual((res[d1]["status"], res[d1]["reason"]), (lc.CANDIDATE, "older-than-30-days"))
+        self.assertEqual((res[d2]["status"], res[d2]["reason"]), (lc.CANDIDATE, "older-than-30-days"))
         self.assertEqual((res[d3]["status"], res[d3]["reason"]), (lc.PROTECTED, "rollback-pin"))
         self.assertEqual((res[d4]["status"], res[d4]["reason"]), (lc.PROTECTED, "current-edge"))
 
-    def test_exact_7_and_14_day_boundaries(self):
-        sha_14_exact = "a" * 40
-        sha_14_minus_1s = "b" * 40
-        sha_next = "c" * 40
-        sha_cur = "d" * 40
-        d_e_exact, d_e_under = digest("e_exact"), digest("e_under")
-        d_e_next, d_e_cur = digest("e_next"), digest("e_cur")
-        d_p_exact, d_p_under = digest("p_exact"), digest("p_under")
+    def test_published_latest_main_is_protected(self):
+        sha = 'a' * 40
+        image = digest('main-image')
+        inventories = {'remote-dev': {image: make_rec(1, image, ['sha-' + sha])},
+                       'remote-dev-base': {}}
+        manifests = {'remote-dev': {image: img_manifest([digest('layer')])},
+                     'remote-dev-base': {}}
+        plan = lc.classify_lifecycle(inventories, manifests, latest_main_sha=sha, now=NOW)
+        self.assertEqual(by_digest(plan, 'remote-dev')[image]['reason'], 'latest-successful-main')
 
-        t_14_exact = (NOW - timedelta(days=14)).strftime("%Y-%m-%dT%H:%M:%SZ")
-        t_14_under = (NOW - timedelta(days=14) + timedelta(seconds=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
-        t_7_exact = (NOW - timedelta(days=7)).strftime("%Y-%m-%dT%H:%M:%SZ")
-        t_7_under = (NOW - timedelta(days=7) + timedelta(seconds=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-        inventories = {
-            "remote-dev": {
-                d_e_exact: make_rec(1, d_e_exact, [f"sha-{sha_14_exact}"]),
-                d_e_under: make_rec(2, d_e_under, [f"sha-{sha_14_minus_1s}"]),
-                d_e_next: make_rec(3, d_e_next, [f"sha-{sha_next}"]),
-                d_e_cur: make_rec(4, d_e_cur, [f"sha-{sha_cur}"]),
-                d_p_exact: make_rec(5, d_p_exact, ["candidate-pr-10-111111111111"]),
-                d_p_under: make_rec(6, d_p_under, ["candidate-pr-11-222222222222"]),
-            },
-            "remote-dev-base": {},
+    def test_exact_30_day_boundary_and_missing_timestamp(self):
+        exact, recent, old, missing = (digest(name) for name in ("exact", "recent", "old", "missing"))
+        def timestamp(delta):
+            return (NOW - delta).strftime("%Y-%m-%dT%H:%M:%SZ")
+        records = {
+            exact: make_rec(1, exact, [], timestamp(timedelta(days=30))),
+            recent: make_rec(2, recent, [], timestamp(timedelta(days=30) - timedelta(seconds=1))),
+            old: make_rec(3, old, [], timestamp(timedelta(days=30, seconds=1))),
+            missing: make_rec(4, missing, [], ""),
         }
-        manifests = {
-            "remote-dev": {d: img_manifest([digest("bl:" + d)]) for d in inventories["remote-dev"]},
-            "remote-dev-base": {},
-        }
-        edge_runs = [
-            {"head_sha": sha_14_exact, "status": "completed", "conclusion": "success", "updated_at": "2026-12-01T00:00:00Z"},
-            {"head_sha": sha_14_minus_1s, "status": "completed", "conclusion": "success", "updated_at": t_14_exact},
-            {"head_sha": sha_next, "status": "completed", "conclusion": "success", "updated_at": t_14_under},
-            {"head_sha": sha_cur, "status": "completed", "conclusion": "success", "updated_at": NOW.strftime("%Y-%m-%dT%H:%M:%SZ")},
-        ]
-        prs = {
-            10: {"number": 10, "state": "closed", "verified_prefixes": ["111111111111", "222222222222", "aaaaaaaaaaaa", "bbbbbbbbbbbb", "cccccccccccc", "dddddddddddd", "eeeeeeeeeeee", "abcdabcdabcd"], "closed_at": t_7_exact},
-            11: {"number": 11, "state": "closed", "verified_prefixes": ["111111111111", "222222222222", "aaaaaaaaaaaa", "bbbbbbbbbbbb", "cccccccccccc", "dddddddddddd", "eeeeeeeeeeee", "abcdabcdabcd"], "closed_at": t_7_under},
-        }
-        referrers = {"remote-dev": {d_e_exact: "api-empty", d_p_exact: "api-empty"}, "remote-dev-base": {}}
-        plan = lc.classify_lifecycle(inventories, manifests, referrers=referrers, edge_runs=edge_runs, prs=prs, now=NOW)
-        res = by_digest(plan, "remote-dev")
-        self.assertEqual(res[d_e_exact]["status"], lc.HOLD)
-        self.assertEqual(res[d_e_under]["status"], lc.PROTECTED)
-        self.assertEqual(res[d_p_exact]["status"], lc.CANDIDATE)
-        self.assertEqual(res[d_p_under]["status"], lc.PROTECTED)
+        docs = {d: img_manifest([digest(d)]) for d in records}
+        plan = lc.classify_lifecycle({"remote-dev": records, "remote-dev-base": {}},
+            {"remote-dev": docs, "remote-dev-base": {}},
+            referrers={"remote-dev": {old: "api-empty"}}, now=NOW)
+        result = by_digest(plan, "remote-dev")
+        self.assertEqual(result[exact]["status"], lc.PROTECTED)
+        self.assertEqual(result[recent]["status"], lc.PROTECTED)
+        self.assertEqual(result[old]["status"], lc.CANDIDATE)
+        self.assertEqual(result[missing]["reason"], "missing-created-at")
 
     def test_pr_open_closed_window_expired_and_alias_protection(self):
         d_open = digest("pr-open")
@@ -223,12 +206,12 @@ class GhcrLifecycleTests(unittest.TestCase):
             2: {"number": 2, "state": "closed", "verified_prefixes": ["111111111111", "222222222222", "aaaaaaaaaaaa", "bbbbbbbbbbbb", "cccccccccccc", "dddddddddddd", "eeeeeeeeeeee", "abcdabcdabcd"], "closed_at": "2026-12-20T00:00:00Z"},
             3: {"number": 3, "state": "closed", "verified_prefixes": ["111111111111", "222222222222", "aaaaaaaaaaaa", "bbbbbbbbbbbb", "cccccccccccc", "dddddddddddd", "eeeeeeeeeeee", "abcdabcdabcd"], "closed_at": "2026-12-01T00:00:00Z"},
         }
-        referrers = {"remote-dev": {d_exp: "api-empty"}, "remote-dev-base": {}}
+        referrers = {"remote-dev": {d_exp: "api-empty", d_win: "api-empty"}, "remote-dev-base": {}}
         plan = lc.classify_lifecycle(inventories, manifests, referrers=referrers, prs=prs, pins={d_pin}, now=NOW)
         res = by_digest(plan, "remote-dev")
         self.assertEqual((res[d_open]["status"], res[d_open]["reason"]), (lc.PROTECTED, "open-pr"))
-        self.assertEqual((res[d_win]["status"], res[d_win]["reason"]), (lc.PROTECTED, "pr-retention-window"))
-        self.assertEqual((res[d_exp]["status"], res[d_exp]["reason"]), (lc.CANDIDATE, "expired-closed-pr"))
+        self.assertEqual((res[d_win]["status"], res[d_win]["reason"]), (lc.CANDIDATE, "older-than-30-days"))
+        self.assertEqual((res[d_exp]["status"], res[d_exp]["reason"]), (lc.CANDIDATE, "older-than-30-days"))
         self.assertEqual((res[d_aliased]["status"], res[d_aliased]["reason"]), (lc.PROTECTED, "current-dev"))
         self.assertEqual((res[d_pin]["status"], res[d_pin]["reason"]), (lc.PROTECTED, "deployment-pin"))
 
@@ -304,9 +287,9 @@ class GhcrLifecycleTests(unittest.TestCase):
         # Base required by retained Runtime via layer-prefix match is PROTECTED
         self.assertEqual((base[d_base_child]["status"], base[d_base_child]["reason"]), (lc.PROTECTED, "required-base-image"))
         self.assertEqual((base[d_base_idx]["status"], base[d_base_idx]["reason"]), (lc.PROTECTED, "required-base-image"))
-        # SHA-only run history cannot prove which digest was superseded.
-        self.assertEqual(base[d_base_exp_idx]["status"], lc.HOLD)
-        self.assertEqual(base[d_base_exp_child]["status"], lc.PROTECTED)
+        # Old independent Base objects do not require Edge replacement history.
+        self.assertEqual(base[d_base_exp_idx]["status"], lc.CANDIDATE)
+        self.assertEqual(base[d_base_exp_child]["status"], lc.CANDIDATE)
 
     def test_untagged_with_refs_verified_orphan_and_unknown_object(self):
         d_parent = digest("parent")
@@ -344,7 +327,7 @@ class GhcrLifecycleTests(unittest.TestCase):
         del manifests["remote-dev"][d_unknown]
         plan2 = lc.classify_lifecycle(inventories, manifests, referrers=referrers, now=NOW)
         res2 = by_digest(plan2, "remote-dev")
-        self.assertEqual((res2[d_orphan]["status"], res2[d_orphan]["reason"]), (lc.HOLD, "unknown-publication-origin"))
+        self.assertEqual((res2[d_orphan]["status"], res2[d_orphan]["reason"]), (lc.CANDIDATE, "older-than-30-days"))
 
     def test_missing_index_child_fails_closed(self):
         root, missing, candidate = digest("root-missing"), digest("missing-child"), digest("candidate")
@@ -369,7 +352,7 @@ class GhcrLifecycleTests(unittest.TestCase):
                                      {"remote-dev": docs, "remote-dev-base": {}}, now=NOW)
         self.assertEqual(by_digest(plan, "remote-dev")[att]["status"], lc.PROTECTED)
 
-    def test_same_sha_rebuild_untagged_history_is_held(self):
+    def test_same_sha_rebuild_uses_age(self):
         old, current = digest("old-digest"), digest("new-digest")
         sha = "a" * 40
         records = {old: make_rec(1, old, []), current: make_rec(2, current, ["edge", "sha-" + sha])}
@@ -377,10 +360,10 @@ class GhcrLifecycleTests(unittest.TestCase):
         plan = lc.classify_lifecycle({"remote-dev": records, "remote-dev-base": {}},
                                      {"remote-dev": docs, "remote-dev-base": {}},
                                      referrers={"remote-dev": {old: "api-empty"}}, now=NOW)
-        self.assertEqual(by_digest(plan, "remote-dev")[old]["status"], lc.HOLD)
+        self.assertEqual(by_digest(plan, "remote-dev")[old]["status"], lc.CANDIDATE)
         self.assertEqual(by_digest(plan, "remote-dev")[current]["status"], lc.PROTECTED)
 
-    def test_old_sha_tag_without_digest_promotion_evidence_is_held(self):
+    def test_old_sha_tag_uses_age(self):
         old, current = digest("old-tagged-rebuild"), digest("current")
         sha, later = "a" * 40, "b" * 40
         records = {old: make_rec(1, old, ["sha-" + sha]),
@@ -395,7 +378,7 @@ class GhcrLifecycleTests(unittest.TestCase):
         plan = lc.classify_lifecycle({"remote-dev": records, "remote-dev-base": {}},
                                      {"remote-dev": docs, "remote-dev-base": {}},
                                      referrers={"remote-dev": {old: "api-empty"}}, edge_runs=runs, now=NOW)
-        self.assertEqual(by_digest(plan, "remote-dev")[old]["reason"], "unknown-supersession-date")
+        self.assertEqual(by_digest(plan, "remote-dev")[old]["reason"], "older-than-30-days")
 
     def test_unverified_pr_identity_and_double_404_are_held(self):
         pr, orphan = digest("unverified-pr"), digest("unverified-referrers")

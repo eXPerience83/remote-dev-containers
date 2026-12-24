@@ -314,6 +314,15 @@ def run_lifecycle_plan(pages_by_pkg, revision="", now=None, include_evidence=Fal
 
     releases = fetch_releases()
     edge_runs = fetch_edge_runs()
+    builds = read_json(["gh", "api", "--method", "GET",
+        "repos/eXPerience83/remote-dev-containers/actions/workflows/build-amd64.yml/runs?branch=main&status=success&per_page=1"],
+        30, "latest main build GET")
+    runs = builds.get("workflow_runs") if isinstance(builds, dict) else None
+    if not isinstance(runs, list) or not runs or not isinstance(runs[0].get("head_sha"), str):
+        raise ValueError("latest successful main build unavailable")
+    latest_main_sha = runs[0]["head_sha"]
+    if not re.fullmatch(r"[0-9a-f]{40}", latest_main_sha):
+        raise ValueError("invalid latest successful main SHA")
     prs = fetch_prs(pr_numbers)
     # The reviewed publisher emits candidate-pr-N-<12-hex source SHA>.
     # Query the repository commit association, not the final PR head; older
@@ -355,6 +364,7 @@ def run_lifecycle_plan(pages_by_pkg, revision="", now=None, include_evidence=Fal
         edge_runs=edge_runs,
         prs=prs,
         pins=PRESERVED_RUNTIME_PINS,
+        latest_main_sha=latest_main_sha,
         now=now or datetime.now(timezone.utc),
         revision=revision,
     )
@@ -363,13 +373,13 @@ def run_lifecycle_plan(pages_by_pkg, revision="", now=None, include_evidence=Fal
     return plan, inventories
 
 
-def lifecycle_request(method, version_id):
-    """Issue one explicitly selected Runtime request; never retry an uncertain DELETE."""
-    if method not in {"GET", "DELETE"} or type(version_id) is not int or version_id <= 0:
+def lifecycle_request(method, version_id, package="remote-dev"):
+    """Issue a package version request; never retry an uncertain DELETE."""
+    if package not in PACKAGES or method not in {"GET", "DELETE"} or type(version_id) is not int or version_id <= 0:
         raise ValueError("invalid lifecycle operation")
     try:
         proc = subprocess.run(["gh", "api", "--hostname", "github.com", "--method", method,
-                               "--include", f"users/eXPerience83/packages/container/remote-dev/versions/{version_id}"],
+                               "--include", f"users/eXPerience83/packages/container/{package}/versions/{version_id}"],
                               capture_output=True, timeout=60, check=False)
     except (OSError, subprocess.SubprocessError):
         raise ValueError("package request outcome unknown; stop without retry") from None
@@ -426,31 +436,40 @@ def main():
                     raise ValueError("invalid run identity")
                 quiet(read_json, revision, int(run_id))
             if args.retirement_apply:
-                if os.environ.get("GHCR_EXECUTE_CONFIRM") != "true":
-                    raise ValueError("explicit execution confirmation required")
-                raw_selection = os.environ.get("GHCR_SELECTED_IDS", "")
-                if not re.fullmatch(r"[1-9][0-9]*(?:,[1-9][0-9]*){0,49}", raw_selection):
-                    raise ValueError("invalid selected version IDs")
-                selected = [int(value) for value in raw_selection.split(",")]
                 plan, inventories, manifests, referrers, tags = run_lifecycle_plan(
                     pages_by_pkg, revision=revision, include_evidence=True)
                 verify_preview(read_json, revision, os.environ["GHCR_APPROVED_PLAN"],
                                os.environ.get("GHCR_PREVIEW_RUN", ""), run_id, lifecycle=True)
-                runtime_graph = _inspect_package_manifests(inventories["remote-dev"], manifests["remote-dev"])
-                if not PRESERVED_RUNTIME_PINS <= inventories["remote-dev"].keys():
-                    raise ValueError("recorded Runtime pin missing")
-                auth = graph.pull_token()
+                if plan["plan_sha256"] != os.environ["GHCR_APPROVED_PLAN"]:
+                    raise ValueError("inventory or plan changed since preview")
                 fresh = lambda: {pkg: parse_inventory_details(inventory(pkg))[0] for pkg in PACKAGES}
                 check_quiet = lambda: quiet(read_json, revision, int(run_id))
+                runtime_auth = graph.pull_token()
                 check_pins = lambda: verify_protected(PRESERVED_RUNTIME_PINS,
-                    lambda digest: graph.fetch_manifest(digest, auth))
-                check_referrers = lambda digest: graph.referrer_state(
-                    digest, tags["remote-dev"], auth) == referrers["remote-dev"].get(digest)
-                apply_lifecycle_batch(plan, os.environ["GHCR_APPROVED_PLAN"], selected, inventories,
-                                      runtime_graph, fresh, check_quiet, check_pins, check_referrers,
-                                      lifecycle_request, lambda digest: graph.get(
-                                          f"{graph.PREFIX}/manifests/{digest}", auth, graph.ACCEPT)[0] == 404)
-                print("Selected Runtime roots retired and verified.", flush=True)
+                    lambda digest: graph.fetch_manifest(digest, runtime_auth))
+                if not PRESERVED_RUNTIME_PINS <= inventories["remote-dev"].keys():
+                    raise ValueError("recorded Runtime pin missing")
+                for package in ("remote-dev", "remote-dev-base"):
+                    if package == "remote-dev-base":
+                        check_quiet()
+                        pages_by_pkg = {pkg: inventory(pkg) for pkg in PACKAGES}
+                        plan, inventories, manifests, referrers, tags = run_lifecycle_plan(
+                            pages_by_pkg, revision=revision, include_evidence=True)
+                    pkg_graph = _inspect_package_manifests(inventories[package], manifests[package])
+                    selected = [row["version_id"] for row in plan["candidates"]
+                                if row["package"] == package]
+                    repo = f"experience83/{package}"
+                    auth = graph.pull_token(repo=repo)
+                    def check_referrers(digest):
+                        state = graph.referrer_state(digest, tags[package], auth, repo=repo)
+                        return state == referrers[package].get(digest)
+                    apply_lifecycle_batch(plan, plan["plan_sha256"], selected, inventories,
+                                          pkg_graph, fresh, check_quiet, check_pins, check_referrers,
+                                          lambda method, vid: lifecycle_request(method, vid, package),
+                                          lambda digest: graph.get(
+                                              f"/v2/{repo}/manifests/{digest}", auth, graph.ACCEPT,
+                                              repo=repo)[0] == 404, package=package)
+                    print(f"{package}: {len(selected)} versions retired and verified", flush=True)
                 return 0
             plan, inventories = run_lifecycle_plan(pages_by_pkg, revision=revision)
             if args.output_dir:

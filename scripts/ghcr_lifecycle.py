@@ -9,8 +9,7 @@ import re
 
 import ghcr_runtime_graph as graph
 
-EDGE_RETENTION_DAYS = 14
-PR_RETENTION_DAYS = 7
+RETENTION_DAYS = 30
 
 PROTECTED = "PROTECTED"
 CANDIDATE = "CANDIDATE"
@@ -337,22 +336,8 @@ def _classify_tagged_roots(
 
         for sha in edge_shas:
             info = edge_info.get(sha)
-            if info is None:
-                _set_hold(classifications, digest, "unknown-supersession-date", ref=f"sha:{sha}")
-            elif info["role"] in {"current-edge", "rollback-pin"}:
+            if info and info["role"] in {"current-edge", "rollback-pin"}:
                 _set_protection(classifications, digest, info["role"], ref=f"edge:{sha}")
-            else:
-                age = now_dt - info["superseded_dt"]
-                if age < timedelta(days=EDGE_RETENTION_DAYS):
-                    _set_protection(
-                        classifications, digest, "edge-retention-window", ref=f"superseded:{info['superseded_at']}"
-                    )
-                    classifications[digest]["lifecycle_event_at"] = info["superseded_at"]
-                else:
-                    # A successful run identifies source, not the digest that
-                    # was promoted. Rebuilds of the same SHA can replace it at
-                    # a later time, so this timestamp cannot authorize removal.
-                    _set_hold(classifications, digest, "unknown-supersession-date", ref=f"sha:{sha}")
 
         if classifications.get(digest, {}).get("status") == PROTECTED:
             continue
@@ -375,25 +360,7 @@ def _classify_tagged_roots(
                 _set_protection(classifications, digest, "open-pr", ref=f"pr:{pr_num}")
                 classifications[digest]["pr_number"] = pr_num
             elif state == "closed":
-                closed_at = pr.get("closed_at")
-                if not isinstance(closed_at, str) or not closed_at:
-                    _set_hold(classifications, digest, "incomplete-reference-evidence", ref=f"pr:{pr_num}", pr_number=pr_num)
-                    continue
-                closed_dt = parse_iso_datetime(closed_at)
-                if (now_dt - closed_dt) < timedelta(days=PR_RETENTION_DAYS):
-                    _set_protection(
-                        classifications, digest, "pr-retention-window", ref=f"pr:{pr_num}"
-                    )
-                    classifications[digest]["pr_number"] = pr_num
-                    classifications[digest]["lifecycle_event_at"] = closed_at
-                elif digest not in classifications:
-                    classifications[digest] = {
-                        "status": CANDIDATE,
-                        "reason": "expired-closed-pr",
-                        "relevant_references": {f"pr:{pr_num}"},
-                        "pr_number": pr_num,
-                        "lifecycle_event_at": closed_at,
-                    }
+                pass  # Age, rather than the PR close date, determines eligibility.
             else:
                 _set_hold(classifications, digest, "incomplete-reference-evidence", ref=f"pr:{pr_num}", pr_number=pr_num)
 
@@ -404,7 +371,7 @@ def _classify_tagged_roots(
         if unknown_tags:
             _set_hold(classifications, digest, "unknown-publication-origin")
 
-        if digest not in classifications and (tags or version_like):
+        if digest not in classifications and tags and not (edge_shas or pr_tags):
             # Tagged with an unrecognized or unverified tag (e.g. forged vX.Y.Z without release)
             classifications[digest] = {
                 "status": HOLD,
@@ -603,6 +570,7 @@ def classify_lifecycle(
     edge_runs=(),
     prs=None,
     pins=(),
+    latest_main_sha=None,
     now=None,
     revision="",
 ):
@@ -640,6 +608,28 @@ def classify_lifecycle(
             pins_set,
             now_dt,
         )
+        # The latest successful main build is protected when a matching image
+        # was published under its immutable source-SHA tag.
+        if latest_main_sha and re.fullmatch(r"[0-9a-f]{40}", latest_main_sha):
+            for digest, rec in records.items():
+                if f"sha-{latest_main_sha}" in rec["tags"]:
+                    _set_protection(pkg_cls[package], digest, "latest-successful-main")
+        # Mark every sufficiently old, otherwise unclassified object before
+        # traversing references. Recent objects and unknown timestamps fail safe.
+        for digest, rec in records.items():
+            try:
+                created = parse_iso_datetime(rec.get("created_at"))
+            except (TypeError, ValueError):
+                _set_hold(pkg_cls[package], digest, "missing-created-at")
+                continue
+            if now_dt - created <= timedelta(days=RETENTION_DAYS):
+                _set_protection(pkg_cls[package], digest, "recent-version")
+            elif digest not in pkg_cls[package]:
+                pkg_cls[package][digest] = {
+                    "status": CANDIDATE, "reason": "older-than-30-days",
+                    "relevant_references": set(), "pr_number": None,
+                    "lifecycle_event_at": None,
+                }
         _propagate_closure(records, pkg_graphs[package], pkg_cls[package])
 
     # Finalize Runtime first so any Runtime moved to HOLD still protects its Base
@@ -751,8 +741,7 @@ def classify_lifecycle(
         "schema": 2,
         "revision": revision,
         "retention_policy": {
-            "edge_retention_days": EDGE_RETENTION_DAYS,
-            "pr_retention_days": PR_RETENTION_DAYS,
+            "minimum_age_days": RETENTION_DAYS,
         },
         "summary": summary_by_package,
         "candidates": candidates_out,
