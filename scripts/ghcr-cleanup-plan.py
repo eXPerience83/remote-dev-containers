@@ -493,11 +493,29 @@ def main():
             print(f"Verified absent {package}: {verified}", flush=True)
             return True
 
+        def check_identity(vid):
+            version = read_json(["gh", "api", "--method", "GET",
+                                 f"users/{OWNER}/packages/container/{package}/versions/{vid}"],
+                                30, "version identity GET")
+            records, _ = parse_inventory_details([[version]])
+            record = records.get(version.get("name"))
+            require(version.get("id") == vid and record is not None, "version identity changed")
+            return version["name"], record
+
+        def refresh_budget(current):
+            nonlocal runtime_auth, base_auth, auth
+            wait_budget(current)
+            runtime_auth = graph.pull_token()
+            base_auth = graph.pull_token(repo=base_repo) if extra["remote-dev-base"] else None
+            auth = runtime_auth if package == "remote-dev" else (
+                base_auth or graph.pull_token(repo=base_repo))
+
         if selected:
             result = apply_lifecycle_batch(plan, plan["plan_sha256"], selected, inventories,
                                            pkg_graph, fresh, check_quiet, check_pins, check_referrers,
                                            request, registry_absent, package=package,
-                                           check_candidate=current_pr_is_closed, wait_budget=wait_budget)
+                                           check_candidate=current_pr_is_closed, wait_budget=refresh_budget,
+                                           check_identity=check_identity, batch_size=10)
             print(f"{package}: retired={result['deleted']} skipped={result['skipped']}", flush=True)
         check_quiet()
         check_pins()
