@@ -420,8 +420,15 @@ def apply_lifecycle_batch(plan, approved, selection, inventories, runtime_graph,
         print(f"DELETE 204 {package} plan row {row['deletion_order']}", flush=True)
         del expected[package][digest]
         removed.add(digest)
-        require(request("GET", row["version_id"]) == 404 and registry_absent(digest),
-                "retired identity still accessible; stop without retry")
+        # Both endpoints can lag a successful mutation. Read only until
+        # absence is visible. The DELETE stays outside this bounded loop.
+        for delay in (0, 2, 5, 10):
+            if delay:
+                time.sleep(delay)
+            if request("GET", row["version_id"]) == 404 and registry_absent(digest):
+                break
+        else:
+            raise ValueError("retired identity still accessible; stop without retry")
         pending_readback += 1
         if pending_readback == batch_size:
             require(fresh() == expected, "inventory changed after retirement")
