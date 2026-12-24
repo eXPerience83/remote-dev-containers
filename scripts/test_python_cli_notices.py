@@ -60,6 +60,18 @@ class Notices(unittest.TestCase):
                 module.licenses(archive({'pkg.dist-info/METADATA': ('License-File: ' + name).encode(),
                                          'LICENSE': b'other'}))
 
+    def test_vendored_seed_metadata_does_not_compete_with_owner(self):
+        seed = {'seed.dist-info/METADATA': b'License-File: terms.txt',
+                'seed.dist-info/licenses/terms.txt': b'own',
+                'vendor/sub.dist-info/METADATA': b'License-Expression: BSD',
+                'vendor/sub.dist-info/licenses/LICENSE': b'vendored'}
+        self.assertEqual(module.licenses(archive({'seed.whl': archive(seed)})), {
+            'seed.whl/seed.dist-info/licenses/terms.txt': b'own',
+            'seed.whl/vendor/sub.dist-info/licenses/LICENSE': b'vendored'})
+        seed['other.dist-info/METADATA'] = b'License-Expression: MIT'
+        with self.assertRaisesRegex(ValueError, 'ambiguous METADATA'):
+            module.licenses(archive({'seed.whl': archive(seed)}))
+
     def test_zip_traversal_and_recursive_nesting_rejected(self):
         with self.assertRaises(ValueError):
             module.licenses(archive({'../LICENSE': b'bad'}))
@@ -90,7 +102,7 @@ class Notices(unittest.TestCase):
         # Model the checked-in inventory as the reviewed base, independently
         # of the caller's current branch and uncommitted changes.
         def git(*args):
-            subprocess.run(['git', *args], cwd=root, check=True)
+            subprocess.run(['git', *args], cwd=root, check=True, env=module.git_environment())
 
         git('init', '-q')
         git('add', 'third_party')
@@ -180,7 +192,7 @@ class Incremental(unittest.TestCase):
         self.calls.clear()
 
     def git(self, *args):
-        return subprocess.check_output(['git', *args], cwd=self.root, text=True).strip()
+        return subprocess.check_output(['git', *args], cwd=self.root, text=True, env=module.git_environment()).strip()
 
     def commit(self):
         self.git('add', '.')
@@ -361,6 +373,32 @@ class Incremental(unittest.TestCase):
         self.commit()
         module.sync(write=True)
         self.assertEqual(len(self.calls), 2)
+
+    def test_legacy_recovery_adds_declared_file_without_losing_reviewed_bytes(self):
+        wheel = self.wheel('b', 'any', meta='License-Expression: MIT\nLicense-File: terms.txt',
+                           **{'b-1.dist-info/licenses/terms.txt': b'additional'})
+        self.packages['b-1'][1][0] = wheel
+        manifest = json.loads(self.manifest.read_text())
+        old = manifest['packages']['b-1']
+        old['wheels'] = [wheel]
+        del old['wheel_evidence']
+        legacy = module.header(wheel, 'LICENSE') + b'original\r\n'
+        old['notices'] = {module.NOTICE: module.digest(legacy)}
+        self.notice('b-1').write_bytes(legacy)
+        self.manifest.write_text(json.dumps(manifest))
+        self.commit()
+        self.calls.clear()
+        module.sync(write=True)
+        self.assertEqual(self.calls, [])
+        self.notice('b-1').unlink()
+        module.sync(write=True)
+        self.assertEqual(self.calls, [wheel['url']])
+        self.assertIn(b'additional', self.notice('b-1').read_bytes())
+        module.sync(verify_against=self.base)
+        self.commit()
+        self.calls.clear()
+        module.sync(write=True)
+        self.assertEqual(self.calls, [])
 
     def test_changed_legacy_seed_requires_continuity(self):
         original = self.wheel('b', 'any', **{'embed/seed.whl': archive(

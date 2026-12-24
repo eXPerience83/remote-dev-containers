@@ -19,6 +19,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 RELATIVE = Path('third_party/components/python-clis')
 NOTICE = 'NOTICES.txt'
+NOTICE_NAMES = ('license', 'copying', 'notice', 'authors')
 LIMIT = 64 * 1024 * 1024
 
 
@@ -55,7 +56,9 @@ def download(wheel):
 
 
 def declared_files(wheel):
-    paths = [name for name in wheel.namelist() if name.endswith('.dist-info/METADATA')]
+    # A vendored package can carry its own nested dist-info directory.
+    paths = [name for name in wheel.namelist()
+             if name.count('/') == 1 and name.endswith('.dist-info/METADATA')]
     require(len(paths) <= 1, 'ambiguous METADATA')
     if not paths:
         return None, set()
@@ -93,7 +96,7 @@ def wheel_contents(data, prefix='', depth=0):
                 continue
             name = entry.filename
             basename = PurePosixPath(name).name.lower()
-            if name in declared or basename.startswith(('license', 'copying', 'notice', 'authors')):
+            if name in declared or basename.startswith(NOTICE_NAMES):
                 content = wheel.read(entry)
                 require(content.strip(), 'empty notice')
                 require(prefix + name not in result, 'duplicate notice')
@@ -158,7 +161,7 @@ def header(wheel, member):
     return f'\n===== {filename(wheel)}/{member} =====\n'.encode()
 
 
-def extract(key, wheel):
+def extract(key, wheel, legacy_blocks=None):
     data = download(wheel)
     members, msg = wheel_contents(data)
     require(msg is not None, 'missing METADATA: ' + key)
@@ -176,6 +179,11 @@ def extract(key, wheel):
         metadata['License-File'] = msg.get_all('License-File')
     require(license_value(metadata).strip() and not (
         'License-Expression' in metadata and 'License' in metadata), 'missing or conflicting license: ' + key)
+    if legacy_blocks is not None:
+        # The old extractor selected by basename, before License-File support.
+        legacy_blocks.append(b'\n'.join(header(wheel, name) + members[name]
+                                       for name in sorted(members)
+                                       if PurePosixPath(name).name.lower().startswith(NOTICE_NAMES)))
     block = b'\n'.join(header(wheel, name) + members[name] for name in sorted(members))
     return {'metadata': metadata, 'members': sorted(members), 'size': len(block), 'sha256': digest(block)}, block
 
@@ -192,13 +200,16 @@ def read_file(path):
     return path.read_bytes()
 
 
+def git_environment():
+    # Git repository overrides take precedence over cwd, including in hooks.
+    return {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
+
+
 def reviewed_manifest(revision):
     # A working-tree hash is not an independent reference for its own bytes.
     require(revision == 'HEAD' or re.fullmatch(r'[0-9a-f]{40}', revision), 'invalid baseline')
-    # Git repository overrides take precedence over cwd, including in hooks.
-    env = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
     data = subprocess.check_output(['git', 'show', f'{revision}:{RELATIVE}/manifest.json'],
-                                   cwd=ROOT, env=env)
+                                   cwd=ROOT, env=git_environment())
     manifest = json.loads(data)
     require(manifest['schema_version'] == 1, 'unsupported reviewed format')
     return manifest['packages']
@@ -267,6 +278,15 @@ def platform_identity(wheel):
     return arches.pop() if len(arches) == 1 else None
 
 
+def verify_legacy(key, old, entries, chunks, legacy_blocks):
+    # A migration can add declared files, but must reproduce the reviewed
+    # aggregate and terms from the very same verified wheels.
+    hashes = (digest(b'\n'.join(chunks)), digest(b'\n'.join(legacy_blocks)))
+    require(old['notices'] in ({NOTICE: value} for value in hashes)
+            and all(license_value(e['metadata']) == old['license'] for e in entries),
+            'legacy evidence requires review: ' + key)
+
+
 def check_delta(key, record, previous):
     # A new attribution is reviewable in the diff. Lost notices and changed
     # license terms require an explicit decision before refreshing the baseline.
@@ -278,12 +298,10 @@ def check_delta(key, record, previous):
         if prior_entries is None:
             # Only a changed legacy package needs its reviewed predecessor
             # extracted. Bind the recovered member list to the old notice bytes.
-            extracted = [extract(key, wheel) for wheel in old['wheels']]
+            legacy_blocks = []
+            extracted = [extract(key, wheel, legacy_blocks) for wheel in old['wheels']]
             prior_entries = [entry for entry, _ in extracted]
-            combined = b'\n'.join(block for _, block in extracted)
-            require(old['notices'] == {NOTICE: digest(combined)}
-                    and all(license_value(e['metadata']) == old['license'] for e in prior_entries),
-                    'legacy evidence requires review: ' + key)
+            verify_legacy(key, old, prior_entries, [block for _, block in extracted], legacy_blocks)
         matched = set()
         for wheel, entry in zip(record['wheels'], record['wheel_evidence']):
             # Match full tags first. A changed tag needs a unique predecessor
@@ -319,15 +337,17 @@ def refresh(key, package, wheels, previous, data, candidate=None):
             for w, entry, block in blocks(candidate or old, data or b''):
                 if reviewed.get(filename(w)) == (w, entry):
                     reusable[filename(w)] = (w, entry, block)
-        elif len(wheels) == 1 and old['wheels'] == wheels and data and old['notices'] == {NOTICE: digest(data)}:
+        elif (not candidate and len(wheels) == 1 and old['wheels'] == wheels
+              and data and old['notices'] == {NOTICE: digest(data)}):
             # One reviewed wheel owns the entire legacy file. Multi-wheel records
             # lost earlier metadata and need a one-time extraction of each wheel.
             return old, data
 
     entries, chunks = [], []
+    legacy_blocks = [] if old and 'wheel_evidence' not in old and old['wheels'] == wheels else None
     for wheel in wheels:
         cached = reusable.get(filename(wheel))
-        entry, block = cached[1:] if cached and cached[0] == wheel else extract(key, wheel)
+        entry, block = cached[1:] if cached and cached[0] == wheel else extract(key, wheel, legacy_blocks)
         entries.append(entry)
         chunks.append(block)
     metadata = entries[0]['metadata']
@@ -337,12 +357,12 @@ def refresh(key, package, wheels, previous, data, candidate=None):
     record = dict(name=package['name'], version=package['version'], license=license_text,
                   wheels=wheels, notices={NOTICE: digest(combined)}, wheel_evidence=entries)
     if old and old['wheels'] == wheels:
-        require(old['notices'] == record['notices'] and old['license'] == license_text,
-                'reviewed evidence contradicts exact wheel: ' + key)
         if 'wheel_evidence' in old:
             require(record == old, 'reviewed metadata contradicts exact wheel: ' + key)
-        elif len(wheels) == 1:
-            return old, combined
+        else:
+            verify_legacy(key, old, entries, chunks, legacy_blocks)
+            if len(wheels) == 1 and old['notices'] == record['notices']:
+                return old, combined
     else:
         check_delta(key, record, previous)
     return record, combined
