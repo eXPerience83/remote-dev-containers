@@ -169,6 +169,21 @@ class GhcrLifecycleTests(unittest.TestCase):
         self.assertEqual((res[d3]["status"], res[d3]["reason"]), (lc.PROTECTED, "rollback-pin"))
         self.assertEqual((res[d4]["status"], res[d4]["reason"]), (lc.PROTECTED, "current-edge"))
 
+    def test_latest_published_main_searches_past_unpublished_builds(self):
+        older, newest = "a" * 40, "b" * 40
+        tags = {"remote-dev": {"sha-" + older: digest("older")},
+                "remote-dev-base": {"sha-" + newest: digest("newest")}}
+        first = {"total_count": 102, "workflow_runs": [
+            {"id": i, "head_sha": "c" * 40} for i in range(1, 101)]}
+        second = {"total_count": 102, "workflow_runs": [
+            {"id": 101, "head_sha": newest}, {"id": 102, "head_sha": older}]}
+        with mock.patch.object(planner, "read_json", side_effect=[first, second]) as get:
+            self.assertEqual(planner.latest_published_main(tags), newest)
+            self.assertTrue(get.call_args_list[1].args[0][-1].endswith("&page=2"))
+        with mock.patch.object(planner, "read_json", side_effect=[first, dict(second, workflow_runs=[])]):
+            with self.assertRaisesRegex(ValueError, "incomplete main build listing"):
+                planner.latest_published_main(tags)
+
     def test_published_latest_main_is_protected(self):
         sha = 'a' * 40
         image = digest('main-image')

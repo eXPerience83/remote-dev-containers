@@ -336,6 +336,40 @@ def select_lifecycle_candidates(plan, package, approved_base):
                 or (row["version_id"], row["digest"]) in approved_base)]
 
 
+def latest_published_main(tags_by_pkg):
+    """Stop at the newest successful main build with a published SHA tag."""
+    published = {tag[4:] for tags in tags_by_pkg.values() for tag in tags
+                 if re.fullmatch(r"sha-[0-9a-f]{40}", tag)}
+    if not published:
+        return None
+    endpoint = ("repos/eXPerience83/remote-dev-containers/actions/workflows/"
+                "build-amd64.yml/runs?branch=main&status=success&per_page=100")
+    seen = set()
+    total = None
+    # GitHub limits filtered workflow-run listings to 1,000 results.
+    for page in range(1, 11):
+        data = read_json(["gh", "api", "--method", "GET", f"{endpoint}&page={page}"],
+                         30, "latest main build GET")
+        require(isinstance(data, dict) and type(data.get("total_count")) is int
+                and isinstance(data.get("workflow_runs"), list), "invalid main build listing")
+        if total is None:
+            total = data["total_count"]
+        runs = data["workflow_runs"]
+        require(data["total_count"] == total and len(runs) <= 100
+                and len(seen) + len(runs) <= total, "main build listing changed")
+        for run in runs:
+            require(isinstance(run, dict) and type(run.get("id")) is int
+                    and run["id"] not in seen and isinstance(run.get("head_sha"), str)
+                    and re.fullmatch(r"[0-9a-f]{40}", run["head_sha"]), "invalid main build identity")
+            seen.add(run["id"])
+            if run["head_sha"] in published:
+                return run["head_sha"]
+        if len(seen) == total and total < 1000:
+            return None
+        require(len(runs) == 100, "incomplete main build listing")
+    raise ValueError("main build history truncated before a published image was found")
+
+
 def run_lifecycle_plan(pages_by_pkg, revision="", now=None, include_evidence=False,
                        all_runtime_retained=False):
     inventories = {}
@@ -347,17 +381,7 @@ def run_lifecycle_plan(pages_by_pkg, revision="", now=None, include_evidence=Fal
 
     releases = fetch_releases()
     edge_runs = fetch_edge_runs()
-    builds = read_json(["gh", "api", "--method", "GET",
-        "repos/eXPerience83/remote-dev-containers/actions/workflows/build-amd64.yml/runs?branch=main&status=success&per_page=100"],
-        30, "latest main build GET")
-    runs = builds.get("workflow_runs") if isinstance(builds, dict) else None
-    require(isinstance(runs, list) and runs and all(
-        isinstance(run, dict) and isinstance(run.get("head_sha"), str)
-        and re.fullmatch(r"[0-9a-f]{40}", run["head_sha"]) for run in runs),
-        "latest successful main build unavailable")
-    latest_main_sha = next((run["head_sha"] for run in runs
-                           if any(f'sha-{run["head_sha"]}' in tags
-                                  for tags in tags_by_pkg.values())), None)
+    latest_main_sha = latest_published_main(tags_by_pkg)
     prs = fetch_open_prs()
 
     manifests = {}

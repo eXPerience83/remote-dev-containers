@@ -186,10 +186,11 @@ class LifecycleApplyTests(unittest.TestCase):
                 del actual["remote-dev"][root]
                 return 204
             return 200 if len(calls) == 2 else 404
+        registry = iter((False, True))
         with patch.object(retirement.time, "sleep"):
             self.run_batch(plan, inventory, graph, [123], request,
-                           fresh=lambda: copy.deepcopy(actual))
-        self.assertEqual(calls, ["DELETE", "GET", "GET"])
+                           fresh=lambda: copy.deepcopy(actual), absent=lambda digest: next(registry))
+        self.assertEqual(calls, ["DELETE", "GET", "GET", "GET"])
 
     def test_rejects_bad_hash_and_unknown_ids(self):
         for variant in ('hash', 'selection'):
