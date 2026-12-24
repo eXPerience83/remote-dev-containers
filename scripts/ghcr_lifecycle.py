@@ -299,7 +299,12 @@ def _propagate_closure(records, pkg_graph, classifications):
             if child not in records:
                 continue
             cur = classifications.get(child)
-            if cur is None or cur["status"] != PROTECTED:
+            if cur is not None and cur["status"] == HOLD:
+                # Preserve the uncertainty instead of relabelling it as a
+                # verified dependency when closure traverses a cycle.
+                cur["relevant_references"].add(parent)
+                queue.append(child)
+            elif cur is None or cur["status"] != PROTECTED:
                 _set_protection(classifications, child, "retained-parent-reference", ref=parent)
                 queue.append(child)
             else:
@@ -754,6 +759,10 @@ def classify_lifecycle(
         if row["package"] != "remote-dev-base":
             continue
         if row["status"] == PROTECTED and row["reason"] not in {"required-base-image", "retained-parent-reference"}:
+            continue
+        # A later replan cannot convert originally incomplete evidence into
+        # authorization, even when closure made the object PROTECTED.
+        if referrers.get("remote-dev-base", {}).get(row["digest"]) not in ABSENT_REFERRERS:
             continue
         if not row["published_at"] or now_dt - parse_iso_datetime(row["published_at"]) <= timedelta(days=RETENTION_DAYS):
             continue

@@ -263,6 +263,27 @@ class GhcrLifecycleTests(unittest.TestCase):
         self.assertEqual(timeline[rollback]['role'], 'rollback-pin')
         self.assertEqual(timeline[current]['role'], 'current-edge')
 
+    def test_hold_cycle_never_enters_reviewed_base_scope(self):
+        subject, att = digest('uncertain-base-subject'), digest('linked-base-attestation')
+        records = {subject: make_rec(1, subject, []), att: make_rec(2, att, [])}
+        manifests = {subject: img_manifest([digest('layer')]), att: att_manifest(subject)}
+        plan = lc.classify_lifecycle({'remote-dev': {}, 'remote-dev-base': records},
+            {'remote-dev': {}, 'remote-dev-base': manifests},
+            referrers={'remote-dev-base': {subject: 'referrers-unverified', att: 'api-empty'}}, now=NOW)
+        rows = by_digest(plan, 'remote-dev-base')
+        self.assertEqual(rows[subject]['status'], lc.HOLD)
+        self.assertNotIn((1, subject), {(r['version_id'], r['digest']) for r in plan['base_retirement_scope']})
+
+    def test_protected_base_with_incomplete_refs_not_in_scope(self):
+        runtime, base = digest('protected-runtime'), digest('unverified-base')
+        inv = {'remote-dev': {runtime: make_rec(1, runtime, ['stable'])},
+               'remote-dev-base': {base: make_rec(2, base, [])}}
+        docs = {'remote-dev': {runtime: img_manifest([digest('base-layer'), digest('extra')], base_digest=base)},
+                'remote-dev-base': {base: img_manifest([digest('base-layer')])}}
+        plan = lc.classify_lifecycle(inv, docs, referrers={'remote-dev-base': {base: 'referrers-unverified'}}, now=NOW)
+        self.assertEqual(by_digest(plan, 'remote-dev-base')[base]['status'], lc.PROTECTED)
+        self.assertNotIn((2, base), {(r['version_id'], r['digest']) for r in plan['base_retirement_scope']})
+
     def test_exact_30_day_boundary_and_missing_timestamp(self):
         exact, recent, old, missing = (digest(name) for name in ("exact", "recent", "old", "missing"))
         def timestamp(delta):
