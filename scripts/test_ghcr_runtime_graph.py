@@ -117,9 +117,17 @@ class GraphTests(unittest.TestCase):
         response = http.client.HTTPResponse(socket)
         response.begin()
         with patch.object(graph.urllib.request, "build_opener") as opener:
-            opener.return_value.open.return_value = response
+            opener.return_value.open.side_effect = [response, TimeoutError()]
             with self.assertRaisesRegex(ValueError, "^registry GET failed$"):
                 graph.get(f"{graph.PREFIX}/manifests/{digest(1)}", "Bearer test", graph.ACCEPT)
+
+    def test_retry_transport_error_only_for_registry_reads(self):
+        with patch.object(graph.urllib.request, "build_opener") as opener:
+            opener.return_value.open.side_effect = [
+                TimeoutError(), urllib.error.HTTPError(graph.HOST, 404, "missing", {}, None)]
+            self.assertEqual(graph.get(f"{graph.PREFIX}/manifests/{digest(1)}",
+                                       "Bearer test", graph.ACCEPT), (404, {}, b""))
+            self.assertEqual(opener.return_value.open.call_count, 2)
 
     def test_specific_http_status_preserved(self):
         with patch.object(graph.urllib.request, "build_opener") as opener:

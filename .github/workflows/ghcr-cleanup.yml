@@ -1,7 +1,6 @@
 name: GHCR cleanup
 
-# Manual, preview by default. Write permission is isolated to the explicitly
-# approved root-only apply job; no schedules, PATs or layer downloads.
+# Manual preview by default. Apply is owner-dispatched and processes Runtime before recalculating Base.
 on:
   workflow_dispatch:
     inputs:
@@ -10,7 +9,7 @@ on:
         type: boolean
         default: true
       retirement_mode:
-        description: Preview, diagnostic-only, or apply the exact approved root-only batch
+        description: Preview, diagnostic, or authorized lifecycle retirement
         type: choice
         options:
           - preview
@@ -18,15 +17,15 @@ on:
           - apply
         default: preview
       preview_run:
-        description: Successful preview workflow run ID (apply only)
+        description: Successful owner preview run ID for this exact main revision
         type: string
         default: ''
       approved_plan:
-        description: Exact SHA-256 printed by a successful preview (apply only)
+        description: Exact SHA-256 from the successful preview
         type: string
         default: ''
       external_refs_reviewed:
-        description: I verified external references, rollback, legal holds and paused publishers
+        description: I confirmed external references, pins, legal evidence and paused publishers
         type: boolean
         default: false
 
@@ -46,28 +45,6 @@ jobs:
       packages: read
       actions: read
     steps:
-      - name: Validate explicit retirement selection
-        if: inputs.retirement_mode == 'apply'
-        shell: bash
-        env:
-          GHCR_MODE: ${{ inputs.retirement_mode }}
-          GHCR_APPROVED_PLAN: ${{ inputs.approved_plan }}
-          GHCR_PREVIEW_RUN: ${{ inputs.preview_run }}
-          GHCR_EXTERNAL_REFS_REVIEWED: ${{ inputs.external_refs_reviewed }}
-          RUNTIME_REFERENCE_REVIEW: ${{ inputs.runtime_reference_review }}
-        run: |
-          set -euo pipefail
-          case "$GHCR_MODE" in
-            preview) ;;
-            apply)
-              if [[ "$GITHUB_RUN_ATTEMPT" != 1 || "$GHCR_EXTERNAL_REFS_REVIEWED" != true || "$RUNTIME_REFERENCE_REVIEW" != true || ! "$GHCR_PREVIEW_RUN" =~ ^[1-9][0-9]*$ || ! "$GHCR_APPROVED_PLAN" =~ ^[0-9a-f]{64}$ ]]; then
-                echo 'Apply requires a new owner dispatch, full review, exact preview hash and explicit confirmation.' >&2
-                exit 1
-              fi
-              ;;
-            *) exit 1 ;;
-          esac
-
       - name: Check local GHCR package metadata (read-only)
         shell: bash
         env:
@@ -153,13 +130,22 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GHCR_TRIGGERING_ACTOR: ${{ github.triggering_actor }}
-        run: python3 scripts/ghcr-cleanup-plan.py --runtime-reference-review --retirement-preview
+        run: python3 scripts/ghcr-cleanup-plan.py --runtime-reference-review --retirement-preview --output-dir ghcr-lifecycle-plan
+
+      - name: Upload read-only lifecycle plan artifacts
+        if: inputs.retirement_mode == 'preview' && inputs.runtime_reference_review
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ghcr-lifecycle-plan-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ghcr-lifecycle-plan/public-summary.json
+          retention-days: 14
+          if-no-files-found: error
 
   retirement-apply:
     needs: package-access
     if: github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && github.run_attempt == 1 && inputs.retirement_mode == 'apply' && inputs.external_refs_reviewed && inputs.runtime_reference_review
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 360
     permissions:
       contents: read
       actions: read
@@ -169,15 +155,13 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
       - name: Authenticate GHCR for manifest checks
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
-
-      - name: Revalidate exact approved batch and retire sequentially
+      - name: Revalidate and retire lifecycle candidates
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}

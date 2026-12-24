@@ -40,31 +40,38 @@ def is_digest(value):
     return isinstance(value, str) and DIGEST.fullmatch(value) is not None
 
 
-def get(path, auth, accept):
+def get(path, auth, accept, repo=REPO):
     """Fixed host, GET only; never forward credentials on redirects."""
-    require(path.startswith((PREFIX + "/", "/token?")), "invalid registry path")
+    prefix = f"/v2/{repo}"
+    require(path.startswith((prefix + "/", "/token?")), "invalid registry path")
     request = urllib.request.Request(HOST + path,
                                      headers={"Authorization": auth, "Accept": accept},
                                      method="GET")
-    try:
-        with urllib.request.build_opener(NoRedirect()).open(request, timeout=15) as response:
-            data = response.read(MAX_BYTES + 1)
-            require(len(data) <= MAX_BYTES, "registry response exceeds bound")
-            return response.status, response.headers, data
-    except urllib.error.HTTPError as exc:
-        if exc.code == 404:
-            return 404, {}, b""
-        raise ValueError(f"registry HTTP {exc.code}") from None
-    except (OSError, urllib.error.URLError, http.client.HTTPException):
-        raise ValueError("registry GET failed") from None
+    # A transport failure can interrupt a readback after a successful DELETE.
+    # Retry only the idempotent registry GET, never the mutation.
+    for attempt in range(2):
+        try:
+            with urllib.request.build_opener(NoRedirect()).open(request, timeout=15) as response:
+                data = response.read(MAX_BYTES + 1)
+                require(len(data) <= MAX_BYTES, "registry response exceeds bound")
+                return response.status, response.headers, data
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                return 404, {}, b""
+            if exc.code in {401, 403}:
+                raise ValueError(f"registry auth HTTP {exc.code}") from None
+            raise ValueError(f"registry HTTP {exc.code}") from None
+        except (OSError, urllib.error.URLError, http.client.HTTPException):
+            if attempt:
+                raise ValueError("registry GET failed") from None
 
 
-def pull_token():
+def pull_token(repo=REPO):
     actor, token = os.environ.get("GITHUB_ACTOR"), os.environ.get("GH_TOKEN")
     require(actor and token, "missing registry credentials")
     basic = base64.b64encode(f"{actor}:{token}".encode()).decode()
-    query = urllib.parse.urlencode({"service": "ghcr.io", "scope": f"repository:{REPO}:pull"})
-    status, _, raw = get("/token?" + query, "Basic " + basic, "application/json")
+    query = urllib.parse.urlencode({"service": "ghcr.io", "scope": f"repository:{repo}:pull"})
+    status, _, raw = get("/token?" + query, "Basic " + basic, "application/json", repo=repo)
     require(status == 200, "registry token request failed")
     doc = json.loads(raw)
     bearer = doc.get("token") if isinstance(doc, dict) else None
@@ -112,29 +119,62 @@ def manifest_refs(doc):
     return children, refs
 
 
-def fetch_manifest_document(digest, auth):
+def manifest_details(doc):
+    """Extract object_type, children, refs, layers, base_digest, and subject from a manifest."""
+    children, refs = manifest_refs(doc)
+    kind = doc["mediaType"]
+    annotations = doc.get("annotations") or {}
+    subject = descriptor(doc["subject"]) if "subject" in doc else None
+    layers = ()
+    base_digest = None
+    ref_digest = annotations.get("vnd.docker.reference.digest")
+    if isinstance(ref_digest, str) and is_digest(ref_digest) and subject is None:
+        subject = ref_digest
+    if (subject is not None or "artifactType" in doc
+            or annotations.get("vnd.docker.reference.type") == "attestation-manifest"):
+        object_type = "attestation"
+    elif kind in INDEX:
+        object_type = "oci-index"
+    else:
+        object_type = "image-manifest"
+        layers = tuple(layer["digest"] for layer in doc.get("layers", []))
+        candidate_base = annotations.get("org.opencontainers.image.base.digest")
+        if isinstance(candidate_base, str) and is_digest(candidate_base):
+            base_digest = candidate_base
+    return {
+        "object_type": object_type,
+        "children": children,
+        "refs": refs,
+        "layers": layers,
+        "base_digest": base_digest,
+        "subject": subject,
+    }
+
+
+def fetch_manifest_document(digest, auth, repo=REPO):
     require(is_digest(digest), "invalid manifest digest")
-    status, _, raw = get(f"{PREFIX}/manifests/{digest}", auth, ACCEPT)
+    status, _, raw = get(f"/v2/{repo}/manifests/{digest}", auth, ACCEPT, repo=repo)
     require(status == 200, "manifest missing")
     require("sha256:" + hashlib.sha256(raw).hexdigest() == digest, "manifest digest mismatch")
     return json.loads(raw)
 
 
-def fetch_manifest(digest, auth):
-    return manifest_refs(fetch_manifest_document(digest, auth))
+def fetch_manifest(digest, auth, repo=REPO):
+    return manifest_refs(fetch_manifest_document(digest, auth, repo=repo))
 
 
-def referrer_state(digest, tags, auth):
-    """OCI API or fallback tag; conservative even when fallback is absent."""
+def referrer_state(digest, tags, auth, repo=REPO):
+    """OCI API or fallback tag; distinguishes protocol absence from auth/transient errors."""
     require(is_digest(digest), "invalid referrer target")
-    status, headers, raw = get(f"{PREFIX}/referrers/{digest}", auth,
-                               "application/vnd.oci.image.index.v1+json")
+    prefix_path = f"/v2/{repo}"
+    status, headers, raw = get(f"{prefix_path}/referrers/{digest}", auth,
+                               "application/vnd.oci.image.index.v1+json", repo=repo)
     prefix = digest.replace(":", "-")
     related_tags = [tag for tag in tags if tag == prefix or tag.startswith(prefix + ".")]
     if related_tags:
         return "related-tag-present"
     if status == 404:
-        status, _, raw = get(f"{PREFIX}/manifests/{prefix}", auth, ACCEPT)
+        status, _, raw = get(f"{prefix_path}/manifests/{prefix}", auth, ACCEPT, repo=repo)
         if status == 404:
             # Older API/fallback missing is not proof of no other referrers.
             return "api-and-fallback-unavailable"

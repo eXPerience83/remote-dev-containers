@@ -68,6 +68,15 @@ class RetirementTests(unittest.TestCase):
                               self.quiet, self.referrers, self.inspect, self.request,
                               self.registry_absent)
 
+    def test_unreadable_retained_child_stops_retirement(self):
+        def inspect(digest_id):
+            if digest_id == self.child:
+                raise ValueError("manifest missing")
+            return {self.child}, {self.child}
+
+        with self.assertRaisesRegex(ValueError, "protected manifest closure unavailable"):
+            retirement.verify_protected({digest(50)}, inspect)
+
     def test_preview_is_stable_and_root_only(self):
         plan, roots = self.plan()
         self.assertEqual(plan, self.plan()[0])
@@ -249,6 +258,11 @@ class RetirementTests(unittest.TestCase):
             run.return_value = subprocess.CompletedProcess(
                 [], 0, "package-access\tFull read-only retirement preview\t2026-12-18T10:00:00Z GHCR_PREVIEW_APPROVAL=" + approved, "")
             retirement.verify_preview(read, self.revision, approved, "7", "8")
+            with self.assertRaisesRegex(ValueError, "receipt mismatch"):
+                retirement.verify_preview(read, self.revision, approved, "7", "8", lifecycle=True)
+            run.return_value = subprocess.CompletedProcess(
+                [], 0, "package-access\tFull read-only retirement preview\t2026-12-18T10:00:00Z GHCR_LIFECYCLE_PLAN_SHA256=" + approved, "")
+            retirement.verify_preview(read, self.revision, approved, "7", "8", lifecycle=True)
             run.return_value = subprocess.CompletedProcess(
                 [], 0, "package-access\tUNKNOWN STEP\t2026-12-18T10:00:00Z GHCR_PREVIEW_APPROVAL=" + approved, "")
             retirement.verify_preview(read, self.revision, approved, "7", "8")
