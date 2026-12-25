@@ -1,1 +1,3 @@
 third_party/components/remote-dev-ttyd-osc52/zmodem.js/ttyd-1.7.7.patch whitespace=-trailing-space
+# Preserve upstream line endings and whitespace in verbatim notice blocks.
+third_party/components/native/*-NOTICES.txt -text -whitespace

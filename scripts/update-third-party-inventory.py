@@ -4,14 +4,18 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
+import re
 import tempfile
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, NoReturn
+
+from standalone_artifact_common import expected_report
 
 ALLOWED_NOTICE_HOSTS = frozenset({"raw.githubusercontent.com"})
 MAX_NOTICE_BYTES = 2 * 1024 * 1024
@@ -176,9 +180,84 @@ def check_ttyd_native_notices(inventory: dict[str, Any], versions: dict[str, str
         fail(f"ttyd {version} native dependency notices require manual review")
 
 
+def check_notice_blocks(path: Path, data: bytes) -> None:
+    """Check original bytes, including CRLF and files without a final newline."""
+    separator = b"\n" + b"=" * 70 + b"\n"
+    _, marker, remaining = data.partition(separator)
+    if not marker:
+        fail(f"{path}: missing native notice blocks")
+    while remaining:
+        labels, marker, body = remaining.partition(b"\nSHA-256: ")
+        header, _, payload = body.partition(b"\n\n")
+        match = re.fullmatch(rb"([0-9a-f]{64}) \(([1-9][0-9]{0,8}) bytes\)", header)
+        if not labels or not marker or not match:
+            fail(f"{path}: malformed native notice block")
+        size = int(match[2])
+        if hashlib.sha256(payload[:size]).hexdigest().encode() != match[1]:
+            fail(f"{path}: notice hash mismatch for {labels.splitlines()[0]!r}")
+        tail = payload[size:]
+        if tail == b"\n":
+            return
+        if not tail.startswith(b"\n" + separator):
+            fail(f"{path}: incorrect native notice length")
+        remaining = tail[1 + len(separator):]
+    fail(f"{path}: incomplete native notice block")
+
+
+def check_native_notices(root: Path, inventory: dict[str, Any], versions: dict[str, str]) -> None:
+    """Use build pins before the upstream job refreshes the inspection report."""
+    components = {c["id"]: c for c in inventory["components"] if isinstance(c, dict) and "id" in c}
+    groups = {
+        "GO": ("github-cli", "actionlint", "shfmt", "yq"),
+        "RUST": ("mise", "uv", "codex-cli", "codex-code-mode-host"),
+        "NPM": ("npm-cli",),
+    }
+    # Inventories without any native tools have no supplemental evidence to check.
+    if not any(owner in components for ids in groups.values() for owner in ids) and "GH_VERSION" not in versions:
+        return
+    assets = expected_report(versions, root / "mise.lock")
+    for group, ids in groups.items():
+        relative = f"components/native/{group}-NOTICES.txt"
+        path = root / "third_party" / relative
+        for component_id in ids:
+            owner = "codex-cli" if component_id == "codex-code-mode-host" else component_id
+            notices = components.get(owner, {}).get("notices", [])
+            matches = [n for n in notices if isinstance(n, dict)
+                       and n.get("path") == relative and n.get("source") == "artifact"]
+            if len(matches) != 1:
+                fail(f"{owner}: missing artifact notice {relative}")
+        if path.is_symlink() or not path.is_file():
+            fail(f"missing native notices: {relative}")
+        data = path.read_bytes()
+        lines = data.split(b"\n", 8)
+        if group == "NPM":
+            version = versions.get("NPM_VERSION", "")
+            sri = matches[0].get("integrity", "")
+            header = [
+                f"Supplemental notices for npm {version}",
+                f"https://registry.npmjs.org/npm/-/npm-{version}.tgz",
+                sri,
+            ]
+            if (not re.fullmatch(r"sha512-[A-Za-z0-9+/]{86}==", sri)
+                    or lines[:3] != [line.encode() for line in header]):
+                fail(f"npm-cli: stale {relative} for npm {version}; review the exact tarball")
+            if matches[0].get("sha256") != hashlib.sha256(data).hexdigest():
+                fail(f"npm-cli: changed {relative}; review the supplement and its SHA-256")
+            continue
+        for index, component_id in enumerate(ids, start=3):
+            record = assets[component_id]
+            asset = record["architectures"]["amd64"]
+            identity = (f"{component_id} {record['version']}  sha256:{asset['asset_sha256']}"
+                        f"  {asset['asset_url']}")
+            if index >= len(lines) or lines[index] != identity.encode():
+                fail(f"{component_id}: stale {relative}; review embedded dependencies for {identity}")
+        check_notice_blocks(path, data)
+
+
 def check_inventory(root: Path, inventory: dict[str, Any], versions: dict[str, str]) -> None:
     """Check version alignment and repository-document source contracts."""
     check_ttyd_native_notices(inventory, versions)
+    check_native_notices(root, inventory, versions)
     seen_keys: set[str] = set()
     for component in inventory["components"]:
         if not isinstance(component, dict):
@@ -231,6 +310,7 @@ def check_inventory(root: Path, inventory: dict[str, Any], versions: dict[str, s
 def update_inventory(root: Path, inventory: dict[str, Any], versions: dict[str, str]) -> bool:
     """Refresh changed versions and their repository-preserved legal documents."""
     check_ttyd_native_notices(inventory, versions)
+    check_native_notices(root, inventory, versions)
     changed = False
     cli_manifest = root / "third_party/components/python-clis/manifest.json"
     if cli_manifest.exists():

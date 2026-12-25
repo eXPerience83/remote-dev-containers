@@ -81,3 +81,163 @@ def load_report(path: Path) -> dict[str, Any]:
     if not isinstance(components, list):
         fail(f"standalone artifact inspection report has no components array: {path}")
     return report
+
+
+def require_env(values: dict[str, str], key: str) -> str:
+    """Return one non-empty environment value."""
+    value = values.get(key)
+    if not value:
+        fail(f"required pin is missing from versions.env: {key}")
+    return value
+
+
+def load_uv_assets(lock_path: Path, expected_version: str) -> dict[str, dict[str, str]]:
+    """Read the exact uv URLs and checksums from mise.lock."""
+    try:
+        data = tomllib.loads(lock_path.read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError) as exc:
+        fail(f"cannot read valid {lock_path}: {exc}")
+
+    tools = data.get("tools")
+    entries = tools.get("uv") if isinstance(tools, dict) else None
+    if not isinstance(entries, list) or len(entries) != 1 or not isinstance(entries[0], dict):
+        fail("mise.lock must contain exactly one [[tools.uv]] record")
+    uv = entries[0]
+    if uv.get("version") != expected_version:
+        fail(
+            "uv version differs between versions.env and mise.lock: "
+            f"{expected_version} != {uv.get('version')}"
+        )
+
+    assets: dict[str, dict[str, str]] = {}
+    platform_keys = {
+        "amd64": "platforms.linux-x64",
+        "arm64": "platforms.linux-arm64",
+    }
+    for arch, platform_key in platform_keys.items():
+        platform = uv.get(platform_key)
+        if not isinstance(platform, dict):
+            fail(f"mise.lock has no uv platform record for {arch}")
+        url = platform.get("url")
+        checksum = platform.get("checksum")
+        if not isinstance(url, str) or not url.startswith("https://"):
+            fail(f"mise.lock has no valid uv URL for {arch}")
+        if not isinstance(checksum, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", checksum):
+            fail(f"mise.lock has no valid uv checksum for {arch}")
+        assets[arch] = {
+            "asset_url": url,
+            "asset_sha256": checksum.removeprefix("sha256:"),
+        }
+    return assets
+
+
+def expected_report(values: dict[str, str], lock_path: Path) -> dict[str, dict[str, Any]]:
+    """Build expected version, URL and digest records from repository pins."""
+    gh_version = require_env(values, "GH_VERSION")
+    codex_version = require_env(values, "CODEX_RELEASE_TAG")
+    ttyd_version = require_env(values, "TTYD_VERSION")
+    mise_version = require_env(values, "MISE_VERSION")
+    uv_version = require_env(values, "UV_VERSION")
+
+    return {
+        "github-cli": {
+            "version": gh_version,
+            "architectures": {
+                "amd64": {
+                    "asset_url": (
+                        f"https://github.com/cli/cli/releases/download/v{gh_version}/"
+                        f"gh_{gh_version}_linux_amd64.tar.gz"
+                    ),
+                    "asset_sha256": require_env(values, "GH_AMD64_SHA256"),
+                },
+                "arm64": {
+                    "asset_url": (
+                        f"https://github.com/cli/cli/releases/download/v{gh_version}/"
+                        f"gh_{gh_version}_linux_arm64.tar.gz"
+                    ),
+                    "asset_sha256": require_env(values, "GH_ARM64_SHA256"),
+                },
+            },
+        },
+        "codex-cli": {
+            "version": codex_version,
+            "architectures": {
+                "amd64": {
+                    "asset_url": (
+                        f"https://github.com/openai/codex/releases/download/{codex_version}/"
+                        "codex-x86_64-unknown-linux-musl.tar.gz"
+                    ),
+                    "asset_sha256": require_env(values, "CODEX_AMD64_SHA256"),
+                },
+                "arm64": {
+                    "asset_url": (
+                        f"https://github.com/openai/codex/releases/download/{codex_version}/"
+                        "codex-aarch64-unknown-linux-musl.tar.gz"
+                    ),
+                    "asset_sha256": require_env(values, "CODEX_ARM64_SHA256"),
+                },
+            },
+        },
+        "codex-code-mode-host": {
+            "version": codex_version,
+            "architectures": {
+                "amd64": {
+                    "asset_url": (
+                        f"https://github.com/openai/codex/releases/download/{codex_version}/"
+                        "codex-code-mode-host-x86_64-unknown-linux-musl.tar.gz"
+                    ),
+                    "asset_sha256": require_env(values, "CODEX_CODE_MODE_HOST_AMD64_SHA256"),
+                },
+                "arm64": {
+                    "asset_url": (
+                        f"https://github.com/openai/codex/releases/download/{codex_version}/"
+                        "codex-code-mode-host-aarch64-unknown-linux-musl.tar.gz"
+                    ),
+                    "asset_sha256": require_env(values, "CODEX_CODE_MODE_HOST_ARM64_SHA256"),
+                },
+            },
+        },
+        "ttyd": {
+            "version": ttyd_version,
+            "architectures": {
+                "amd64": {
+                    "asset_url": (
+                        f"https://github.com/tsl0922/ttyd/releases/download/{ttyd_version}/"
+                        "ttyd.x86_64"
+                    ),
+                    "asset_sha256": require_env(values, "TTYD_AMD64_SHA256"),
+                },
+                "arm64": {
+                    "asset_url": (
+                        f"https://github.com/tsl0922/ttyd/releases/download/{ttyd_version}/"
+                        "ttyd.aarch64"
+                    ),
+                    "asset_sha256": require_env(values, "TTYD_ARM64_SHA256"),
+                },
+            },
+        },
+        "mise": {
+            "version": mise_version,
+            "architectures": {
+                "amd64": {
+                    "asset_url": (
+                        f"https://github.com/jdx/mise/releases/download/v{mise_version}/"
+                        f"mise-v{mise_version}-linux-x64"
+                    ),
+                    "asset_sha256": require_env(values, "MISE_AMD64_SHA256"),
+                },
+                "arm64": {
+                    "asset_url": (
+                        f"https://github.com/jdx/mise/releases/download/v{mise_version}/"
+                        f"mise-v{mise_version}-linux-arm64"
+                    ),
+                    "asset_sha256": require_env(values, "MISE_ARM64_SHA256"),
+                },
+            },
+        },
+        "uv": {
+            "version": uv_version,
+            "architectures": load_uv_assets(lock_path, uv_version),
+        },
+        **locked_validation_assets(values, lock_path),
+    }
