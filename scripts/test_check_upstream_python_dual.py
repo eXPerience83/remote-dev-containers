@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import shutil
 import subprocess
 import tempfile
@@ -108,6 +109,48 @@ declare -A validation_versions=([YQ]=9.9.9 [SHFMT]=9.9.9 [ACTIONLINT]=9.9.9 [RUF
                             cwd=root, text=True, capture_output=True, check=True)
     if "npm-cli: 12.99.0 requires native notice review" not in result.stdout:
         raise AssertionError("missing targeted native review diagnostic")
+
+
+def test_locked_uv_resolver(body: str, root: Path) -> None:
+    """The write job must reject substituted metadata or bytes before extraction."""
+    start = body.index("# Bind the resolver to the reviewed lock")
+    end = body.index("# Reuse the verified mise binary", start)
+    fixture = """
+set -euo pipefail
+latest_uv=0.1.0
+curl_args=()
+workdir="$PWD"
+gh() { :; }
+release_sha256() { printf '%s' "$DIGEST"; }
+curl() { cp payload uv.tar.gz; }
+tar() { touch extracted; }
+"""
+    payload = b"reviewed resolver"
+    digest = hashlib.sha256(payload).hexdigest()
+    url = "https://github.com/astral-sh/uv/releases/download/0.1.0/uv-x86_64-unknown-linux-gnu.tar.gz"
+    with tempfile.TemporaryDirectory(prefix="upstream-uv-") as tmp:
+        work = Path(tmp)
+        (work / "scripts").mkdir()
+        shutil.copy(root / "scripts/standalone_artifact_common.py", work / "scripts")
+        lock = '[[tools.uv]]\nversion = "0.1.0"\n'
+        for platform in ("linux-x64", "linux-arm64"):
+            lock += (f'[tools.uv."platforms.{platform}"]\n'
+                     f'url = "{url}"\nchecksum = "sha256:{digest}"\n')
+        for locked_url, metadata, data, error in (
+            (url, digest, payload, ""),
+            (url, "0" * 64, b"changed", "digest differs from mise.lock"),
+            (url, digest, b"changed", "FAILED"),
+            (url.replace("github.com", "example.invalid"), digest, payload, "URL differs from mise.lock"),
+        ):
+            (work / "extracted").unlink(missing_ok=True)
+            (work / "payload").write_bytes(data)
+            (work / "mise.lock").write_text(lock.replace(url, locked_url))
+            result = subprocess.run(["bash"], input=f"DIGEST={metadata}\n" + fixture + body[start:end],
+                                    cwd=work, text=True, capture_output=True)
+            if (result.returncode == 0) != (not error) or (work / "extracted").exists() != (not error):
+                raise AssertionError(f"unexpected uv resolver result: {result}")
+            if error not in result.stderr + result.stdout:
+                raise AssertionError(f"missing uv diagnostic: {error}")
 
 
 def simulate_version_updates(
@@ -341,6 +384,7 @@ def main() -> int:
     root = parser.parse_args().root
     body = shell_step((root / ".github/workflows/check-upstream.yml").read_text(encoding="utf-8"))
     test_native_deferral(body, root)
+    test_locked_uv_resolver(body, root)
     validate_step(body)
     simulate_version_updates(body, root)
     simulate_post_update_pin_fixture(body, root)

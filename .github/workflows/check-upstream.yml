@@ -663,11 +663,24 @@ jobs:
             --metadata "$workdir/context7.json" \
             --write
 
-          # Native PyPI graph generation must use the selected exact uv resolver.
-          gh api "repos/astral-sh/uv/releases/tags/${latest_uv}" > "$workdir/uv.json"
+          # Bind the resolver to the reviewed lock before extracting or executing it.
           uv_asset=uv-x86_64-unknown-linux-gnu.tar.gz
-          uv_sha256="$(release_sha256 "$workdir/uv.json" "$uv_asset")"
-          curl "${curl_args[@]}" "https://github.com/astral-sh/uv/releases/download/${latest_uv}/${uv_asset}" -o "$workdir/uv.tar.gz"
+          uv_url="https://github.com/astral-sh/uv/releases/download/${latest_uv}/${uv_asset}"
+          uv_sha256="$(python3 -c '
+          from pathlib import Path
+          import sys
+          from scripts.standalone_artifact_common import load_uv_assets
+          asset = load_uv_assets(Path("mise.lock"), sys.argv[1])["amd64"]
+          if asset["asset_url"] != sys.argv[2]:
+              raise SystemExit("ERROR: uv resolver URL differs from mise.lock")
+          print(asset["asset_sha256"])
+          ' "$latest_uv" "$uv_url")"
+          gh api "repos/astral-sh/uv/releases/tags/${latest_uv}" > "$workdir/uv.json"
+          if [[ "$(release_sha256 "$workdir/uv.json" "$uv_asset")" != "$uv_sha256" ]]; then
+            echo "ERROR: uv resolver digest differs from mise.lock" >&2
+            exit 1
+          fi
+          curl "${curl_args[@]}" "$uv_url" -o "$workdir/uv.tar.gz"
           printf '%s  %s\n' "$uv_sha256" "$workdir/uv.tar.gz" | sha256sum -c -
           tar -xzf "$workdir/uv.tar.gz" -C "$workdir"
           export UV_BIN="$workdir/uv-x86_64-unknown-linux-gnu/uv"
