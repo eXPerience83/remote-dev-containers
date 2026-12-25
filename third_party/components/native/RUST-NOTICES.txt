@@ -44237,3 +44237,21 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ====================
 
+
+======================================================================
+codex | sha1_smol-1.0.1/AUTHORS
+SHA-256: 613ce6df827bdbab4f498700a141548396b6ff26488f263654159ada4b04f78e (32 bytes)
+
+- Armin Ronacher
+- Koka El Kiwi
+
+
+======================================================================
+codex | unicode-bidi-0.3.18/AUTHORS
+SHA-256: 1ff3a7c8519b29544bb28ba9b1e7502df0cb764051fb9a1172e60006aa2b8dcc (121 bytes)
+
+This software was written by the following people:
+
+Matt Brubeck <mbrubeck@limpet.net>
+Behnam Esfahbod <behnam@zwnj.org>
+
