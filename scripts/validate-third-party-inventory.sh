@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+build_inputs_only=false
+if [[ "${1:-}" == --build-inputs ]]; then
+  build_inputs_only=true
+  shift
+fi
 root="${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 inventory="$root/third_party/inventory.json"
 versions="$root/versions.env"
@@ -42,8 +47,14 @@ jq -e '
   )
 ' "$inventory" >/dev/null
 
+if [[ "$build_inputs_only" == true ]]; then
+  require_file "$versions"
+  case "${REMOTE_DEV_BUILD_ARCH:-}" in
+    amd64|arm64) ;;
+    *) echo "ERROR: expected an AMD64 or ARM64 build" >&2; exit 1 ;;
+  esac
+fi
 if [[ -s "$versions" ]]; then
-  python3 "$root/scripts/update-third-party-inventory.py" --check --root "$root"
   # shellcheck disable=SC1090
   source "$versions"
 
@@ -75,8 +86,7 @@ if [[ -s "$versions" ]]; then
   fi
 fi
 
-# Compare effective build arguments with the inventory even when the build
-# mounts the full pin set for native supplemental notice validation.
+# Compare effective build arguments before any downloaded executable can run.
 declare -A build_versions=(
   [GH_VERSION]="${REMOTE_DEV_GH_VERSION:-}"
   [TTYD_VERSION]="${REMOTE_DEV_TTYD_VERSION:-}"
@@ -84,12 +94,15 @@ declare -A build_versions=(
   [PLAYWRIGHT_MCP_VERSION]="${REMOTE_DEV_PLAYWRIGHT_MCP_VERSION:-}"
   [PYTHON_VERSION]="${REMOTE_DEV_PYTHON_VERSION:-}"
   [PYTHON_315_VERSION]="${REMOTE_DEV_PYTHON_315_VERSION:-}"
+  [NODE_VERSION]="${REMOTE_DEV_NODE_VERSION:-}"
   [NPM_VERSION]="${REMOTE_DEV_NPM_VERSION:-}"
   [UV_VERSION]="${REMOTE_DEV_UV_VERSION:-}"
 )
 for key in "${!build_versions[@]}"; do
   actual="${build_versions[$key]}"
-  [[ -n "$actual" ]] || continue
+  if [[ -z "$actual" && "$build_inputs_only" == false ]]; then
+    continue
+  fi
   expected="$(jq -er --arg key "$key" '.components[] | select(.version_key == $key) | .version' "$inventory")"
   if [[ "$actual" != "$expected" ]]; then
     echo "ERROR: effective $key is $actual but the inventory records $expected" >&2
@@ -97,10 +110,10 @@ for key in "${!build_versions[@]}"; do
   fi
 done
 
-if [[ -s "$versions" ]]; then
+if [[ -s "$versions" && "${REMOTE_DEV_BUILD_ARCH:-amd64}" == amd64 ]]; then
   for key in GH_AMD64_SHA256 MISE_AMD64_SHA256; do
     build_key="REMOTE_DEV_$key"
-    if [[ -n "${!build_key:-}" && "${!build_key}" != "${!key}" ]]; then
+    if [[ "$build_inputs_only" == true || -n "${!build_key:-}" ]] && [[ "${!build_key:-}" != "${!key}" ]]; then
       echo "ERROR: effective $key differs from the native notice pin" >&2
       exit 1
     fi
@@ -125,6 +138,15 @@ done < <(
     | .path
   ' "$inventory"
 )
+
+if [[ "$build_inputs_only" == true ]]; then
+  echo "Third-party build inputs: OK"
+  exit 0
+fi
+
+if [[ -s "$versions" ]]; then
+  python3 "$root/scripts/update-third-party-inventory.py" --check --root "$root"
+fi
 
 if [[ -f "$root/scripts/sync-python-cli-notices.py" && -d "$root/.mise/locks" ]]; then
   python3 "$root/scripts/sync-python-cli-notices.py"

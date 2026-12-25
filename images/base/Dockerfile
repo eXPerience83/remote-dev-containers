@@ -121,6 +121,24 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     && cut -f1-3 /usr/share/remote-dev/ubuntu-layer-notices.tsv > /usr/share/remote-dev/ubuntu-layer-sources.tsv \
     && rm -rf /var/lib/apt/lists/*
 
+# Compare the effective inputs before downloading tools, while Python is unavailable.
+RUN --mount=type=bind,source=scripts,target=/src/scripts,ro \
+    --mount=type=bind,source=third_party,target=/src/third_party,ro \
+    --mount=type=bind,source=versions.env,target=/src/versions.env,ro \
+    REMOTE_DEV_BUILD_ARCH="${TARGETARCH}" \
+    REMOTE_DEV_GH_VERSION="${GH_VERSION}" \
+    REMOTE_DEV_GH_AMD64_SHA256="${GH_AMD64_SHA256}" \
+    REMOTE_DEV_MISE_AMD64_SHA256="${MISE_AMD64_SHA256}" \
+    REMOTE_DEV_NODE_VERSION="${NODE_VERSION}" \
+    REMOTE_DEV_NPM_VERSION="${NPM_VERSION}" \
+    REMOTE_DEV_UV_VERSION="${UV_VERSION}" \
+    REMOTE_DEV_TTYD_VERSION="${TTYD_VERSION}" \
+    REMOTE_DEV_MISE_VERSION="${MISE_VERSION}" \
+    REMOTE_DEV_PLAYWRIGHT_MCP_VERSION="${PLAYWRIGHT_MCP_VERSION}" \
+    REMOTE_DEV_PYTHON_VERSION="${PYTHON_VERSION}" \
+    REMOTE_DEV_PYTHON_315_VERSION="${PYTHON_315_VERSION}" \
+    bash /src/scripts/validate-third-party-inventory.sh --build-inputs
+
 # GitHub CLI: exact release asset verified against a repository-controlled SHA-256.
 RUN case "${TARGETARCH}" in \
       amd64) gh_arch=amd64; expected_sha="$GH_AMD64_SHA256" ;; \
@@ -200,16 +218,6 @@ RUN --mount=type=bind,source=scripts,target=/src/scripts,ro \
     && UV_CACHE_DIR="$MISE_CACHE_DIR/uv" mise install --locked \
     && PATH="$MISE_DATA_DIR/installs/python/$PYTHON_VERSION/bin:$PATH" \
     PYTHONDONTWRITEBYTECODE=1 \
-    REMOTE_DEV_GH_VERSION="${GH_VERSION}" \
-    REMOTE_DEV_GH_AMD64_SHA256="${GH_AMD64_SHA256}" \
-    REMOTE_DEV_MISE_AMD64_SHA256="${MISE_AMD64_SHA256}" \
-    REMOTE_DEV_NPM_VERSION="${NPM_VERSION}" \
-    REMOTE_DEV_UV_VERSION="${UV_VERSION}" \
-    REMOTE_DEV_TTYD_VERSION="${TTYD_VERSION}" \
-    REMOTE_DEV_MISE_VERSION="${MISE_VERSION}" \
-    REMOTE_DEV_PLAYWRIGHT_MCP_VERSION="${PLAYWRIGHT_MCP_VERSION}" \
-    REMOTE_DEV_PYTHON_VERSION="${PYTHON_VERSION}" \
-    REMOTE_DEV_PYTHON_315_VERSION="${PYTHON_315_VERSION}" \
     bash /src/scripts/validate-third-party-inventory.sh \
     && npm_sri="$(jq -er --arg version "$NPM_VERSION" \
       '.components[] | select(.id == "npm-cli" and .version == $version) | .notices[] | select(.path == "components/native/NPM-NOTICES.txt") | .integrity' \

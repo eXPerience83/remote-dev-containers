@@ -205,12 +205,43 @@ class NativeNoticeTests(unittest.TestCase):
 
     def test_base_checks_inventory_with_locked_python_before_npm(self) -> None:
         dockerfile = (SCRIPT.resolve().parents[1] / "images/base/Dockerfile").read_text()
+        inputs = dockerfile.index("bash /src/scripts/validate-third-party-inventory.sh --build-inputs")
+        self.assertLess(inputs, dockerfile.index("https://github.com/cli/cli/releases/"))
+        self.assertLess(inputs, dockerfile.index("https://github.com/jdx/mise/releases/"))
         install = dockerfile.index("mise install --locked")
-        check = dockerfile.index("bash /src/scripts/validate-third-party-inventory.sh")
+        check = dockerfile.index("bash /src/scripts/validate-third-party-inventory.sh", install)
         self.assertLess(check, dockerfile.index("npm install --global"))
         self.assertIn('PATH="$MISE_DATA_DIR/installs/python/$PYTHON_VERSION/bin:$PATH"',
                       dockerfile[install:check])
         self.assertIn("/src/third_party/inventory.json", dockerfile[check:])
+
+    def test_preflight_checks_effective_inputs_before_python_is_available(self) -> None:
+        source = SCRIPT.resolve().parents[1]
+        shutil.copy(source / "versions.env", self.root)
+        # This context deliberately has no Python updater or mise installation.
+        command = ["bash", str(source / "scripts/validate-third-party-inventory.sh"),
+                   "--build-inputs", str(self.root)]
+        keys = ("GH_VERSION", "TTYD_VERSION", "MISE_VERSION", "PLAYWRIGHT_MCP_VERSION",
+                "PYTHON_VERSION", "PYTHON_315_VERSION", "NODE_VERSION", "NPM_VERSION",
+                "UV_VERSION", "GH_AMD64_SHA256", "MISE_AMD64_SHA256")
+        args = {f"REMOTE_DEV_{key}": self.pins[key] for key in keys}
+        args["REMOTE_DEV_BUILD_ARCH"] = "amd64"
+
+        def check(**overrides: str) -> subprocess.CompletedProcess[str]:
+            return subprocess.run(["env", *(f"{k}={v}" for k, v in (args | overrides).items()),
+                                   *command], check=False, capture_output=True, text=True)
+
+        self.assertEqual(check().returncode, 0)
+        self.assertNotEqual(check(REMOTE_DEV_BUILD_ARCH="").returncode, 0)
+        self.assertNotEqual(check(REMOTE_DEV_MISE_VERSION="").returncode, 0)
+        self.assertNotEqual(check(REMOTE_DEV_MISE_AMD64_SHA256="").returncode, 0)
+        for key in ("MISE_VERSION", "GH_AMD64_SHA256", "MISE_AMD64_SHA256"):
+            with self.subTest(key=key):
+                result = check(**{f"REMOTE_DEV_{key}": "changed"})
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(key, result.stderr)
+        self.assertEqual(check(REMOTE_DEV_BUILD_ARCH="arm64", REMOTE_DEV_GH_AMD64_SHA256="unused",
+                               REMOTE_DEV_MISE_AMD64_SHA256="unused").returncode, 0)
 
     def test_build_context_verifies_native_evidence_and_effective_args(self) -> None:
         source = SCRIPT.resolve().parents[1]
