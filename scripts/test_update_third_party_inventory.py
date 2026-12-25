@@ -222,14 +222,38 @@ class NativeNoticeTests(unittest.TestCase):
         for key in ("GH_AMD64_SHA256", "MISE_AMD64_SHA256", "NPM_VERSION"):
             with self.subTest(key=key):
                 result = subprocess.run(["env", f"REMOTE_DEV_{key}=changed", *command],
-                                        capture_output=True, text=True)
+                                        check=False, capture_output=True, text=True)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(key, result.stderr)
         path = self.native / "RUST-NOTICES.txt"
         path.write_bytes(path.read_bytes()[:-2] + b"X\n")
-        result = subprocess.run(command, capture_output=True, text=True)
+        result = subprocess.run(command, check=False, capture_output=True, text=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("RUST-NOTICES.txt", result.stderr)
+
+    def test_runtime_checks_both_codex_archives_against_inherited_notices(self) -> None:
+        source = SCRIPT.resolve().parents[1]
+        shutil.copy(source / "LICENSE", self.root)
+        codex = next(c for c in self.inventory["components"] if c["id"] == "codex-cli")
+        (self.third_party / "inventory.json").write_text(json.dumps({
+            "schema_version": 1, "components": [codex],
+        }))
+        (self.third_party / "BUILD-VERSIONS.env").write_text("TARGETARCH=amd64\n")
+        build = self.third_party / "CODEX-BUILD.env"
+        keys = ("CODEX_AMD64_SHA256", "CODEX_CODE_MODE_HOST_AMD64_SHA256")
+        original = "TARGETARCH=amd64\n" + "".join(
+            f"{key}={self.pins[key]}\n" for key in ("CODEX_RELEASE_TAG", *keys)
+        )
+        command = ["env", f"REMOTE_DEV_NOTICE_ROOT={self.root}", "REMOTE_DEV_NOTICE_IMAGE_SCOPE=final",
+                   "bash", str(source / "scripts/remote-dev-notices.sh"), "--check"]
+        build.write_text(original)
+        subprocess.run(command, check=True, capture_output=True)
+        for key in keys:
+            with self.subTest(key=key):
+                build.write_text(original.replace(self.pins[key], "0" * 64))
+                result = subprocess.run(command, check=False, capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("build identity differs from RUST-NOTICES.txt", result.stderr)
 
     def test_current_evidence_is_an_offline_no_op(self) -> None:
         with mock.patch.object(self.updater, "download_notice") as fetch, \

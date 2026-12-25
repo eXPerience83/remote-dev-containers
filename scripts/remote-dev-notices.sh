@@ -46,6 +46,31 @@ selected_scope() {
   esac
 }
 
+check_codex_notices() {
+  local build="$third_party_root/CODEX-BUILD.env"
+  local rust="$third_party_root/components/native/RUST-NOTICES.txt"
+  local component key version digest
+  # Runtime can select different archives from the ones reviewed in Base.
+  case "$(sed -n 's/^TARGETARCH=//p' "$build")" in
+    arm64) return 0 ;;
+    amd64) ;;
+    *) echo "ERROR: missing or unsupported Codex build architecture" >&2; return 1 ;;
+  esac
+  for component in codex-cli codex-code-mode-host; do
+    key=CODEX_AMD64_SHA256
+    if [[ "$component" == codex-code-mode-host ]]; then
+      key=CODEX_CODE_MODE_HOST_AMD64_SHA256
+    fi
+    if ! read -r _ version digest _ < <(head -n 7 "$rust" | grep "^$component ") ||
+      [[ ! "$digest" =~ ^sha256:[a-f0-9]{64}$ ]] ||
+      ! grep -Fxq "CODEX_RELEASE_TAG=$version" "$build" ||
+      ! grep -Fxq "$key=${digest#sha256:}" "$build"; then
+      echo "ERROR: $component build identity differs from RUST-NOTICES.txt" >&2
+      return 1
+    fi
+  done
+}
+
 check_notices() {
   local scope=""
   local source=""
@@ -109,6 +134,9 @@ check_notices() {
   for path in "${manifests[@]}"; do
     require_file "$path" || failed=1
   done
+  if [[ "$scope" == "final" ]]; then
+    check_codex_notices || failed=1
+  fi
 
   while IFS=$'\t' read -r key expected; do
     actual="$(
