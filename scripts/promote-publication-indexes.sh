@@ -18,16 +18,43 @@ fi
 case "$1" in
   edge)
     [[ "$identifier" =~ ^[a-f0-9]{40}$ ]] || exit 2
-    base_tags=(edge-amd64 "sha-$identifier")
-    runtime_tags=(edge edge-amd64 "sha-$identifier")
+    primary="sha-$identifier"
+    base_tags=(edge-amd64)
+    runtime_tags=(edge edge-amd64)
     ;;
   stable)
     [[ "$identifier" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || exit 2
-    base_tags=("$identifier" stable-amd64)
-    runtime_tags=("$identifier" stable stable-amd64 latest)
+    primary="$identifier"
+    base_tags=(stable-amd64)
+    runtime_tags=(stable stable-amd64 latest)
     ;;
   *) echo "ERROR: unknown publication channel" >&2; exit 2 ;;
 esac
+
+[[ "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ ]] || exit 2
+if [[ "$1" == edge ]]; then
+  [[ "$identifier" == "$GITHUB_SHA" ]] || exit 2
+fi
+
+# Both builds and all gates have completed. Only the exact validated indexes
+# can reach the registry, under their existing revision or release references.
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+for ref in "$base_ref" "$runtime_ref"; do
+  repository="${ref%@*}"
+  local_image="${repository##*/}:local"
+  [[ "$(docker image inspect "$local_image" --format '{{.Id}}')" == "${ref##*@}" ]] || exit 1
+  docker image tag "$local_image" "$repository:$primary"
+  [[ "$(docker image inspect "$repository:$primary" --format '{{.Id}}')" == "${ref##*@}" ]] || exit 1
+done
+
+export REMOTE_DEV_SOURCE_GUIDE="https://github.com/eXPerience83/remote-dev-containers/blob/$GITHUB_SHA/third_party/README.md#obtaining-third-party-source-files"
+for ref in "$base_ref" "$runtime_ref"; do
+  repository="${ref%@*}"
+  docker image push "$repository:$primary"
+  bash "$root/resolve-oci-platform-manifest.sh" "$ref" linux amd64 --wait-for-push
+  actual="$(docker buildx imagetools inspect "$repository:$primary" --format '{{json .Manifest.Digest}}' | jq -er '.')"
+  [[ "$actual" == "${ref##*@}" ]] || exit 1
+done
 
 promote() {
   local ref="$1" metadata="$2"
@@ -45,7 +72,7 @@ promote() {
     echo "ERROR: promotion of $ref returned digest $actual" >&2
     return 1
   fi
-  for tag in "$@"; do
+  for tag in "$primary" "$@"; do
     actual="$(docker buildx imagetools inspect "$repository:$tag" \
       --format '{{json .Manifest.Digest}}' | jq -er '.')"
     if [[ "$actual" != "$expected" ]]; then

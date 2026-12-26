@@ -353,9 +353,9 @@ Before the owner dispatch creates the **Git stable-version tag**, verify the exa
 
 **After creating the reviewed Git tag: stable-candidate gates, promotion and post-publication acceptance** (in that order):
 
-1. Build the separate stable base and runtime candidates and bind the index and exact runnable AMD64 manifest digests to the tagged source SHA, channel and version; run startup, authentication and isolation smoke tests on that candidate.
+1. Build the stable base and runtime candidates locally and bind the index and exact runnable AMD64 manifest digests to the tagged source SHA, channel and version; run startup, authentication and isolation smoke tests on that candidate.
 2. Verify notices and both SPDX documents, including supplemental Chromium package/file provenance, and validate both candidate-bound Trivy image reports with Ubuntu and language-package scan coverage. Reject fixable `CRITICAL` findings.
-3. Run the immutable SemVer tag/monotonic-stable promotion guard, then promote and read back all base/runtime registry aliases. Verify that the promoted OCI index contains the exact tested AMD64 child. Registry updates are non-atomic: a failed job can have moved some aliases, requiring human reconciliation by immutable digest.
+3. After checking both local indexes, their attestations and source availability, run the immutable SemVer tag/monotonic-stable promotion guard. Push the exact indexes under the version tags, then promote and read back all base/runtime aliases. Verify that the promoted OCI index contains the exact tested AMD64 child. Registry updates are non-atomic: a failed job can have moved some aliases, requiring human reconciliation by immutable digest.
 4. Independently reread all six aliases, create and verify the exact GitHub Release draft, then review and publish it manually in GitHub Releases; verify the published release and latest designation. If a tag exists without a completed release or promotion was partial, reconcile the recorded digests before a new attempt; never blindly rebuild, overwrite or rerun the historical publisher.
 5. Test the resulting stable image on TrueNAS under the operator's acceptance plan before declaring the release complete.
 

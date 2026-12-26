@@ -70,6 +70,22 @@ class ContractTests(unittest.TestCase):
             with self.assertRaises(contract.ContractError):
                 contract.require_job_gate(invalid, gate, "job")
 
+    def test_publication_requires_local_gates_before_first_push(self):
+        root = Path(__file__).resolve().parents[1]
+        for name in ("publish-edge-amd64.yml", "release-stable-amd64.yml"):
+            path = ".github/workflows/" + name
+            workflow = (root / path).read_text(encoding="utf-8")
+            for old, new in (("push=false", "push=true"), ("--publication-index", "--ignore-index"),
+                             ("--expect-local-id", "--ignore-id"), ("--base-index", "--ignore-base"),
+                             ("sbom: true", "sbom: false"), ("provenance: mode=max", "provenance: false"),
+                             ("          jq -e '.status == ", "          echo '.status == ")):
+                with self.subTest(name=name, old=old):
+                    self.assertIn(old, workflow)
+                    with patch.object(contract, "read", side_effect=lambda r, p:
+                                      workflow.replace(old, new, 1) if p == path else (r / p).read_text()):
+                        with self.assertRaises(contract.ContractError):
+                            contract.validate_other_channels(root)
+
     def test_stable_contract_rejects_unsafe_mutations(self):
         root = Path(__file__).resolve().parents[1]
         path = ".github/workflows/release-stable-amd64.yml"

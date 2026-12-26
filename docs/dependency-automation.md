@@ -91,20 +91,22 @@ A manual rebuild intentionally re-evaluates moving package repositories used by 
 The publisher's trust order is deliberately stricter than “build then tag”:
 
 1. validate trusted `main` repository configuration;
-2. build/push the untagged AMD64 base candidate by digest;
-3. build/push the untagged AMD64 Remote Dev candidate from that exact base digest;
-4. pull those exact immutable candidates and verify source-revision/version/channel labels;
+2. build the AMD64 Base once in the runner's local containerd store with the native Docker builder, provenance and SBOM;
+3. build the local Runtime once against that Base, checking the Base index and inherited layers;
+4. bind both local image IDs to their BuildKit indexes and verify platform, source-revision/version/channel labels and the guide;
 5. run bundled-notice checks and the exact runtime candidate smoke, Context7 isolation, `noexec` staging, browser-agent authentication and cross-service isolation suites;
 6. generate explicit SPDX JSON SBOMs from the exact candidate digests;
 7. run Trivy CRITICAL scans on the same exact candidate digests;
-8. apply the shared no-fixable-critical gate;
-9. only then promote those validated digests to the mutable `edge`/`edge-amd64` and commit-addressed edge tags and verify the promoted tags resolve back to the candidate digests.
+8. verify the AMD64 child, SPDX and SLSA attestations in the same temporary layer export. Require a matching public source archive and no fixable critical vulnerabilities;
+9. only then push both complete indexes under the existing commit tags. Verify the exact indexes and AMD64 children in GHCR before promoting the mutable aliases and reading back all tags.
+
+Stable uses the same local gate with the existing version, tag and acceptance checks. If an initial push or readback fails, inspect the revision or release tags as well as the mutable aliases before retrying. A registry write may already have exposed an index by digest.
 
 The workflow default permission is `contents: read`; only the trusted `publish-edge` job receives `packages: write`. It has no pull-request trigger. A failure during build, candidate smoke, notice validation, SBOM/Trivy generation, vulnerability gate, registry operation or digest verification prevents the promotion step, so the previously promoted mutable edge tags remain unchanged. Runtime-installed Antigravity bytes remain outside the image and are not redistributed by a rebuild.
 
 ### Edge rebuild investigation and rollback
 
-For a failed rebuild, start with the failed step log and inspect `edge-publication-reports-<run_attempt>` if it exists (or `edge-publication-reports` for historical runs). Before promotion, failure leaves the mutable Edge aliases untouched. Failure during promotion or subsequent receipt upload can leave aliases changed: inspect their actual digests and reconcile the publication evidence before another attempt. Without a valid receipt from a successful Edge attempt, the digest is not eligible for Stable acceptance. Fix the source/package/repository cause through the normal reviewed path; never repair a failed run by blindly tagging its candidate.
+For a failed rebuild, start with the failed step log and inspect `edge-publication-reports-<run_attempt>` if it exists (or `edge-publication-reports` for historical runs). Before the first push a failed check leaves GHCR untouched. Failure during upload, promotion or subsequent receipt upload can leave tags changed: inspect their actual digests and reconcile the publication evidence before another attempt. Without a valid receipt from a successful Edge attempt, the digest is not eligible for Stable acceptance. Fix the source/package/repository cause through the normal reviewed path; never repair a failed run by blindly tagging its candidate.
 
 For a successfully promoted rebuild that later shows a runtime regression, use the previously recorded immutable `ghcr.io/experience83/remote-dev@sha256:<digest>` as the rollback identity while investigating. Do not infer rollback identity from a mutable `edge` tag after it has moved. Restore the known-good digest in the deployment, confirm its embedded source revision/channel/version with `remote-dev-version`, and keep the newer digest available for diagnosis. Any later promotion must again pass the complete exact-candidate gate above.
 

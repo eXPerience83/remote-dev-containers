@@ -556,6 +556,26 @@ jobs:
         '"$GITHUB_EVENT_NAME" != workflow_dispatch', '"$GITHUB_REF" != refs/heads/main',
         '"$GITHUB_ACTOR_ID" != 16572400', '"$GITHUB_REPOSITORY" != eXPerience83/remote-dev-containers',
     ), "edge owner and main guard")
+    for workflow, channel in ((edge, "edge"), (stable, "stable")):
+        publication = bounded(workflow, f"      - name: Build untagged {channel} base candidate",
+                              f"          bash scripts/promote-publication-indexes.sh {channel}", channel)
+        reject(publication, ("push=true", "push-by-digest", "docker push", "docker image push",
+                             "continue-on-error:", "push: true"), "premature or unchecked publication")
+        for setting in ("outputs: type=image,store=true,push=false", "builder: default",
+                        "provenance: mode=max", "sbom: true", "platforms: linux/amd64"):
+            if publication.count(setting) != 2:
+                raise ContractError(f"both publication builds require {setting}")
+        required = ("scripts/validate-edge-publication-candidate.sh", "--publication-index",
+                    "--base-index", "scripts/check-ubuntu-source-archive.py",
+                    "scripts/validate-trivy-image-report.py",
+                    "jq -e '.status == \"matched\"' ubuntu-source-archive-comparison.json >/dev/null")
+        require(publication, required, channel + " local publication gate")
+        if publication.count("--publication-index") != 2 or publication.count("--expect-local-id") != 2:
+            raise ContractError("both image indexes must be validated before publication")
+        for gate in ("scripts/validate-edge-publication-candidate.sh", "--publication-index",
+                     "scripts/check-ubuntu-source-archive.py", "scripts/validate-trivy-image-report.py"):
+            step = publication[:publication.index(gate)].rsplit("\n      - name:", 1)[-1]
+            reject(step, ("\n        if:", "|| true"), "conditional publication gate")
     edge_reports = active(bounded(edge, "      - name: Upload exact publication evidence\n",
                                   "      - name: Enforce no fixable critical vulnerabilities\n",
                                   "edge reports"))
