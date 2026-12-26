@@ -1,24 +1,6 @@
 name: Publish edge AMD64
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - ".dockerignore"
-      - "versions.env"
-      - "mise.toml"
-      - "mise.lock"
-      - ".mise/locks/**"
-      - "images/**"
-      - "scripts/**"
-      - "web/**"
-      - "LICENSE"
-      - "config/**"
-      - "third_party/**"
-      - ".github/workflows/publish-edge-amd64.yml"
-  schedule:
-    - cron: "11 1 * * 0"
   workflow_dispatch:
 
 permissions:
@@ -43,8 +25,9 @@ jobs:
 
       - name: Require the main branch
         run: |
-          if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
-            echo "ERROR: edge images may only be published from main; got $GITHUB_REF" >&2
+          if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch || "$GITHUB_REF" != refs/heads/main ||
+                "$GITHUB_ACTOR_ID" != 16572400 || "$GITHUB_REPOSITORY" != eXPerience83/remote-dev-containers ]]; then
+            echo "ERROR: Edge requires an owner dispatch from main" >&2
             exit 1
           fi
 

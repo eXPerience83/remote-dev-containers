@@ -228,6 +228,15 @@ class WorkflowTests(unittest.TestCase):
                 with self.assertRaises(policy.ReleasePolicyError):
                     policy.validate_runs([{"workflow_runs": runs}], SHA)
 
+    def test_stable_requires_manual_edge(self):
+        for event in ("push", "schedule"):
+            with self.subTest(event=event):
+                runs = self.fixtures()
+                edge = next(run for run in runs if run["workflow_id"] == policy.EDGE_WORKFLOW)
+                edge["event"] = event
+                with self.assertRaises(policy.ReleasePolicyError):
+                    policy.validate_runs([{"workflow_runs": runs}], SHA)
+
     def test_latest_failure_blocks_older_success(self):
         for status, conclusion in (
             ("in_progress", None), ("completed", "failure"),

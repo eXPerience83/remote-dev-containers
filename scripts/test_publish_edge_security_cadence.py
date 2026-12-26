@@ -215,9 +215,8 @@ def validate_source_recovery_boundary() -> None:
 
 def main() -> None:
     workflow = WORKFLOW.read_text(encoding="utf-8")
-    require_text(workflow, 'cron: "11 1 * * 0"', "weekly Sunday security rebuild")
-    require_text(workflow, "workflow_dispatch:", "manual rebuild dispatch")
-    require("pull_request:" not in workflow, "publisher must never run from pull_request")
+    trigger = workflow.split("\non:\n", 1)[1].split("\npermissions:", 1)[0].strip()
+    require(trigger == "workflow_dispatch:", "only a manual Edge dispatch may start publication")
     require_text(workflow, "permissions:\n  contents: read", "read-only workflow default")
     require(workflow.count("packages: write") == 1, "write permission belongs to the publication job")
     require_text(workflow, "persist-credentials: false", "credential-free checkout")

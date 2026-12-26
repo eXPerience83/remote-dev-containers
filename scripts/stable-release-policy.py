@@ -83,7 +83,7 @@ def validate_dispatch(env, versions, current_main, checkout_sha):
 # Gitleaks is a required PR check; on main the post-merge gates are these three.
 REQUIRED_WORKFLOWS = {
     318438490: (".github/workflows/build-amd64.yml", {"push", "workflow_dispatch"}, {"build"}),
-    318911668: (".github/workflows/publish-edge-amd64.yml", {"push", "workflow_dispatch", "schedule"}, {"publish-edge"}),
+    318911668: (".github/workflows/publish-edge-amd64.yml", {"workflow_dispatch"}, {"publish-edge"}),
     431908137: ("dynamic/github-code-scanning/codeql", {"dynamic"}, {
         "Analyze (actions)", "Analyze (python)", "Analyze (javascript-typescript)"
     }),

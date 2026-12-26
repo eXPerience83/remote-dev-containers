@@ -248,7 +248,6 @@ jobs:
           python3 scripts/test_antigravity_fixture_batch.py
           python3 scripts/test_publish_edge_security_cadence.py
           python3 scripts/test_trivy_setup_reuse.py
-          python3 scripts/test_edge_publication_paths.py
           python3 scripts/test_publication_source_validation.py
           jq -e '.schema_version == 2 and .blocking_findings == []' \
             third_party/antigravity-cli-inspection.json >/dev/null

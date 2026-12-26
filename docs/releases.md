@@ -83,13 +83,13 @@ For temporary TrueNAS candidate testing:
 REMOTE_DEV_IMAGE=ghcr.io/experience83/remote-dev:dev-amd64
 ```
 
-After the reviewed change merges, return the deployment to `edge-amd64` unless intentionally remaining on an exact digest.
+After the reviewed change merges, check the source revision of `edge-amd64` before switching. Until a new Edge is published it still points to the last successful promotion.
 
 ## Edge — integrated main
 
 `edge` is the public experimental integrated channel for `main`.
 
-The **Publish edge AMD64** workflow runs after relevant image/runtime/version changes merge into `main` and can also be started explicitly from trusted `main`. It refuses branch sources other than `main`.
+The owner runs **Publish edge AMD64** manually from trusted `main` after CI. Merges and weekly scans do not publish images. Use local builds or Build AMD64 for development. Before Stable, dispatch Edge on the exact release commit and record acceptance of the published digest.
 
 A successful edge publication embeds:
 

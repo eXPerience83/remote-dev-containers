@@ -83,13 +83,13 @@ Para pruebas temporales de candidato en TrueNAS:
 REMOTE_DEV_IMAGE=ghcr.io/experience83/remote-dev:dev-amd64
 ```
 
-Tras fusionar el cambio revisado, vuelve a `edge-amd64` salvo que quieras mantener intencionadamente un digest exacto.
+Tras fusionar el cambio revisado, comprueba la revisión de `edge-amd64` antes de cambiar de imagen. Hasta publicar un nuevo Edge, el alias apunta a la última promoción correcta.
 
 ## Edge — main integrado
 
 `edge` es el canal público experimental integrado de `main`.
 
-El workflow **Publish edge AMD64** se ejecuta después de que cambios relevantes de imagen/runtime/versiones entren en `main` y también puede iniciarse explícitamente desde un `main` confiable. Rechaza fuentes de ramas distintas de `main`.
+El propietario ejecuta **Publish edge AMD64** manualmente desde `main` tras la CI. Las fusiones y los escaneos semanales no publican imágenes. Para desarrollo, utiliza builds locales o Build AMD64. Antes de Stable, ejecuta Edge sobre el commit exacto de la versión y registra la aceptación del digest publicado.
 
 Una publicación edge correcta embebe:
 

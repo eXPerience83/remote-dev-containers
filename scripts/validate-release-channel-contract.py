@@ -542,7 +542,8 @@ jobs:
         raise ContractError("historical publisher must remain an inert retired workflow")
 
     edge_trigger = active(bounded(edge, "on:\n", "\npermissions:", "edge trigger"))
-    require(edge_trigger, ("push:\n    branches:\n      - main",), "edge trigger")
+    if edge_trigger.strip() != "on:\n  workflow_dispatch:":
+        raise ContractError("Edge must have only workflow_dispatch")
     edge_guard = active(
         bounded(
             edge,
@@ -551,7 +552,10 @@ jobs:
             "edge main guard",
         )
     )
-    require(edge_guard, ('if [[ "$GITHUB_REF" != "refs/heads/main" ]]',), "edge main guard")
+    require(edge_guard, (
+        '"$GITHUB_EVENT_NAME" != workflow_dispatch', '"$GITHUB_REF" != refs/heads/main',
+        '"$GITHUB_ACTOR_ID" != 16572400', '"$GITHUB_REPOSITORY" != eXPerience83/remote-dev-containers',
+    ), "edge owner and main guard")
     edge_reports = active(bounded(edge, "      - name: Upload exact publication evidence\n",
                                   "      - name: Enforce no fixable critical vulnerabilities\n",
                                   "edge reports"))
