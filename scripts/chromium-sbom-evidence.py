@@ -284,6 +284,7 @@ def verify_publication_index(archive: Path, index: str, image: str, base_index: 
                 dependencies = statement["predicate"]["buildDefinition"]["resolvedDependencies"]
                 demand(any(dep.get("digest", {}).get("sha256") == base_index[7:] for dep in dependencies),
                        "Runtime provenance does not identify the Base index")
+                print("Runtime resolvedDependencies matched Base index", base_index)
         demand(predicates == {"https://slsa.dev/provenance/v1", "https://spdx.dev/Document"},
                "missing or unexpected OCI attestations")
         return {"index": index, "amd64": child["digest"], "attestation": attestation["digest"]}

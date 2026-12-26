@@ -50,10 +50,12 @@ done
 export REMOTE_DEV_SOURCE_GUIDE="https://github.com/eXPerience83/remote-dev-containers/blob/$GITHUB_SHA/third_party/README.md#obtaining-third-party-source-files"
 for ref in "$base_ref" "$runtime_ref"; do
   repository="${ref%@*}"
+  echo "Sending $repository:$primary for ${ref##*@}"
   docker image push "$repository:$primary"
   bash "$root/resolve-oci-platform-manifest.sh" "$ref" linux amd64 --wait-for-push
   actual="$(docker buildx imagetools inspect "$repository:$primary" --format '{{json .Manifest.Digest}}' | jq -er '.')"
   [[ "$actual" == "${ref##*@}" ]] || exit 1
+  echo "Verified $repository:$primary at $actual"
 done
 
 promote() {
@@ -65,6 +67,7 @@ promote() {
   for tag in "$@"; do
     destinations+=(--tag "$repository:$tag")
   done
+  echo "Promoting $ref to: ${destinations[*]}"
   docker buildx imagetools create --prefer-index=false --metadata-file "$metadata" \
     "${destinations[@]}" "$ref"
   actual="$(jq -r '.["containerimage.descriptor"].digest // .["containerimage.digest"] // empty' "$metadata")"
@@ -79,6 +82,7 @@ promote() {
       echo "ERROR: $repository:$tag resolved to $actual instead of $expected" >&2
       return 1
     fi
+    echo "Verified $repository:$tag at $actual"
   done
 }
 

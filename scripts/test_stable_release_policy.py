@@ -86,6 +86,21 @@ class ContractTests(unittest.TestCase):
                         with self.assertRaises(contract.ContractError):
                             contract.validate_other_channels(root)
 
+    def test_edge_rejects_reruns_and_premature_login(self):
+        root = Path(__file__).resolve().parents[1]
+        path = ".github/workflows/publish-edge-amd64.yml"
+        edge = (root / path).read_text(encoding="utf-8")
+        login = edge[edge.index("      - uses: docker/login-action"):edge.index("      - name: Promote one scanned")]
+        for invalid in (
+            edge.replace('"$GITHUB_RUN_ATTEMPT" != 1', 'false'),
+            edge.replace(login, "").replace("      - name: Resolve image metadata",
+                                             login + "      - name: Resolve image metadata"),
+        ):
+            with patch.object(contract, "read", side_effect=lambda r, p:
+                              invalid if p == path else (r / p).read_text()):
+                with self.assertRaises(contract.ContractError):
+                    contract.validate_other_channels(root)
+
     def test_stable_contract_rejects_unsafe_mutations(self):
         root = Path(__file__).resolve().parents[1]
         path = ".github/workflows/release-stable-amd64.yml"

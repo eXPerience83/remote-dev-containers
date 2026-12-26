@@ -302,7 +302,17 @@ jobs:
         env:
           REMOTE_DEV_TEST_EXCHANGE: "1"
           REMOTE_DEV_TEST_BROWSER_BIND_ROOT: ${{ runner.temp }}
-        run: PLATFORM=linux/amd64 ./scripts/build-local.sh
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            changes="$(git diff --name-only HEAD^1 HEAD -- .github/workflows/publish-edge-amd64.yml \
+              .github/workflows/release-stable-amd64.yml scripts/chromium-sbom-evidence.py)"
+            if [[ -n "$changes" ]]; then
+              export REMOTE_DEV_CHECK_PUBLICATION_OCI=1 SOURCE_REVISION="$GITHUB_SHA"
+              echo "REMOTE_DEV_CHECK_PUBLICATION_OCI=1" >> "$GITHUB_ENV"
+            fi
+          fi
+          PLATFORM=linux/amd64 ./scripts/build-local.sh
 
       - name: Measure PR2 before/after image delta
         if: github.event_name == 'workflow_dispatch' && inputs.compare_images == true
@@ -379,11 +389,18 @@ jobs:
       - name: Verify browser-free image layers and record optional Chromium evidence
         if: steps.scope.outputs.scope != 'documentation-only'
         run: |
-          python3 scripts/chromium-sbom-evidence.py \
+          set -euo pipefail
+          base_args=()
+          runtime_args=()
+          if [[ "${REMOTE_DEV_CHECK_PUBLICATION_OCI:-}" == 1 ]]; then
+            base_args=(--publication-index "${{ steps.local_images.outputs.base_id }}")
+            runtime_args=(--publication-index "${{ steps.local_images.outputs.runtime_id }}" --base-index "${{ steps.local_images.outputs.base_id }}")
+          fi
+          python3 scripts/chromium-sbom-evidence.py "${base_args[@]}" \
             --image remote-dev-base:local \
             --spdx sbom-base.spdx.json \
             --evidence chromium-evidence-base.json
-          python3 scripts/chromium-sbom-evidence.py \
+          python3 scripts/chromium-sbom-evidence.py "${runtime_args[@]}" \
             --image remote-dev:local \
             --spdx sbom-remote-dev.spdx.json \
             --evidence chromium-evidence-remote-dev.json

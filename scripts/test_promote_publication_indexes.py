@@ -31,7 +31,7 @@ if args[0] == "image":
             print(next(value for ref, value in refs.items() if ref.split(":")[0].endswith("/" + image)))
     elif args[1] == "push":
         assert len(args) == 3 and args[2] in refs
-        if failure == "push":
+        if failure == "push" or (failure == "runtime-push" and "remote-dev:" in args[2]):
             sys.exit(73)
     else:
         assert args[1] == "tag"
@@ -49,7 +49,7 @@ if args[-1] == "--raw":
 with open("calls.jsonl", "a") as log:
     print(json.dumps(args[2:]), file=log)
 if args[2] == "create":
-    if failure == "write":
+    if failure == "write" or (failure == "runtime-write" and "remote-dev@" in args[-1]):
         sys.exit(73)
     digest = args[-1].split("@")[1]
     if failure == "metadata":
@@ -78,7 +78,7 @@ def main() -> None:
         readbacks = dict.fromkeys(base_targets, BASE_DIGEST) | dict.fromkeys(runtime_targets, RUNTIME_DIGEST)
         primary = "sha-" + SHA if channel == "edge" else VERSION
         first = [f"{BASE}:{primary}", f"{RUNTIME}:{primary}"]
-        for failure in ("", "local", "push", "write", "metadata", base_targets[-1], runtime_targets[-1]):
+        for failure in ("", "local", "push", "runtime-push", "write", "runtime-write", "metadata", *base_targets, *runtime_targets):
             with tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 stub = root / "docker"
@@ -100,6 +100,11 @@ def main() -> None:
                     assert not (root / "calls.jsonl").exists()
                     continue
                 calls = [json.loads(line) for line in (root / "calls.jsonl").read_text().splitlines()]
+                if failure == "runtime-push":
+                    assert pushes == first and [call[1] for call in calls] == first[:1]
+                    assert f"Verified {first[0]} at {BASE_DIGEST}" in result.stdout
+                    assert "Promoting" not in result.stdout
+                    continue
                 if failure == first[0]:
                     assert pushes == first[:1]
                     assert [call[1] for call in calls] == first[:1]
@@ -111,10 +116,13 @@ def main() -> None:
                                                   (runtime_ref, runtime_targets, first[1])):
                         aliases = [target for target in targets if target != initial]
                         expected.append(("create", ref, aliases))
-                        if failure in ("write", "metadata"):
+                        if failure in ("write", "metadata") or (failure == "runtime-write" and ref == runtime_ref):
                             break
-                        expected.extend(("inspect", target, []) for target in [initial, *aliases])
-                        if failure in aliases:
+                        for target in [initial, *aliases]:
+                            expected.append(("inspect", target, []))
+                            if failure == target:
+                                break
+                        if failure in [initial, *aliases]:
                             break
                 observed = [
                     (call[0], call[-1], [call[i + 1] for i, arg in enumerate(call) if arg == "--tag"])

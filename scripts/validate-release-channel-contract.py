@@ -547,14 +547,14 @@ jobs:
     edge_guard = active(
         bounded(
             edge,
-            "      - name: Require the main branch\n",
+            "      - name: Require a fresh owner dispatch from main\n",
             "      - name: Validate repository configuration\n",
             "edge main guard",
         )
     )
     require(edge_guard, (
         '"$GITHUB_EVENT_NAME" != workflow_dispatch', '"$GITHUB_REF" != refs/heads/main',
-        '"$GITHUB_ACTOR_ID" != 16572400', '"$GITHUB_REPOSITORY" != eXPerience83/remote-dev-containers',
+        '"$GITHUB_RUN_ATTEMPT" != 1', '"$GITHUB_ACTOR_ID" != 16572400', '"$GITHUB_REPOSITORY" != eXPerience83/remote-dev-containers',
     ), "edge owner and main guard")
     for workflow, channel in ((edge, "edge"), (stable, "stable")):
         publication = bounded(workflow, f"      - name: Build untagged {channel} base candidate",
@@ -576,6 +576,12 @@ jobs:
                      "scripts/check-ubuntu-source-archive.py", "scripts/validate-trivy-image-report.py"):
             step = publication[:publication.index(gate)].rsplit("\n      - name:", 1)[-1]
             reject(step, ("\n        if:", "|| true"), "conditional publication gate")
+    stable_publisher = active(bounded(stable, "  publish:\n", "  finalize:\n", "stable publisher"))
+    for workflow, gate in ((edge, "Promote one scanned"), (stable_publisher, "Guard stable promotion")):
+        login = workflow.find("docker/login-action@")
+        if (workflow.count("docker/login-action@") != 1 or
+                not workflow.rindex("scripts/validate-trivy-image-report.py") < login < workflow.index(gate)):
+            raise ContractError("publisher login must follow local validation and precede registry access")
     edge_reports = active(bounded(edge, "      - name: Upload exact publication evidence\n",
                                   "      - name: Enforce no fixable critical vulnerabilities\n",
                                   "edge reports"))
