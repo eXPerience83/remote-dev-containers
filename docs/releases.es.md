@@ -8,6 +8,10 @@ Remote Dev utiliza un único paquete runtime canónico:
 ghcr.io/experience83/remote-dev
 ```
 
+Consulta las [fuentes y avisos](../third_party/README.md#obtaining-third-party-source-files)
+del digest que descargues. Mantén las instrucciones públicas junto a la descarga
+y registra el índice, el manifiesto ejecutable y los cambios de materiales de cada entrega.
+
 El orden permanente de madurez es:
 
 ```text

@@ -42,6 +42,7 @@ else
   fail "expected well-formed Edge identity or stable release tag"
 fi
 
+export REMOTE_DEV_SOURCE_GUIDE="https://github.com/eXPerience83/remote-dev-containers/blob/$expected_revision/third_party/README.md#obtaining-third-party-source-files"
 resolved_base_ref="$(bash "$resolver" "$base_index_ref" linux amd64)" \
   || fail "could not resolve base linux/amd64 manifest from publication index"
 [[ "$resolved_base_ref" == "$base_ref" ]] \
@@ -84,6 +85,7 @@ for ref in "$base_ref" "$runtime_ref"; do
   [[ "$platform" == linux/amd64 ]] \
     || fail "$ref platform is '$platform', expected 'linux/amd64'"
   assert_label "$ref" org.opencontainers.image.revision "$expected_revision"
+  assert_label "$ref" org.opencontainers.image.documentation "$REMOTE_DEV_SOURCE_GUIDE"
   assert_label "$ref" org.opencontainers.image.version "$expected_version"
   assert_label "$ref" io.github.experience83.remote-dev.channel "$expected_channel"
 done

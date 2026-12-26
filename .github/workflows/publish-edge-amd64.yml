@@ -134,9 +134,12 @@ jobs:
             UV_VERSION=${{ steps.metadata.outputs.uv_version }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.documentation=https://github.com/eXPerience83/remote-dev-containers/blob/${{ github.sha }}/third_party/README.md#obtaining-third-party-source-files
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.version=${{ steps.metadata.outputs.project_version }}
             io.github.experience83.remote-dev.channel=edge
+          annotations: |
+            index:org.opencontainers.image.description=Remote Dev Base - sources and notices: https://github.com/eXPerience83/remote-dev-containers/blob/${{ github.sha }}/third_party/README.md#obtaining-third-party-source-files
           provenance: mode=max
           sbom: true
 
@@ -171,9 +174,12 @@ jobs:
             SOURCE_REVISION=${{ github.sha }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.documentation=https://github.com/eXPerience83/remote-dev-containers/blob/${{ github.sha }}/third_party/README.md#obtaining-third-party-source-files
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.version=${{ steps.metadata.outputs.project_version }}
             io.github.experience83.remote-dev.channel=edge
+          annotations: |
+            index:org.opencontainers.image.description=Remote Dev - sources and notices: https://github.com/eXPerience83/remote-dev-containers/blob/${{ github.sha }}/third_party/README.md#obtaining-third-party-source-files
           provenance: mode=max
           sbom: true
 

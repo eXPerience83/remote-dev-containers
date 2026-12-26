@@ -65,6 +65,16 @@ case "$media_type" in
     ;;
 esac
 
+if [[ -n "${REMOTE_DEV_SOURCE_GUIDE:-}" ]]; then
+  title="Remote Dev"
+  if [[ "$index_ref" == ghcr.io/experience83/remote-dev-base@* ]]; then
+    title="Remote Dev Base"
+  fi
+  jq -e --arg description "$title - sources and notices: $REMOTE_DEV_SOURCE_GUIDE" \
+    '.annotations["org.opencontainers.image.description"] == $description' \
+    <<<"$raw_index" >/dev/null || fail "index source guide does not match the reviewed revision"
+fi
+
 matches="$(
   jq -ce \
     --arg os "$expected_os" \

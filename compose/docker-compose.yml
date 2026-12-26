@@ -1,3 +1,4 @@
+# Sources and notices: https://github.com/eXPerience83/remote-dev-containers/blob/main/third_party/README.md#obtaining-third-party-source-files
 x-remote-dev-image: &remote-dev-image ${REMOTE_DEV_IMAGE:-${CODEX_IMAGE:-ghcr.io/experience83/remote-dev:edge-amd64}}
 
 services:
