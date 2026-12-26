@@ -6,8 +6,8 @@
     "referenced_https_hosts": [
       "antigravity-cli-auto-updater-974169037036.us-central1.run.app"
     ],
-    "sha256": "62966c07365423bd4dc209355060744058fb30d60f5323e2d360e39de64e5042",
-    "size": 7643,
+    "sha256": "588bcc376fb7c3ba60f3720bccb3c431644e1e19aebffb32db2be857dcbd15d5",
+    "size": 7866,
     "source": "https://antigravity.google/cli/install.sh"
   },
   "kind": "antigravity-installer-detection",

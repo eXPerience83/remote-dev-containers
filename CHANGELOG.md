@@ -14,6 +14,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 <!-- remote-dev-upstream-refreshes -->
 
+- 2026-12-26 — Context7 CLI (transient) 0.13.6 → 0.13.9.
+
 - 2026-12-19 — Codex CLI 0.178.0 → 0.179.0; mise 2026.12.10 → 2026.12.13; Playwright MCP 0.0.87 → 0.0.88; uv 0.13.17 → 0.14.0; Ruff 0.17.7 → 0.17.8; Context7 CLI (transient) 0.13.5 → 0.13.6.
 
 - 2026-12-17 — GitHub CLI 2.107.0 → 2.108.0; mise 2026.12.9 → 2026.12.10; uv 0.13.16 → 0.13.17; Context7 CLI (transient) 0.13.4 → 0.13.5.

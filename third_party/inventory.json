@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "reviewed_on": "2026-08-29",
-  "refreshed_on": "2026-12-19",
+  "refreshed_on": "2026-12-26",
   "policy": {
     "source_of_truth": "versions.env",
     "maintenance": "Version changes require a reviewed inventory and notice update in the same pull request.",
@@ -436,12 +436,12 @@
       "id": "python-cli-filelock",
       "name": "filelock",
       "image_scope": "both",
-      "version": "4.6.2",
-      "source": "https://pypi.org/project/filelock/4.6.2/",
+      "version": "4.7.0",
+      "source": "https://pypi.org/project/filelock/4.7.0/",
       "license": "MIT",
       "notices": [
         {
-          "path": "components/python-clis/filelock-4.6.2/",
+          "path": "components/python-clis/filelock-4.7.0/",
           "source": "artifact"
         }
       ]
@@ -549,12 +549,12 @@
       "id": "python-cli-pygments",
       "name": "pygments",
       "image_scope": "both",
-      "version": "2.21.0",
-      "source": "https://pypi.org/project/pygments/2.21.0/",
+      "version": "2.21.1",
+      "source": "https://pypi.org/project/pygments/2.21.1/",
       "license": "BSD-2-Clause",
       "notices": [
         {
-          "path": "components/python-clis/pygments-2.21.0/",
+          "path": "components/python-clis/pygments-2.21.1/",
           "source": "artifact"
         }
       ]
@@ -578,12 +578,12 @@
       "id": "python-cli-python-discovery",
       "name": "python-discovery",
       "image_scope": "both",
-      "version": "1.9.14",
-      "source": "https://pypi.org/project/python-discovery/1.9.14/",
+      "version": "1.9.16",
+      "source": "https://pypi.org/project/python-discovery/1.9.16/",
       "license": "MIT",
       "notices": [
         {
-          "path": "components/python-clis/python-discovery-1.9.14/",
+          "path": "components/python-clis/python-discovery-1.9.16/",
           "source": "artifact"
         }
       ]
