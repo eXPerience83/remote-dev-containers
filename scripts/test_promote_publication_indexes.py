@@ -88,7 +88,7 @@ def main() -> None:
         readbacks = dict.fromkeys(base_targets, BASE_DIGEST) | dict.fromkeys(runtime_targets, RUNTIME_DIGEST)
         primary = "sha-" + SHA if channel == "edge" else VERSION
         versions = [f"{BASE}:{primary}", f"{RUNTIME}:{primary}"]
-        first = [f"{BASE}:sha256-{BASE_DIGEST[7:]}", f"{RUNTIME}:sha256-{RUNTIME_DIGEST[7:]}"]
+        first = [f"{BASE}:index-sha256-{BASE_DIGEST[7:]}", f"{RUNTIME}:index-sha256-{RUNTIME_DIGEST[7:]}"]
         readbacks.update(zip(first, (BASE_DIGEST, RUNTIME_DIGEST)))
         failures = ["", "local", "push", "runtime-push", "write", "runtime-write", "metadata",
                     *base_targets, *runtime_targets, *first, "version-write"]

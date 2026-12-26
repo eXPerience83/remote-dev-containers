@@ -46,7 +46,7 @@ fi
 upload_target() {
   local ref="$1"
   # Docker's push client requires a tag. This alias identifies only this index.
-  echo "${ref%@*}:sha256-${ref##*:}"
+  echo "${ref%@*}:index-sha256-${ref##*:}"
 }
 
 verify_tag() {

@@ -66,7 +66,7 @@ class GuardTests(unittest.TestCase):
 
     def test_content_tag_must_match_exact_index(self):
         state = aliases()
-        key = ("remote-dev-base", "sha256-" + "a" * 64)
+        key = ("remote-dev-base", "index-sha256-" + "a" * 64)
         state[key] = "sha256:" + "a" * 64
         self.assertEqual(check(state)["mode"], "fresh")
         state[key] = OLD_BASE

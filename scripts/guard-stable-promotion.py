@@ -140,7 +140,8 @@ def preflight_only(tag: str) -> None:
 
 def check_content_aliases(base_digest: str, runtime_digest: str) -> None:
     for image, digest in (("remote-dev-base", base_digest), ("remote-dev", runtime_digest)):
-        staged = read_tag(image, digest.replace(":", "-"))
+        # Keep image aliases distinct from the OCI referrers fallback tag.
+        staged = read_tag(image, "index-" + digest.replace(":", "-"))
         demand(staged in (None, digest), "content tag points at another index")
 
 
