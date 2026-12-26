@@ -1,5 +1,5 @@
 
-===== pygments-2.21.0-py3-none-any.whl/pygments-2.21.0.dist-info/licenses/AUTHORS =====
+===== pygments-2.21.1-py3-none-any.whl/pygments-2.21.1.dist-info/licenses/AUTHORS =====
 Pygments is written and maintained by Georg Brandl <georg@python.org>.
 
 Major developers are Tim Hatch <tim@timhatch.com> and Armin Ronacher
@@ -298,7 +298,7 @@ Other contributors, listed alphabetically, are:
 Many thanks for all contributions!
 
 
-===== pygments-2.21.0-py3-none-any.whl/pygments-2.21.0.dist-info/licenses/LICENSE =====
+===== pygments-2.21.1-py3-none-any.whl/pygments-2.21.1.dist-info/licenses/LICENSE =====
 Copyright (c) 2006-2022 by the respective authors (see AUTHORS file).
 All rights reserved.
 

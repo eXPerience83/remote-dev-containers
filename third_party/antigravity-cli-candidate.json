@@ -1,11 +1,11 @@
 {
   "archive": {
     "content_type": "application/x-tar",
-    "final_url": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.1-5833254750781440/linux-x64/cli_linux_x64.tar.gz",
+    "final_url": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.4-4620199824064512/linux-x64/cli_linux_x64.tar.gz",
     "member": "antigravity",
-    "sha512": "30b9f46b8d3574f6b264ea4599d98ef026e32b46e0bcb1605221d8e2796968adf7ab5e5fafefde73719bca5fc3cc481fdc2716061d0463c76961533e3ebcf2c0",
-    "size": 130971707,
-    "source": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.1-5833254750781440/linux-x64/cli_linux_x64.tar.gz"
+    "sha512": "ec5844c3130cd78b9ccdb10ec9bf6f6ec960933b4cc3efe7c23c6a80b4635591d2a4b3cc9d8e25c5afe0b60adddca3452cbea67112bade42f09240ad5e1d3272",
+    "size": 133361554,
+    "source": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.4-4620199824064512/linux-x64/cli_linux_x64.tar.gz"
   },
   "blocking_findings": [],
   "installer": {
@@ -13,25 +13,25 @@
     "content_type": "application/x-sh",
     "final_url": "https://antigravity.google/cli/install.sh",
     "manifest_url": "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_amd64.json",
-    "sha256": "62966c07365423bd4dc209355060744058fb30d60f5323e2d360e39de64e5042",
-    "size": 7643,
+    "sha256": "588bcc376fb7c3ba60f3720bccb3c431644e1e19aebffb32db2be857dcbd15d5",
+    "size": 7866,
     "source": "https://antigravity.google/cli/install.sh"
   },
   "kind": "antigravity-payload-discovery",
   "manifest": {
     "content_type": "application/json",
     "final_url": "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_amd64.json",
-    "payload_sha512": "30b9f46b8d3574f6b264ea4599d98ef026e32b46e0bcb1605221d8e2796968adf7ab5e5fafefde73719bca5fc3cc481fdc2716061d0463c76961533e3ebcf2c0",
-    "payload_url": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.1-5833254750781440/linux-x64/cli_linux_x64.tar.gz",
-    "sha256": "881c2a3d05a6abc519e5b3e884672ea9b2f75df4059362e25b5c0270473bbf49",
+    "payload_sha512": "ec5844c3130cd78b9ccdb10ec9bf6f6ec960933b4cc3efe7c23c6a80b4635591d2a4b3cc9d8e25c5afe0b60adddca3452cbea67112bade42f09240ad5e1d3272",
+    "payload_url": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.4-4620199824064512/linux-x64/cli_linux_x64.tar.gz",
+    "sha256": "79cd5802471c9c5ed4f99fe7a4a625df3b252a9430e5358fd9eec754a86c67fe",
     "size": 301,
     "source": "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_amd64.json",
-    "version": "1.6.1"
+    "version": "1.6.4"
   },
   "payload": {
     "path": ".local/bin/agy",
-    "sha256": "93a2c733b736b700109b4efe9455e553fd97727d69f3dd3974cda0229b899a57",
-    "size": 369959912
+    "sha256": "043f28fec0cb2dcf11e48e3789bef1c3588ed820a852bb0f02ddcd666132c9b9",
+    "size": 377484264
   },
   "schema_version": 2
 }
