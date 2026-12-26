@@ -312,6 +312,9 @@ no crear ni editar primero la Release.
    cada tag y dependencia afectados. Borrar una versión GHCR puede eliminar
    todos los alias ligados al digest. Si no hay retirada segura, documentar
    el bloqueo y conservar la versión compartida.
+   Contrastar también los dos alias de contenido con los digests candidatos.
+   Ambos índices deben poder recuperarse por digest antes del primer tag
+   de versión. Estos alias apuntan a los mismos índices y no son canales.
 4. Tras la reconciliación autorizada, releer los seis alias, incluidas las
    ausencias esperadas. Verificar las condiciones de la guarda antes de
    decidir otro intento.
@@ -364,7 +367,7 @@ Antes del lanzamiento que crea el tag Git estable, comprueba la evidencia CI/Edg
 
 1. Construir localmente los candidatos de base y runtime stable; vincular los digests del índice OCI y los manifiestos AMD64 exactos al SHA, versión y canal del código etiquetado; ejecutar smoke de arranque, autenticación y aislamiento sobre ese candidato.
 2. Validar avisos y ambos SPDX, incluida la evidencia suplementaria del paquete/archivos Chromium, y los dos informes Trivy vinculados al candidato con cobertura de paquetes Ubuntu y lenguajes. Rechazar hallazgos `CRITICAL` corregibles.
-3. Tras comprobar los índices locales, sus atestaciones y la disponibilidad de fuentes, ejecutar la guarda de inmutabilidad de tags SemVer y avance monótono de stable. Enviar los índices exactos bajo los tags de versión y después promocionar y releer todos los alias de base/runtime. Comprobar que el índice OCI promocionado contiene el manifiesto AMD64 exacto ya probado. Las escrituras registrales no son atómicas: un job fallido puede haber movido algunos alias y exigir reconciliación humana por digest inmutable.
+3. Tras comprobar los índices locales, sus atestaciones y la disponibilidad de fuentes, ejecutar la guarda de inmutabilidad de tags SemVer y avance monótono de stable. Tras superar todos los controles, enviar cada índice completo con su alias de contenido `sha256-<hex>`, ya que Docker exige un tag. Verificar ambos por digest y releer sus alias antes de crear los tags de versión desde los índices verificados. Después promocionar y releer los demás alias. Comprobar que el índice OCI promocionado contiene el manifiesto AMD64 exacto ya probado. Las escrituras registrales no son atómicas: un job fallido puede haber movido algunos alias y exigir reconciliación humana por digest inmutable.
 4. Releer de forma independiente los seis alias, crear y verificar el borrador exacto de GitHub Release y, después, revisarlo y publicarlo manualmente en GitHub Releases; verificar la release publicada y su condición latest. Si existe el tag sin release completada o la promoción fue parcial, reconciliar los digests registrados antes de otro intento; no reconstruir, sobrescribir ni relanzar el publicador histórico a ciegas.
 5. Comprobar la imagen estable resultante en TrueNAS conforme a la aceptación del operador antes de dar la release por completada.
 

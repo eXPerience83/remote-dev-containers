@@ -49,6 +49,10 @@ if args[-1] == "--raw":
 with open("calls.jsonl", "a") as log:
     print(json.dumps(args[2:]), file=log)
 if args[2] == "create":
+    if failure == "version-write" and "--metadata-file" not in args and "remote-dev@" in args[-1]:
+        sys.exit(73)
+    if "--metadata-file" not in args:
+        sys.exit(0)
     if failure == "write" or (failure == "runtime-write" and "remote-dev@" in args[-1]):
         sys.exit(73)
     digest = args[-1].split("@")[1]
@@ -77,8 +81,16 @@ def main() -> None:
         runtime_targets = [f"{RUNTIME}:{tag}" for tag in runtime_tags]
         readbacks = dict.fromkeys(base_targets, BASE_DIGEST) | dict.fromkeys(runtime_targets, RUNTIME_DIGEST)
         primary = "sha-" + SHA if channel == "edge" else VERSION
-        first = [f"{BASE}:{primary}", f"{RUNTIME}:{primary}"]
-        for failure in ("", "local", "push", "runtime-push", "write", "runtime-write", "metadata", *base_targets, *runtime_targets):
+        versions = [f"{BASE}:{primary}", f"{RUNTIME}:{primary}"]
+        first = versions
+        if channel == "stable":
+            first = [f"{BASE}:sha256-{BASE_DIGEST[7:]}", f"{RUNTIME}:sha256-{RUNTIME_DIGEST[7:]}"]
+            readbacks.update(zip(first, (BASE_DIGEST, RUNTIME_DIGEST)))
+        failures = ["", "local", "push", "runtime-push", "write", "runtime-write", "metadata",
+                    *base_targets, *runtime_targets]
+        if channel == "stable":
+            failures.extend([*first, "version-write"])
+        for failure in failures:
             with tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 stub = root / "docker"
@@ -111,9 +123,17 @@ def main() -> None:
                     continue
                 assert pushes == first, (channel, failure, pushes, result.stderr)
                 expected = [("inspect", target, []) for target in first]
-                if failure not in first:
-                    for ref, targets, initial in ((base_ref, base_targets, first[0]),
-                                                  (runtime_ref, runtime_targets, first[1])):
+                if channel == "stable" and failure not in first:
+                    for ref, version in zip((base_ref, runtime_ref), versions):
+                        expected.append(("create", ref, [version]))
+                        if failure == "version-write" and ref == runtime_ref:
+                            break
+                        expected.append(("inspect", version, []))
+                        if failure == version:
+                            break
+                if failure not in first and failure not in versions and failure != "version-write":
+                    for ref, targets, initial in ((base_ref, base_targets, versions[0]),
+                                                  (runtime_ref, runtime_targets, versions[1])):
                         aliases = [target for target in targets if target != initial]
                         expected.append(("create", ref, aliases))
                         if failure in ("write", "metadata") or (failure == "runtime-write" and ref == runtime_ref):

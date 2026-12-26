@@ -209,6 +209,9 @@ def validate_source_recovery_boundary() -> None:
             "steps.check.outputs.source == needs.inspect.outputs.source" in after and
             "steps.check.outputs.attempt == needs.inspect.outputs.attempt" in after,
             "confirm the same incident before reporting recovery")
+    require("fresh owner Edge dispatch from main" in after and
+            "github.run_attempt == '1'" in inspect,
+            "source recovery ends with an owner handoff")
     require("rerun" not in workflow and "\n      actions: write" not in workflow,
             "source recovery cannot restart an image publisher")
     pins = [line.split("@", 1)[1] for line in (inspect + archive + after).splitlines()

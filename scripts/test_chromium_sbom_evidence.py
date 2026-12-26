@@ -10,6 +10,7 @@ import importlib.util
 import json
 from pathlib import Path
 import re
+import sys
 import tempfile
 import tarfile
 import unittest
@@ -108,6 +109,23 @@ class ChromiumSbomContract(unittest.TestCase):
                 self.assertEqual(result["archive_sha256"], entry["sha256"])
                 self.assertEqual(result["reviewed_executable_sha256"], "a" * 64)
                 self.assertIn("not a Chromium CVE scan", result["scan_status"])
+
+    def test_publication_preserves_browser_revision(self):
+        source = "f" * 40
+        with tempfile.TemporaryDirectory() as tmp:
+            report = Path(tmp) / "report.json"
+            spdx = Path(tmp) / "sbom.json"
+            spdx.write_text(json.dumps(sbom(LOCAL_IMAGE)))
+            args = ["checker", "--image", LOCAL_IMAGE, "--publication-index", LOCAL_IMAGE_ID,
+                    "--spdx", str(spdx), "--evidence", str(report)]
+            with mock.patch.object(sys, "argv", args), \
+                 mock.patch.object(mod, "inspect_image", return_value=evidence()), \
+                 mock.patch.object(mod, "verify_layers", return_value=1), \
+                 mock.patch.object(mod.subprocess, "check_output", return_value=source):
+                mod.main()
+            result = json.loads(report.read_text())
+            self.assertEqual(result["source_revision"], source)
+            self.assertEqual(result["revision"], PINNED["archives"]["amd64"]["chromium-headless-shell"]["revision"])
 
     def test_cross_image_spdx_substitution_rejected(self):
         with self.assertRaisesRegex(ValueError, "different scanned image"):

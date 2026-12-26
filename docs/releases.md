@@ -291,7 +291,10 @@ Release first.
 1. Freeze all registry writers and historical reruns. Keep the logs,
    `stable-promotion-preflight.json`, promotion metadata and the accepted and
    candidate index digests. Inventory all six aliases from the table,
-   recording the prior and current digest or absence for each.
+   recording the prior and current digest or absence for each. Check the two
+   content aliases against the candidate digests. Both indexes must be
+   recoverable by digest before the first version tag is written. The
+   content aliases point at those same indexes and are not release channels.
 2. Identify which writes succeeded. For an existing release, the operator may
    restore stable aliases using their recorded previous indexes. Reconcile both
    version tags as well. If Base was published but Runtime failed, restoring
@@ -355,7 +358,7 @@ Before the owner dispatch creates the **Git stable-version tag**, verify the exa
 
 1. Build the stable base and runtime candidates locally and bind the index and exact runnable AMD64 manifest digests to the tagged source SHA, channel and version; run startup, authentication and isolation smoke tests on that candidate.
 2. Verify notices and both SPDX documents, including supplemental Chromium package/file provenance, and validate both candidate-bound Trivy image reports with Ubuntu and language-package scan coverage. Reject fixable `CRITICAL` findings.
-3. After checking both local indexes, their attestations and source availability, run the immutable SemVer tag/monotonic-stable promotion guard. Push the exact indexes under the version tags, then promote and read back all base/runtime aliases. Verify that the promoted OCI index contains the exact tested AMD64 child. Registry updates are non-atomic: a failed job can have moved some aliases, requiring human reconciliation by immutable digest.
+3. After checking both local indexes, their attestations and source availability, run the immutable SemVer tag/monotonic-stable promotion guard. After all gates, push each full index under its content alias `sha256-<hex>`. Docker requires a tag. Verify both by digest and read back the aliases before creating version tags from the verified indexes. Then promote and read back the remaining aliases. Verify that the promoted OCI index contains the exact tested AMD64 child. Registry updates are non-atomic: a failed job can have moved some aliases, requiring human reconciliation by immutable digest.
 4. Independently reread all six aliases, create and verify the exact GitHub Release draft, then review and publish it manually in GitHub Releases; verify the published release and latest designation. If a tag exists without a completed release or promotion was partial, reconcile the recorded digests before a new attempt; never blindly rebuild, overwrite or rerun the historical publisher.
 5. Test the resulting stable image on TrueNAS under the operator's acceptance plan before declaring the release complete.
 

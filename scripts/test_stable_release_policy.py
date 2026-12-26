@@ -78,6 +78,10 @@ class ContractTests(unittest.TestCase):
             for old, new in (("push=false", "push=true"), ("--publication-index", "--ignore-index"),
                              ("--expect-local-id", "--ignore-id"), ("--base-index", "--ignore-base"),
                              ("sbom: true", "sbom: false"), ("provenance: mode=max", "provenance: false"),
+                             ('            "$PROJECT_VERSION"\n', '            "$PROJECT_VERSION" || true\n'),
+                             ('--expect-ubuntu "$UBUNTU_VERSION"\n', '--expect-ubuntu "$UBUNTU_VERSION" || true\n'),
+                             ("ubuntu-source-archive-comparison.json >/dev/null\n",
+                              "ubuntu-source-archive-comparison.json >/dev/null || true\n"),
                              ("          jq -e '.status == ", "          echo '.status == ")):
                 with self.subTest(name=name, old=old):
                     self.assertIn(old, workflow)
@@ -93,6 +97,8 @@ class ContractTests(unittest.TestCase):
         login = edge[edge.index("      - uses: docker/login-action"):edge.index("      - name: Promote one scanned")]
         for invalid in (
             edge.replace('"$GITHUB_RUN_ATTEMPT" != 1', 'false'),
+            edge.replace("      - name: Promote one scanned and smoke-tested digest to canonical edge tags",
+                         "      - name: Promote one scanned and smoke-tested digest to canonical edge tags\n        if: true"),
             edge.replace(login, "").replace("      - name: Resolve image metadata",
                                              login + "      - name: Resolve image metadata"),
         ):

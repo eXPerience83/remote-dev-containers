@@ -572,10 +572,14 @@ jobs:
         require(publication, required, channel + " local publication gate")
         if publication.count("--publication-index") != 2 or publication.count("--expect-local-id") != 2:
             raise ContractError("both image indexes must be validated before publication")
-        for gate in ("scripts/validate-edge-publication-candidate.sh", "--publication-index",
-                     "scripts/check-ubuntu-source-archive.py", "scripts/validate-trivy-image-report.py"):
-            step = publication[:publication.index(gate)].rsplit("\n      - name:", 1)[-1]
-            reject(step, ("\n        if:", "|| true"), "conditional publication gate")
+        gates = ("scripts/validate-edge-publication-candidate.sh", "--publication-index",
+                 "scripts/check-ubuntu-source-archive.py", "scripts/validate-trivy-image-report.py",
+                 "ubuntu-source-archive-comparison.json >/dev/null")
+        for step in publication.split("\n      - "):
+            if any(gate in step for gate in gates):
+                reject(step, ("||", "continue-on-error:", "set +e"), "conditional publication gate")
+                if channel == "edge" or "ubuntu-source-archive-comparison.json >/dev/null" not in step:
+                    reject(step, ("\n        if:",), "conditional publication gate")
     stable_publisher = active(bounded(stable, "  publish:\n", "  finalize:\n", "stable publisher"))
     for workflow, gate in ((edge, "Promote one scanned"), (stable_publisher, "Guard stable promotion")):
         login = workflow.find("docker/login-action@")

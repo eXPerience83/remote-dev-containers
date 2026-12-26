@@ -37,25 +37,45 @@ if [[ "$1" == edge ]]; then
 fi
 
 # Both builds and all gates have completed. Only the exact validated indexes
-# can reach the registry, under their existing revision or release references.
+# can reach the registry. Stable stages both by content before any version tag.
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+upload_target() {
+  local ref="$1"
+  if [[ "$channel" == stable ]]; then
+    # Docker's push client requires a tag. This alias identifies only this index.
+    echo "${ref%@*}:sha256-${ref##*:}"
+  else
+    echo "${ref%@*}:$primary"
+  fi
+}
+
+verify_tag() {
+  local target="$1" expected="$2" actual
+  actual="$(docker buildx imagetools inspect "$target" --format '{{json .Manifest.Digest}}' | jq -er '.')"
+  if [[ "$actual" != "$expected" ]]; then
+    echo "ERROR: $target resolved to $actual instead of $expected" >&2
+    return 1
+  fi
+  echo "Verified $target at $actual"
+}
+
+channel="$1"
 for ref in "$base_ref" "$runtime_ref"; do
   repository="${ref%@*}"
   local_image="${repository##*/}:local"
   [[ "$(docker image inspect "$local_image" --format '{{.Id}}')" == "${ref##*@}" ]] || exit 1
-  docker image tag "$local_image" "$repository:$primary"
-  [[ "$(docker image inspect "$repository:$primary" --format '{{.Id}}')" == "${ref##*@}" ]] || exit 1
+  target="$(upload_target "$ref")"
+  docker image tag "$local_image" "$target"
+  [[ "$(docker image inspect "$target" --format '{{.Id}}')" == "${ref##*@}" ]] || exit 1
 done
 
 export REMOTE_DEV_SOURCE_GUIDE="https://github.com/eXPerience83/remote-dev-containers/blob/$GITHUB_SHA/third_party/README.md#obtaining-third-party-source-files"
 for ref in "$base_ref" "$runtime_ref"; do
-  repository="${ref%@*}"
-  echo "Sending $repository:$primary for ${ref##*@}"
-  docker image push "$repository:$primary"
+  target="$(upload_target "$ref")"
+  echo "Sending $target for ${ref##*@}"
+  docker image push "$target"
   bash "$root/resolve-oci-platform-manifest.sh" "$ref" linux amd64 --wait-for-push
-  actual="$(docker buildx imagetools inspect "$repository:$primary" --format '{{json .Manifest.Digest}}' | jq -er '.')"
-  [[ "$actual" == "${ref##*@}" ]] || exit 1
-  echo "Verified $repository:$primary at $actual"
+  verify_tag "$target" "${ref##*@}"
 done
 
 promote() {
@@ -76,15 +96,18 @@ promote() {
     return 1
   fi
   for tag in "$primary" "$@"; do
-    actual="$(docker buildx imagetools inspect "$repository:$tag" \
-      --format '{{json .Manifest.Digest}}' | jq -er '.')"
-    if [[ "$actual" != "$expected" ]]; then
-      echo "ERROR: $repository:$tag resolved to $actual instead of $expected" >&2
-      return 1
-    fi
-    echo "Verified $repository:$tag at $actual"
+    verify_tag "$repository:$tag" "$expected"
   done
 }
+
+if [[ "$1" == stable ]]; then
+  for ref in "$base_ref" "$runtime_ref"; do
+    target="${ref%@*}:$primary"
+    echo "Publishing $target from $ref"
+    docker buildx imagetools create --prefer-index=false --tag "$target" "$ref"
+    verify_tag "$target" "${ref##*@}"
+  done
+fi
 
 promote "$base_ref" base-promotion.json "${base_tags[@]}"
 promote "$runtime_ref" runtime-promotion.json "${runtime_tags[@]}"

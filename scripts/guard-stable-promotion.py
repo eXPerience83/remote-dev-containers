@@ -159,6 +159,9 @@ def validate(tag: str, base_ref: str, runtime_ref: str) -> dict:
         mode = "idempotent"
     else:
         previous = validate_fresh_aliases(tag, tags)
+        for image, digest in (("remote-dev-base", base_digest), ("remote-dev", runtime_digest)):
+            staged = read_tag(image, digest.replace(":", "-"))
+            demand(staged in (None, digest), "content tag points at another index")
         mode = "fresh"
     return {"mode": mode, "tag": tag, "base_candidate": base_ref,
             "runtime_candidate": runtime_ref, "before": tags,

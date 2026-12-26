@@ -1,15 +1,15 @@
 name: Recover Edge after source archiving
 
 on:
-  # #460: event is only a wake-up signal; pinned read-only discovery and retry
+  # #460: event is only a wake-up signal; pinned read-only discovery and archiving
   # independently revalidate the latest failed same-repo main Edge dispatch.
-  workflow_run: # zizmor: ignore[dangerous-triggers] reviewed bounded Edge retry
+  workflow_run: # zizmor: ignore[dangerous-triggers] reviewed bounded archive request
     workflows: ["Publish edge AMD64"]
     types: [completed]
     branches: [main]
   schedule:
     - cron: "23,53 * * * *"
-  workflow_dispatch: # Owner-only App verification; never retries or publishes.
+  workflow_dispatch: # Owner-only App verification; never publishes.
 
 permissions: {}
 

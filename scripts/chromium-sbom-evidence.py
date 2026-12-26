@@ -300,7 +300,7 @@ def verify_layers(evidence: dict, publication: dict | None = None) -> int:
         if publication is not None:
             publication["oci"] = verify_publication_index(
                 archive, evidence["image_id"], publication["image"], publication["base_index"],
-                evidence["layers"], publication["revision"])
+                evidence["layers"], publication["source_revision"])
         return validate_saved_image(archive, evidence["layers"])
 
 
@@ -326,7 +326,7 @@ def main() -> None:
     if args.publication_index:
         demand(evidence["image_id"] == args.publication_index, "BuildKit index differs from local ID")
         result["base_index"] = args.base_index
-        result["revision"] = subprocess.check_output(
+        result["source_revision"] = subprocess.check_output(
             ["git", "rev-parse", "HEAD"], text=True).strip()
     result["layers_checked"] = verify_layers(evidence, result if args.publication_index else None)
     args.evidence.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")

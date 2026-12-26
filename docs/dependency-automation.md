@@ -100,7 +100,7 @@ The publisher's trust order is deliberately stricter than “build then tag”:
 8. verify the AMD64 child, SPDX and SLSA attestations in the same temporary layer export. Require a matching public source archive and no fixable critical vulnerabilities;
 9. only then push both complete indexes under the existing commit tags. Verify the exact indexes and AMD64 children in GHCR before promoting the mutable aliases and reading back all tags.
 
-Stable uses the same local gate with the existing version, tag and acceptance checks. If an initial push or readback fails, inspect the revision or release tags as well as the mutable aliases before retrying. A registry write may already have exposed an index by digest.
+Stable uses the same local gate with the existing version, tag and acceptance checks. Both complete indexes must be readable by digest in GHCR before writing either version tag. The two content aliases are references to the same indexes. If an initial push or readback fails, inspect the revision or release tags as well as the mutable aliases before retrying. A registry write may already have exposed an index by digest.
 
 The workflow default permission is `contents: read`; only the trusted `publish-edge` job receives `packages: write`. It has no pull-request trigger. A failure during build, candidate smoke, notice validation, SBOM/Trivy generation, vulnerability gate, registry operation or digest verification prevents the promotion step, so the previously promoted mutable edge tags remain unchanged. Runtime-installed Antigravity bytes remain outside the image and are not redistributed by a rebuild.
 
