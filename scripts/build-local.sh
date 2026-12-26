@@ -42,6 +42,52 @@ remote_dev_image="$(
     REMOTE_DEV_IMAGE CODEX_IMAGE remote-dev:local
 )"
 PLATFORM="${PLATFORM:-linux/amd64}"
+# Isolated read-only Build AMD64 trial. Never use as a publisher.
+[[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == refs/heads/test/53-oci-local-only ]]
+[[ "$GITHUB_REPOSITORY" == eXPerience83/remote-dev-containers && "$GITHUB_ACTOR_ID" == 16572400 ]]
+[[ "$remote_dev_base_image" == remote-dev-base:local && "$remote_dev_image" == remote-dev:local ]]
+docker info --format '{{json .DriverStatus}}' | grep -F 'io.containerd.snapshotter.v1'
+docker buildx inspect default | grep -E '^Driver:[[:space:]]+docker$'
+SOURCE_REVISION="$GITHUB_SHA"
+PROJECT_CHANNEL=edge
+PROJECT_VERSION="$(python3 scripts/format-edge-build-identity.py --date "$(date -u +%F)" --source-revision "$GITHUB_SHA")"
+SOURCE_ARCHIVE_PUBLICATION_CHECK="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+guide="https://github.com/eXPerience83/remote-dev-containers/blob/$GITHUB_SHA/third_party/README.md#obtaining-third-party-source-files"
+local_build() {
+  local name="$1" title="$2"
+  shift 2
+  docker buildx build --builder default --output type=image,store=true,push=false \
+    --metadata-file "$RUNNER_TEMP/$name.json" --provenance=mode=max --sbom=true \
+    --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+    --label "org.opencontainers.image.documentation=$guide" \
+    --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+    --label "org.opencontainers.image.version=$PROJECT_VERSION" \
+    --label "io.github.experience83.remote-dev.channel=edge" \
+    --annotation "index:org.opencontainers.image.description=$title - sources and notices: $guide" "$@"
+  curl -qfsS --unix-socket /var/run/docker.sock "http://localhost/images/$name:local/json?manifests=true" > "$RUNNER_TEMP/$name.inspect"
+  python3 -I - "$name" "$title - sources and notices: $guide" <<'PYTHON'
+import os, json, sys
+from pathlib import Path
+d = Path(os.environ["RUNNER_TEMP"])
+name, description = sys.argv[1:]
+m = json.loads((d / (name + ".json")).read_bytes())
+i = json.loads((d / (name + ".inspect")).read_bytes())
+root = i["Descriptor"]
+print("local OCI", name, root, i["Id"], [(x["Kind"], x["Available"], x["ID"]) for x in i["Manifests"]])
+assert root["digest"] == m["containerimage.digest"] == m["containerimage.descriptor"]["digest"]
+assert root["mediaType"] == "application/vnd.oci.image.index.v1+json"
+assert i["Config"]["Labels"]["org.opencontainers.image.documentation"] == description.split(": ",1)[1]
+assert len(i["Manifests"]) == 2 and all(x["Available"] for x in i["Manifests"])
+image, = (x for x in i["Manifests"] if x["Kind"] == "image")
+attestation, = (x for x in i["Manifests"] if x["Kind"] == "attestation")
+platform = image["ImageData"]["Platform"]
+assert (platform["os"],platform["architecture"]) == ("linux","amd64")
+assert image["ID"] == image["Descriptor"]["digest"] == attestation["AttestationData"]["For"]
+assert attestation["ID"] == attestation["Descriptor"]["digest"]
+print("local OCI descriptor and association PASS",name)
+PYTHON
+}
+
 PROJECT_VERSION="${PROJECT_VERSION:-${BASE_VERSION:-}}"
 if [[ -z "${PROJECT_CHANNEL:-}" ]]; then
   case "$PROJECT_VERSION" in
@@ -83,7 +129,7 @@ common_args=(
   --build-arg "UV_VERSION=$UV_VERSION"
 )
 
-docker build \
+local_build remote-dev-base "Remote Dev Base" \
   "${common_args[@]}" \
   -t "$remote_dev_base_image" \
   -f "$ROOT/images/base/Dockerfile" \
@@ -93,7 +139,7 @@ remote_dev_tag_compatibility_aliases \
   remote-dev-base:local \
   codex-remote-dev-base:local
 
-docker build \
+local_build remote-dev "Remote Dev" \
   --platform "$PLATFORM" \
   --build-arg "SOURCE_ARCHIVE_PUBLICATION_CHECK=${SOURCE_ARCHIVE_PUBLICATION_CHECK:-}" \
   --build-arg "BASE_IMAGE=$remote_dev_base_image" \

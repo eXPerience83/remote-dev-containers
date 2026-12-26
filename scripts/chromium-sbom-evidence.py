@@ -10,6 +10,7 @@ import argparse
 import gzip
 import hashlib
 import json
+import os
 from pathlib import Path, PurePosixPath
 import re
 import subprocess
@@ -246,6 +247,40 @@ def verify_layers(evidence: dict) -> int:
         archive = Path(directory) / "image.tar"
         subprocess.run(["docker", "image", "save", "--output", str(archive), evidence["image_id"]],
                        check=True, timeout=600)
+        if os.environ.get("GITHUB_REF") == "refs/heads/test/53-oci-local-only" and "manifest" in evidence:
+            # Inspect the existing ephemeral layer archive, without a second export.
+            with tarfile.open(archive, "r:") as outer:
+                index = json.load(outer.extractfile("index.json"))
+                def read_blob(digest):
+                    raw = outer.extractfile("blobs/sha256/" + digest.split(":")[1]).read()
+                    assert "sha256:" + hashlib.sha256(raw).hexdigest() == digest
+                    return json.loads(raw)
+                for name in ("remote-dev-base", "remote-dev"):
+                    data = json.loads((Path(os.environ["RUNNER_TEMP"]) / (name + ".inspect")).read_bytes())
+                    if data["Id"] == evidence["image_id"]:
+                        break
+                else:
+                    raise ValueError("unrecognized inspected image")
+                root = data["Descriptor"]["digest"]
+                print("local save roots", [x["digest"] for x in index["manifests"]])
+                saved = read_blob(root)
+                assert saved["annotations"]["org.opencontainers.image.description"].endswith(
+                    data["Config"]["Labels"]["org.opencontainers.image.documentation"])
+                assert {x["digest"] for x in saved["manifests"]} == {x["ID"] for x in data["Manifests"]}
+                child = next(x["ID"] for x in data["Manifests"] if x["Kind"] == "image")
+                att = next(x["ID"] for x in data["Manifests"] if x["Kind"] == "attestation")
+                manifest = read_blob(child)
+                assert read_blob(manifest["config"]["digest"])["rootfs"]["diff_ids"] == evidence["layers"]
+                predicates = set()
+                for item in read_blob(att)["layers"]:
+                    statement = read_blob(item["digest"])
+                    predicates.add(statement["predicateType"])
+                    assert any(x["digest"]["sha256"] == child.split(":")[1] for x in statement["subject"])
+                    if "slsa.dev/provenance" in statement["predicateType"] and name == "remote-dev":
+                        base = json.loads((Path(os.environ["RUNNER_TEMP"]) / "remote-dev-base.inspect").read_bytes())
+                        print("Base provenance binding", any(x["ID"] in json.dumps(statement) for x in base["Manifests"]), base["Descriptor"]["digest"] in json.dumps(statement))
+                print("local OCI attestation predicates", sorted(predicates))
+                assert "https://spdx.dev/Document" in predicates and any("slsa.dev/provenance" in x for x in predicates)
         return validate_saved_image(archive, evidence["layers"])
 
 
