@@ -93,7 +93,7 @@ The exact source evidence, process/terminal/OAuth data flow, counterexample and 
 
 ## D015 — release maturity and build identity are separate
 
-Accepted. Human-facing channels are permanently ordered `dev -> edge -> stable = latest`.
+Accepted. The original order was `dev -> edge -> stable = latest`. With candidate publication retired, pre-merge checks run in CI or locally. The public order is `edge -> stable = latest`.
 
 An edge build may have a dated identity such as `edge-YYYY.MM.DD-<short-sha>`, but the separate channel remains `edge`; the full source SHA and OCI digest are stronger provenance. Stable publication continues to use exact SemVer and `latest` is only an alias of the same stable digest, never of `dev` or `edge`.
 

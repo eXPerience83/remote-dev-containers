@@ -15,7 +15,7 @@ and record the index, runnable manifest and material changes for each delivery.
 The permanent maturity order is:
 
 ```text
-dev -> edge -> stable = latest
+edge -> stable = latest
 ```
 
 These concepts stay separate from human-readable build identity and immutable provenance. Stable v0.2.0 was first published on 2026-11-05, followed by v0.3.0 on 2026-11-22 (accepted scope and evidence: #346). Stable v0.3.1 was published on 2026-11-24 as the maintenance/security patch tracked in #377. Source preparation alone does **not** publish an image or move `stable`/`latest`. Edge retains its dated build identity.
@@ -28,8 +28,8 @@ From strongest reproduction identity to most human-oriented label:
 
 1. **OCI digest** — `@sha256:<digest>` is the exact immutable registry object and the strongest rollback/reproduction reference.
 2. **Full source revision** — the complete Git commit SHA identifies the source tree. Published `main` revisions also receive `sha-<full-sha>` tags.
-3. **Build/release identity** — edge uses `edge-YYYY.MM.DD-<7-char-sha>`; stable uses exact `vMAJOR.MINOR.PATCH`; explicitly published PR candidates keep candidate-specific identity.
-4. **Channel** — `dev`, `edge` or `stable` is the mutable maturity pointer. `latest` is always an alias of `stable`.
+3. **Build/release identity** — edge uses `edge-YYYY.MM.DD-<7-char-sha>`; stable uses exact `vMAJOR.MINOR.PATCH`; historical PR candidates keep their original identity.
+4. **Channel** — `edge` or `stable` is the mutable maturity pointer. `latest` is always an alias of `stable`.
 
 The date in an edge identity is the UTC publication date. It is never treated as stronger evidence than the full source SHA or OCI digest.
 
@@ -45,45 +45,20 @@ Source revision: 22a3bda...<full SHA>
 
 | Tag/reference | Source | Movement | Intended use |
 | --- | --- | --- | --- |
-| `dev` / `dev-amd64` | One explicitly owner-authorized reviewed PR head | Mutable only after the candidate publication gate | Pre-merge TrueNAS/development testing |
 | `edge` / `edge-amd64` | Integrated `main` | Mutable after successful edge publication | Normal experimental deployment |
 | `stable` / `stable-amd64` | Latest explicit stable SemVer release | Mutable only when a newer stable release is published | Stable deployment once available |
 | `latest` | Exact same digest as `stable` | Moves only with `stable` | Conventional stable alias |
 | `vMAJOR.MINOR.PATCH` | Exact stable release tag | Version-addressed | Named stable release |
-| `candidate-pr-<PR>-<short-sha>` | One explicitly published PR candidate | Candidate-specific | Review/audit |
 | `sha-<full-sha>` | One published `main` revision | Source-addressed | Integrated source audit |
 | `@sha256:<digest>` | Exact OCI manifest | Immutable | Exact validation/reproduction/rollback |
 
 `latest` must never point to `dev` or `edge`.
 
-Until multi-architecture runtime publication is supported, the generic channel tags and `*-amd64` forms resolve to the AMD64 build. The architecture-specific `dev-amd64`, `edge-amd64` and future `stable-amd64` forms remain the recommended deployment selectors so an eventual architecture expansion can be explicit.
+Until multi-architecture runtime publication is supported, the generic channel tags and `*-amd64` forms resolve to the AMD64 build. The architecture-specific `edge-amd64` and future `stable-amd64` forms remain the recommended deployment selectors so an eventual architecture expansion can be explicit.
 
-## Dev — reviewed pre-merge candidate
+## Pre-merge validation
 
-A normal PR push or CI run cannot move `dev`.
-
-The supported candidate publication path requires an owner command on an open PR targeting `main`:
-
-```text
-/publish-candidate <full-40-character-head-sha>
-```
-
-The workflow verifies that the supplied SHA is still the exact PR head and belongs to this repository, builds/smoke-tests that exact source, performs independent artifact identity checks and the vulnerability gate, then promotes only the verified digest to:
-
-```text
-ghcr.io/experience83/remote-dev:dev
-ghcr.io/experience83/remote-dev:dev-amd64
-```
-
-The candidate-specific audit tag is retained. Mutable `dev` promotion is serialized so two candidates cannot race the channel.
-
-For temporary TrueNAS candidate testing:
-
-```dotenv
-REMOTE_DEV_IMAGE=ghcr.io/experience83/remote-dev:dev-amd64
-```
-
-After the reviewed change merges, return the deployment to `edge-amd64` unless intentionally remaining on an exact digest.
+Use CI or local builds of the exact revision. The `dev` / `dev-amd64` and `candidate-pr-<PR>-<short-sha>` references are historical. Keep their digests and delivery evidence. PR comments no longer publish images.
 
 ## Edge — integrated main
 
@@ -315,9 +290,6 @@ Before a new release, administrators must verify the effective `v*` rules and th
 Use one maturity channel in normal deployment configuration and switch it only intentionally:
 
 ```dotenv
-# Reviewed unmerged candidate
-REMOTE_DEV_IMAGE=ghcr.io/experience83/remote-dev:dev-amd64
-
 # Current integrated experimental build
 REMOTE_DEV_IMAGE=ghcr.io/experience83/remote-dev:edge-amd64
 
