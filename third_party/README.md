@@ -86,6 +86,17 @@ Generated SPDX SBOM files describe the software included in the images. The opti
 
 ## Obtaining third-party source files
 
+Start with the exact digest from `docker pull` or the release record. Use
+`docker image inspect` for the platform, source revision and documentation label.
+For an index, `docker buildx imagetools inspect --raw IMAGE@sha256:DIGEST`
+shows the index description, when present, and the runnable platform descriptors.
+Match the unique Linux AMD64 manifest. If the digest or revision is unknown,
+stop and request its record through [#426](https://github.com/eXPerience83/remote-dev-containers/issues/426).
+For [Edge 2026-12-25](https://github.com/eXPerience83/remote-dev-containers/blob/main/docs/publication-evidence/2026-12-25.md)
+the public record covers the private Base layers included in Runtime.
+The [earlier evidence](https://github.com/eXPerience83/remote-dev-containers/tree/main/docs/publication-evidence)
+remains specific to its original builds.
+
 The public [third-party source archive](https://github.com/eXPerience83/third-party-sources/releases) provides original source files and checksum manifests without a GitHub account or fee. The links below refer to specific source sets, not to all versions of every image. The image descriptions include the public source archive URL alongside the binary distribution, and the linked repository provides this guide. These instructions are also available offline through the shared About & licenses menu or the command `remote-dev-notices`. Preserve the exact source sets for every distributed binary version for as long as applicable; do not expire source releases when image tags are retired. If equivalent access at the download location is required, the maintainer must verify the actual public registry listing and access conditions, not just these labels.
 
 - **Ubuntu:** download the archive and checksum files from the [208-package Ubuntu source set](https://github.com/eXPerience83/third-party-sources/releases/tag/ubuntu-2406eb4b31c6). Compare the actual image's installed source package/version pairs with `source-pairs.tsv` and consult the [shared Ubuntu catalog](https://github.com/eXPerience83/third-party-sources/blob/main/catalog.json) for additional sets. The exact installed pairs can be obtained offline with:

@@ -8,6 +8,10 @@ Remote Dev uses one canonical runtime package:
 ghcr.io/experience83/remote-dev
 ```
 
+See [sources and notices](../third_party/README.md#obtaining-third-party-source-files)
+for the digest you pull. Keep the public source directions with the download
+and record the index, runnable manifest and material changes for each delivery.
+
 The permanent maturity order is:
 
 ```text
