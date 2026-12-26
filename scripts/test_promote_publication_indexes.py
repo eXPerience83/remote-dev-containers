@@ -46,6 +46,12 @@ if args[-1] == "--raw":
                                      "mediaType": "application/vnd.oci.image.manifest.v1+json",
                                      "digest": "sha256:" + "d" * 64}]}))
     sys.exit(0)
+if args[2] == "inspect" and not Path("local.jsonl").exists():
+    if failure == "content-conflict" and "remote-dev:" in args[3]:
+        print(json.dumps("sha256:" + "0" * 64))
+        sys.exit(0)
+    print("manifest unknown", file=sys.stderr)
+    sys.exit(1)
 with open("calls.jsonl", "a") as log:
     print(json.dumps(args[2:]), file=log)
 if args[2] == "create":
@@ -82,14 +88,12 @@ def main() -> None:
         readbacks = dict.fromkeys(base_targets, BASE_DIGEST) | dict.fromkeys(runtime_targets, RUNTIME_DIGEST)
         primary = "sha-" + SHA if channel == "edge" else VERSION
         versions = [f"{BASE}:{primary}", f"{RUNTIME}:{primary}"]
-        first = versions
-        if channel == "stable":
-            first = [f"{BASE}:sha256-{BASE_DIGEST[7:]}", f"{RUNTIME}:sha256-{RUNTIME_DIGEST[7:]}"]
-            readbacks.update(zip(first, (BASE_DIGEST, RUNTIME_DIGEST)))
+        first = [f"{BASE}:sha256-{BASE_DIGEST[7:]}", f"{RUNTIME}:sha256-{RUNTIME_DIGEST[7:]}"]
+        readbacks.update(zip(first, (BASE_DIGEST, RUNTIME_DIGEST)))
         failures = ["", "local", "push", "runtime-push", "write", "runtime-write", "metadata",
-                    *base_targets, *runtime_targets]
-        if channel == "stable":
-            failures.extend([*first, "version-write"])
+                    *base_targets, *runtime_targets, *first, "version-write"]
+        if channel == "edge":
+            failures.append("content-conflict")
         for failure in failures:
             with tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
@@ -105,6 +109,11 @@ def main() -> None:
                          "GITHUB_SHA": SHA, "FAIL": failure, "READBACKS": json.dumps(readbacks)},
                 )
                 assert (result.returncode == 0) == (not failure), (channel, failure, result.stderr)
+                if failure == "content-conflict":
+                    assert "content tag points at another index" in result.stdout
+                    assert not (root / "local.jsonl").exists()
+                    assert not (root / "calls.jsonl").exists()
+                    continue
                 local = [json.loads(line) for line in (root / "local.jsonl").read_text().splitlines()]
                 pushes = [call[1] for call in local if call[0] == "push"]
                 if failure in ("local", "push"):
@@ -123,7 +132,7 @@ def main() -> None:
                     continue
                 assert pushes == first, (channel, failure, pushes, result.stderr)
                 expected = [("inspect", target, []) for target in first]
-                if channel == "stable" and failure not in first:
+                if failure not in first:
                     for ref, version in zip((base_ref, runtime_ref), versions):
                         expected.append(("create", ref, [version]))
                         if failure == "version-write" and ref == runtime_ref:

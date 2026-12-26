@@ -37,16 +37,16 @@ if [[ "$1" == edge ]]; then
 fi
 
 # Both builds and all gates have completed. Only the exact validated indexes
-# can reach the registry. Stable stages both by content before any version tag.
+# can reach the registry. Stage both by content before moving any public alias.
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+if [[ "$1" == edge ]]; then
+  python3 "$root/guard-stable-promotion.py" --content-only --base "$base_ref" --runtime "$runtime_ref"
+fi
+
 upload_target() {
   local ref="$1"
-  if [[ "$channel" == stable ]]; then
-    # Docker's push client requires a tag. This alias identifies only this index.
-    echo "${ref%@*}:sha256-${ref##*:}"
-  else
-    echo "${ref%@*}:$primary"
-  fi
+  # Docker's push client requires a tag. This alias identifies only this index.
+  echo "${ref%@*}:sha256-${ref##*:}"
 }
 
 verify_tag() {
@@ -59,7 +59,6 @@ verify_tag() {
   echo "Verified $target at $actual"
 }
 
-channel="$1"
 for ref in "$base_ref" "$runtime_ref"; do
   repository="${ref%@*}"
   local_image="${repository##*/}:local"
@@ -100,14 +99,12 @@ promote() {
   done
 }
 
-if [[ "$1" == stable ]]; then
-  for ref in "$base_ref" "$runtime_ref"; do
-    target="${ref%@*}:$primary"
-    echo "Publishing $target from $ref"
-    docker buildx imagetools create --prefer-index=false --tag "$target" "$ref"
-    verify_tag "$target" "${ref##*@}"
-  done
-fi
+for ref in "$base_ref" "$runtime_ref"; do
+  target="${ref%@*}:$primary"
+  echo "Publishing $target from $ref"
+  docker buildx imagetools create --prefer-index=false --tag "$target" "$ref"
+  verify_tag "$target" "${ref##*@}"
+done
 
 promote "$base_ref" base-promotion.json "${base_tags[@]}"
 promote "$runtime_ref" runtime-promotion.json "${runtime_tags[@]}"

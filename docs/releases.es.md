@@ -301,6 +301,9 @@ no crear ni editar primero la Release.
    Conservar los logs, `stable-promotion-preflight.json`, los metadatos de
    promoción y los digests de los índices candidatos y aceptados. Inventariar
    los seis alias de la tabla, con digest o ausencia anterior y actual.
+   Contrastar también los dos alias de contenido con los digests candidatos.
+   Ambos índices deben poder recuperarse por digest antes del primer tag
+   de versión. Estos alias apuntan a los mismos índices y no son canales.
 2. Identificar las escrituras completadas. Si existía una release anterior,
    el operador puede restaurar sus alias con los índices previos registrados.
    Conciliar también ambos tags de versión. Si se publicó Base y falló Runtime,
@@ -312,9 +315,6 @@ no crear ni editar primero la Release.
    cada tag y dependencia afectados. Borrar una versión GHCR puede eliminar
    todos los alias ligados al digest. Si no hay retirada segura, documentar
    el bloqueo y conservar la versión compartida.
-   Contrastar también los dos alias de contenido con los digests candidatos.
-   Ambos índices deben poder recuperarse por digest antes del primer tag
-   de versión. Estos alias apuntan a los mismos índices y no son canales.
 4. Tras la reconciliación autorizada, releer los seis alias, incluidas las
    ausencias esperadas. Verificar las condiciones de la guarda antes de
    decidir otro intento.
@@ -389,7 +389,7 @@ El rollback no debe ampliar montajes ni copiar/migrar estado silenciosamente. Si
 
 ### Recuperación automática de fuentes Edge (#453)
 
-El workflow de recuperación solo solicita el archivo de fuentes ante un fallo previo a la exportación del despacho manual original del propietario. Comprueba el incidente exacto con la acción fijada por SHA, solicita el archivador de `third-party-sources/main` con parámetros vacíos, espera hasta 48 minutos al ID devuelto y vuelve a comprobar el catálogo. El cron solo consulta. Una vez disponibles las fuentes, inicia un nuevo despacho manual de Edge desde main. GitHub conserva los privilegios del actor original al reejecutar, por lo que se rechazan todos los reintentos del publicador. Si falló un envío, conserva los registros y contrasta primero los dos tags `sha-<commit>`, Base `edge-amd64` y Runtime `edge` y `edge-amd64` con los digests registrados. La etiqueta de revisión puede cambiar en otra construcción del mismo commit. Usa el digest y el recibo para identificar la entrega.
+El workflow de recuperación solo solicita el archivo de fuentes ante un fallo previo a la exportación del despacho manual original del propietario. Comprueba el incidente exacto con la acción fijada por SHA, solicita el archivador de `third-party-sources/main` con parámetros vacíos, espera hasta 48 minutos al ID devuelto y vuelve a comprobar el catálogo. El cron solo consulta. Una vez disponibles las fuentes, inicia un nuevo despacho manual de Edge desde main. GitHub conserva los privilegios del actor original al reejecutar, por lo que se rechazan todos los reintentos del publicador. Si falló un envío, conserva los registros y comprueba primero la recuperación por digest de ambos índices y sus alias de contenido `sha256-<hex>`. Luego contrasta los dos tags `sha-<commit>`, Base `edge-amd64` y Runtime `edge` y `edge-amd64` con los digests registrados. Edge solo mueve los tags de revisión tras verificar ambos índices y sus alias de contenido. La etiqueta de revisión puede cambiar en otra construcción del mismo commit. Usa el digest y el recibo para identificar la entrega.
 
 La App privada Source-Recovery debe instalarse únicamente en `eXPerience83/third-party-sources`, con Actions lectura/escritura y Metadata solo lectura. Configurar `SOURCE_RECOVERY_CLIENT_ID` y `SOURCE_RECOVERY_PRIVATE_KEY` en Remote Dev y `SOURCE_RECOVERY_APP_ACTOR_ID` con el ID exacto del bot en Sources. El token temporal se limita explícitamente al repositorio de archivo y Actions escritura, y la acción oficial fijada por SHA lo revoca. No exponer credenciales en PR o logs. La ejecución manual de **Recover Edge after source archiving** sobre main, solo por el propietario, comprueba los repositorios del token explícitamente limitado y después lanza una prueba autenticada con `dry_run: true`, verificando que el job de archivo se omite. Nunca solicita reintento de Edge. Esto acredita la clave, la capacidad efectiva del token y su ámbito de repositorios, no el alcance de toda la instalación ni todos los permisos concedidos. Comprobar la instalación y los permisos completos en la configuración de GitHub. No se genera ningún token para toda la instalación. La recuperación y el reintento acotado se han observado posteriormente ante faltantes reales. Consulta la [evidencia del 24 de diciembre de 2026](publication-evidence/2026-12-24.md) para conocer las identidades exactas y sus límites.
 
