@@ -125,12 +125,6 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/remote-dev-spdx-validator"
           "$RUNNER_TEMP/remote-dev-spdx-validator/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: --require-hashes -r scripts/spdx-validator-requirements.lock.txt
 
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
       - name: Resolve lowercase GHCR namespace
         id: registry
         run: echo "namespace=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
@@ -160,6 +154,13 @@ jobs:
           echo "npm_version=$NPM_VERSION" >> "$GITHUB_OUTPUT"
           echo "uv_version=$UV_VERSION" >> "$GITHUB_OUTPUT"
 
+      - name: Require local OCI index storage
+        run: |
+          set -euo pipefail
+          docker info --format '{{json .DriverStatus}}' | grep -F 'io.containerd.snapshotter.v1'
+          docker buildx inspect default | grep -E '^Driver:[[:space:]]+docker$'
+
+      # Keep the archive recovery step name. The tag is local only.
       - name: Build untagged stable base candidate
         id: base
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
@@ -167,7 +168,9 @@ jobs:
           context: .
           file: images/base/Dockerfile
           platforms: linux/amd64
-          outputs: type=image,name=ghcr.io/${{ steps.registry.outputs.namespace }}/remote-dev-base,push-by-digest=true,name-canonical=true,push=true
+          builder: default
+          tags: remote-dev-base:local
+          outputs: type=image,store=true,push=false
           build-args: |
             SOURCE_ARCHIVE_PUBLICATION_CHECK=${{ github.run_id }}-${{ github.run_attempt }}
             UBUNTU_VERSION=${{ steps.versions.outputs.ubuntu_version }}
@@ -198,18 +201,16 @@ jobs:
           provenance: mode=max
           sbom: true
 
-      - name: Resolve exact stable base AMD64 manifest
-        id: base_manifest
+      - name: Bind local base index
         env:
-          NAMESPACE: ${{ steps.registry.outputs.namespace }}
-          BASE_DIGEST: ${{ steps.base.outputs.digest }}
+          INDEX: ${{ steps.base.outputs.digest }}
         run: |
           set -euo pipefail
-          ref="$(bash scripts/resolve-oci-platform-manifest.sh \
-            "ghcr.io/${NAMESPACE}/remote-dev-base@${BASE_DIGEST}" linux amd64 --wait-for-push)"
-          echo "ref=$ref" >> "$GITHUB_OUTPUT"
-          echo "digest=${ref##*@}" >> "$GITHUB_OUTPUT"
+          [[ "$INDEX" =~ ^sha256:[0-9a-f]{64}$ ]]
+          test "$(docker image inspect remote-dev-base:local --format '{{.Id}}')" = "$INDEX"
+          docker image tag remote-dev-base:local codex-remote-dev-base:local
 
+      # Keep the archive recovery step name. The tag is local only.
       - name: Build untagged stable Remote Dev candidate
         id: runtime
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
@@ -217,10 +218,12 @@ jobs:
           context: .
           file: images/codex/Dockerfile
           platforms: linux/amd64
-          outputs: type=image,name=ghcr.io/${{ steps.registry.outputs.namespace }}/remote-dev,push-by-digest=true,name-canonical=true,push=true
+          builder: default
+          tags: remote-dev:local
+          outputs: type=image,store=true,push=false
           build-args: |
             SOURCE_ARCHIVE_PUBLICATION_CHECK=${{ github.run_id }}-${{ github.run_attempt }}
-            BASE_IMAGE=${{ steps.base_manifest.outputs.ref }}
+            BASE_IMAGE=remote-dev-base:local
             CODEX_RELEASE_TAG=${{ steps.versions.outputs.codex_tag }}
             CODEX_AMD64_SHA256=${{ steps.versions.outputs.codex_amd64_sha256 }}
             CODEX_ARM64_SHA256=${{ steps.versions.outputs.codex_arm64_sha256 }}
@@ -238,48 +241,40 @@ jobs:
           provenance: mode=max
           sbom: true
 
-      - name: Resolve exact stable Remote Dev AMD64 manifest
-        id: runtime_manifest
+      - name: Bind local Remote Dev index
         env:
-          NAMESPACE: ${{ steps.registry.outputs.namespace }}
-          REMOTE_DEV_DIGEST: ${{ steps.runtime.outputs.digest }}
+          INDEX: ${{ steps.runtime.outputs.digest }}
         run: |
           set -euo pipefail
-          ref="$(bash scripts/resolve-oci-platform-manifest.sh \
-            "ghcr.io/${NAMESPACE}/remote-dev@${REMOTE_DEV_DIGEST}" linux amd64 --wait-for-push)"
-          echo "ref=$ref" >> "$GITHUB_OUTPUT"
-          echo "digest=${ref##*@}" >> "$GITHUB_OUTPUT"
+          [[ "$INDEX" =~ ^sha256:[0-9a-f]{64}$ ]]
+          test "$(docker image inspect remote-dev:local --format '{{.Id}}')" = "$INDEX"
+          docker image tag remote-dev:local codex-remote-dev:local
 
       - name: Smoke-test the exact stable publication candidates
         env:
           REMOTE_DEV_TEST_EXCHANGE: "1"
-          NAMESPACE: ${{ steps.registry.outputs.namespace }}
           BASE_DIGEST: ${{ steps.base.outputs.digest }}
-          BASE_MANIFEST_REF: ${{ steps.base_manifest.outputs.ref }}
           REMOTE_DEV_DIGEST: ${{ steps.runtime.outputs.digest }}
-          REMOTE_DEV_MANIFEST_REF: ${{ steps.runtime_manifest.outputs.ref }}
           PROJECT_VERSION: ${{ needs.validate.outputs.release_tag }}
         run: |
           set -euo pipefail
           bash scripts/validate-edge-publication-candidate.sh \
-            "ghcr.io/${NAMESPACE}/remote-dev-base@${BASE_DIGEST}" \
-            "$BASE_MANIFEST_REF" \
-            "ghcr.io/${NAMESPACE}/remote-dev@${REMOTE_DEV_DIGEST}" \
-            "$REMOTE_DEV_MANIFEST_REF" \
+            "$BASE_DIGEST" \
+            "$REMOTE_DEV_DIGEST" \
             "$GITHUB_SHA" \
             "$PROJECT_VERSION"
 
       - name: Generate exact stable base SPDX SBOM
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          image-ref: ${{ steps.base_manifest.outputs.ref }}
+          image-ref: remote-dev-base:local
           format: spdx-json
           output: sbom-publish-base.spdx.json
 
       - name: Generate exact stable Remote Dev SPDX SBOM
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          image-ref: ${{ steps.runtime_manifest.outputs.ref }}
+          image-ref: remote-dev:local
           format: spdx-json
           output: sbom-publish-remote-dev.spdx.json
           skip-setup-trivy: true
@@ -289,16 +284,16 @@ jobs:
       # optional archive provenance separately. This is not a browser CVE scan.
       - name: Verify browser-free Stable layers and record optional Chromium evidence
         env:
-          BASE_MANIFEST_REF: ${{ steps.base_manifest.outputs.ref }}
-          REMOTE_DEV_MANIFEST_REF: ${{ steps.runtime_manifest.outputs.ref }}
+          BASE_DIGEST: ${{ steps.base.outputs.digest }}
+          REMOTE_DEV_DIGEST: ${{ steps.runtime.outputs.digest }}
         run: |
           set -euo pipefail
           python3 scripts/chromium-sbom-evidence.py \
-            --image "$BASE_MANIFEST_REF" \
+            --image remote-dev-base:local --publication-index "$BASE_DIGEST" \
             --spdx sbom-publish-base.spdx.json \
             --evidence chromium-evidence-publish-base.json
           python3 scripts/chromium-sbom-evidence.py \
-            --image "$REMOTE_DEV_MANIFEST_REF" \
+            --image remote-dev:local --publication-index "$REMOTE_DEV_DIGEST" --base-index "$BASE_DIGEST" \
             --spdx sbom-publish-remote-dev.spdx.json \
             --evidence chromium-evidence-publish-remote-dev.json
 
@@ -311,23 +306,20 @@ jobs:
           "$RUNNER_TEMP/remote-dev-spdx-validator/bin/pyspdxtools" -i sbom-publish-remote-dev.spdx.json
 
       - name: Derive Ubuntu source locators and cross-check installed packages
-        env:
-          BASE_MANIFEST_REF: ${{ steps.base_manifest.outputs.ref }}
-          REMOTE_DEV_MANIFEST_REF: ${{ steps.runtime_manifest.outputs.ref }}
         run: |
           set -euo pipefail
-          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
-            --entrypoint /usr/bin/dpkg-query "$BASE_MANIFEST_REF" -W -f='${db:Status-Status}\t${source:Package}\t${source:Version}\n' > "$RUNNER_TEMP/ubuntu-dpkg-base.tsv"
-          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
-            --entrypoint /usr/bin/dpkg-query "$REMOTE_DEV_MANIFEST_REF" -W -f='${db:Status-Status}\t${source:Package}\t${source:Version}\n' > "$RUNNER_TEMP/ubuntu-dpkg-remote-dev.tsv"
+          docker run --rm --pull=never --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --entrypoint /usr/bin/dpkg-query remote-dev-base:local -W -f='${db:Status-Status}\t${source:Package}\t${source:Version}\n' > "$RUNNER_TEMP/ubuntu-dpkg-base.tsv"
+          docker run --rm --pull=never --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --entrypoint /usr/bin/dpkg-query remote-dev:local -W -f='${db:Status-Status}\t${source:Package}\t${source:Version}\n' > "$RUNNER_TEMP/ubuntu-dpkg-remote-dev.tsv"
           python3 scripts/ubuntu-source-index.py sbom-publish-base.spdx.json ubuntu-sources-base.json --dpkg "$RUNNER_TEMP/ubuntu-dpkg-base.tsv"
           python3 scripts/ubuntu-source-index.py sbom-publish-remote-dev.spdx.json ubuntu-sources-remote-dev.json --dpkg "$RUNNER_TEMP/ubuntu-dpkg-remote-dev.tsv"
-          python3 scripts/check-ubuntu-source-archive.py ubuntu-sources-base.json ubuntu-sources-remote-dev.json --output ubuntu-source-archive-comparison.json --image-ref "$BASE_MANIFEST_REF" --image-ref "$REMOTE_DEV_MANIFEST_REF"
+          python3 scripts/check-ubuntu-source-archive.py ubuntu-sources-base.json ubuntu-sources-remote-dev.json --output ubuntu-source-archive-comparison.json --image-ref remote-dev-base:local --image-ref remote-dev:local
 
       - name: Scan exact stable base candidate for critical vulnerabilities
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          image-ref: ${{ steps.base_manifest.outputs.ref }}
+          image-ref: remote-dev-base:local
           format: json
           output: trivy-publish-base.json
           scanners: vuln
@@ -340,7 +332,7 @@ jobs:
       - name: Scan exact stable Remote Dev candidate for critical vulnerabilities
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          image-ref: ${{ steps.runtime_manifest.outputs.ref }}
+          image-ref: remote-dev:local
           format: json
           output: trivy-publish-remote-dev.json
           scanners: vuln
@@ -370,15 +362,21 @@ jobs:
 
       - name: Enforce no fixable critical vulnerabilities
         env:
-          BASE_MANIFEST_REF: ${{ steps.base_manifest.outputs.ref }}
-          REMOTE_DEV_MANIFEST_REF: ${{ steps.runtime_manifest.outputs.ref }}
+          BASE_DIGEST: ${{ steps.base.outputs.digest }}
+          REMOTE_DEV_DIGEST: ${{ steps.runtime.outputs.digest }}
           UBUNTU_VERSION: ${{ steps.versions.outputs.ubuntu_version }}
         run: |
           set -euo pipefail
           python3 scripts/validate-trivy-image-report.py trivy-publish-base.json \
-            --expect-image "$BASE_MANIFEST_REF" --expect-ubuntu "$UBUNTU_VERSION"
+            --expect-image remote-dev-base:local --expect-local-id "$BASE_DIGEST" --expect-ubuntu "$UBUNTU_VERSION"
           python3 scripts/validate-trivy-image-report.py trivy-publish-remote-dev.json \
-            --expect-image "$REMOTE_DEV_MANIFEST_REF" --expect-ubuntu "$UBUNTU_VERSION"
+            --expect-image remote-dev:local --expect-local-id "$REMOTE_DEV_DIGEST" --expect-ubuntu "$UBUNTU_VERSION"
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Guard stable promotion against overwrite or downgrade
         id: promotion_guard

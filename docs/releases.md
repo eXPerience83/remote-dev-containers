@@ -83,13 +83,13 @@ For temporary TrueNAS candidate testing:
 REMOTE_DEV_IMAGE=ghcr.io/experience83/remote-dev:dev-amd64
 ```
 
-After the reviewed change merges, return the deployment to `edge-amd64` unless intentionally remaining on an exact digest.
+After the reviewed change merges, check the source revision of `edge-amd64` before switching. Until a new Edge is published it still points to the last successful promotion.
 
 ## Edge — integrated main
 
 `edge` is the public experimental integrated channel for `main`.
 
-The **Publish edge AMD64** workflow runs after relevant image/runtime/version changes merge into `main` and can also be started explicitly from trusted `main`. It refuses branch sources other than `main`.
+The owner runs **Publish edge AMD64** manually from trusted `main` after CI. Merges and weekly scans do not publish images. Use local builds or Build AMD64 for development. Before Stable, dispatch Edge on the exact release commit and record acceptance of the published digest.
 
 A successful edge publication embeds:
 
@@ -291,7 +291,10 @@ Release first.
 1. Freeze all registry writers and historical reruns. Keep the logs,
    `stable-promotion-preflight.json`, promotion metadata and the accepted and
    candidate index digests. Inventory all six aliases from the table,
-   recording the prior and current digest or absence for each.
+   recording the prior and current digest or absence for each. Check the two
+   content aliases against the candidate digests. Both indexes must be
+   recoverable by digest before the first version tag is written. The
+   content aliases point at those same indexes and are not release channels.
 2. Identify which writes succeeded. For an existing release, the operator may
    restore stable aliases using their recorded previous indexes. Reconcile both
    version tags as well. If Base was published but Runtime failed, restoring
@@ -353,9 +356,9 @@ Before the owner dispatch creates the **Git stable-version tag**, verify the exa
 
 **After creating the reviewed Git tag: stable-candidate gates, promotion and post-publication acceptance** (in that order):
 
-1. Build the separate stable base and runtime candidates and bind the index and exact runnable AMD64 manifest digests to the tagged source SHA, channel and version; run startup, authentication and isolation smoke tests on that candidate.
+1. Build the stable base and runtime candidates locally and bind the index and exact runnable AMD64 manifest digests to the tagged source SHA, channel and version; run startup, authentication and isolation smoke tests on that candidate.
 2. Verify notices and both SPDX documents, including supplemental Chromium package/file provenance, and validate both candidate-bound Trivy image reports with Ubuntu and language-package scan coverage. Reject fixable `CRITICAL` findings.
-3. Run the immutable SemVer tag/monotonic-stable promotion guard, then promote and read back all base/runtime registry aliases. Verify that the promoted OCI index contains the exact tested AMD64 child. Registry updates are non-atomic: a failed job can have moved some aliases, requiring human reconciliation by immutable digest.
+3. After checking both local indexes, their attestations and source availability, run the immutable SemVer tag/monotonic-stable promotion guard. After all gates, push each full index under its content alias `index-sha256-<hex>`. Docker requires a tag. This prefix avoids the OCI referrers fallback namespace. Verify both by digest and read back the aliases before creating version tags from the verified indexes. Then promote and read back the remaining aliases. Verify that the promoted OCI index contains the exact tested AMD64 child. Registry updates are non-atomic: a failed job can have moved some aliases, requiring human reconciliation by immutable digest.
 4. Independently reread all six aliases, create and verify the exact GitHub Release draft, then review and publish it manually in GitHub Releases; verify the published release and latest designation. If a tag exists without a completed release or promotion was partial, reconcile the recorded digests before a new attempt; never blindly rebuild, overwrite or rerun the historical publisher.
 5. Test the resulting stable image on TrueNAS under the operator's acceptance plan before declaring the release complete.
 
@@ -377,7 +380,11 @@ Rollback must not broaden mounts or silently copy/migrate state. If a newer rele
 
 ### Automatic Edge source recovery (#453)
 
-The existing recovery workflow distinguishes a verified ready retry from a genuine missing-source incident. It uses a SHA-pinned shared read-only decision, requests only the existing archive workflow on `third-party-sources/main` with blank inputs, then waits at most 48 minutes for the exact returned dispatch run ID. It independently checks the public catalog again and retries only the same trusted current-main Edge run/attempt (existing three-attempt/24-hour cap), with its own repository token. Only the failure event dispatches the archive automatically. Cron remains a discovery/retry fallback alongside the existing source archive schedule; never retry Stable automatically. Failures or uncertain metadata stop recovery without weakening the publication gate.
+Recovery only requests source archiving after the original owner dispatch fails its pre-export source gate. The SHA-pinned action checks the exact incident, requests the archive workflow on `third-party-sources/main` with blank inputs, waits up to 48 minutes for the returned run ID and checks the catalog again. Cron only reads. Once sources are available, start a fresh manual Edge dispatch from main. GitHub retains the original actor's privileges on reruns, so the publisher rejects all reruns.
+
+If a push failed, preserve the logs and digests. Check both indexes by digest and their `index-sha256-<hex>` content aliases. If either is missing, verify that the revision and channel tags are unchanged. Keep any uploaded index, leave tags untouched and start a fresh owner dispatch from main once the source gate passes. Stop and reconcile first if an alias points to another digest or any tag changed.
+
+If both indexes and their aliases are available, reconcile both `sha-<commit>` tags, Base `edge-amd64` and Runtime `edge` and `edge-amd64` against the recorded digests. Edge moves revision tags only after verifying both indexes and content aliases. A rebuild of the same commit can change the revision tag. Use the digest and receipt for delivery identity.
 
 The private Source-Recovery App must be installed only on `eXPerience83/third-party-sources` with Actions read/write and Metadata read-only. Configure `SOURCE_RECOVERY_CLIENT_ID` and `SOURCE_RECOVERY_PRIVATE_KEY` in Remote Dev and the exact bot ID variable `SOURCE_RECOVERY_APP_ACTOR_ID` in Sources. The App token is short-lived, explicitly limited to the archive repository and Actions write, revoked by the pinned official token action. No credentials in PRs or logs. The owner-only manual run of **Recover Edge after source archiving** on main checks the explicitly scoped installation token's repository list, then performs an App-authenticated `dry_run: true` dispatch and verifies that the archive job was skipped. It never requests an Edge retry. This proves key/token capability and the issued token's repository scope, not the full installation scope or every granted App permission. Verify the complete installation and permission configuration in GitHub settings. No full-installation token is minted. Natural missing-source recovery and bounded retry have since been observed. See the [2026-12-24 evidence](publication-evidence/2026-12-24.md) for exact identities and limits.
 

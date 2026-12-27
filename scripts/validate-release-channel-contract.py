@@ -542,16 +542,50 @@ jobs:
         raise ContractError("historical publisher must remain an inert retired workflow")
 
     edge_trigger = active(bounded(edge, "on:\n", "\npermissions:", "edge trigger"))
-    require(edge_trigger, ("push:\n    branches:\n      - main",), "edge trigger")
+    if edge_trigger.strip() != "on:\n  workflow_dispatch:":
+        raise ContractError("Edge must have only workflow_dispatch")
     edge_guard = active(
         bounded(
             edge,
-            "      - name: Require the main branch\n",
+            "      - name: Require a fresh owner dispatch from main\n",
             "      - name: Validate repository configuration\n",
             "edge main guard",
         )
     )
-    require(edge_guard, ('if [[ "$GITHUB_REF" != "refs/heads/main" ]]',), "edge main guard")
+    require(edge_guard, (
+        '"$GITHUB_EVENT_NAME" != workflow_dispatch', '"$GITHUB_REF" != refs/heads/main',
+        '"$GITHUB_RUN_ATTEMPT" != 1', '"$GITHUB_ACTOR_ID" != 16572400', '"$GITHUB_REPOSITORY" != eXPerience83/remote-dev-containers',
+    ), "edge owner and main guard")
+    for workflow, channel in ((edge, "edge"), (stable, "stable")):
+        publication = bounded(workflow, f"      - name: Build untagged {channel} base candidate",
+                              f"          bash scripts/promote-publication-indexes.sh {channel}", channel)
+        reject(publication, ("push=true", "push-by-digest", "docker push", "docker image push",
+                             "continue-on-error:", "push: true"), "premature or unchecked publication")
+        for setting in ("outputs: type=image,store=true,push=false", "builder: default",
+                        "provenance: mode=max", "sbom: true", "platforms: linux/amd64"):
+            if publication.count(setting) != 2:
+                raise ContractError(f"both publication builds require {setting}")
+        required = ("scripts/validate-edge-publication-candidate.sh", "--publication-index",
+                    "--base-index", "scripts/check-ubuntu-source-archive.py",
+                    "scripts/validate-trivy-image-report.py",
+                    "jq -e '.status == \"matched\"' ubuntu-source-archive-comparison.json >/dev/null")
+        require(publication, required, channel + " local publication gate")
+        if publication.count("--publication-index") != 2 or publication.count("--expect-local-id") != 2:
+            raise ContractError("both image indexes must be validated before publication")
+        gates = ("scripts/validate-edge-publication-candidate.sh", "--publication-index",
+                 "scripts/check-ubuntu-source-archive.py", "scripts/validate-trivy-image-report.py",
+                 "ubuntu-source-archive-comparison.json >/dev/null")
+        for step in publication.split("\n      - "):
+            if any(gate in step for gate in gates):
+                reject(step, ("||", "continue-on-error:", "set +e"), "conditional publication gate")
+                if channel == "edge" or "ubuntu-source-archive-comparison.json >/dev/null" not in step:
+                    reject(step, ("\n        if:",), "conditional publication gate")
+    stable_publisher = active(bounded(stable, "  publish:\n", "  finalize:\n", "stable publisher"))
+    for workflow, gate in ((edge, "Promote one scanned"), (stable_publisher, "Guard stable promotion")):
+        login = workflow.find("docker/login-action@")
+        if (workflow.count("docker/login-action@") != 1 or
+                not workflow.rindex("scripts/validate-trivy-image-report.py") < login < workflow.index(gate)):
+            raise ContractError("publisher login must follow local validation and precede registry access")
     edge_reports = active(bounded(edge, "      - name: Upload exact publication evidence\n",
                                   "      - name: Enforce no fixable critical vulnerabilities\n",
                                   "edge reports"))

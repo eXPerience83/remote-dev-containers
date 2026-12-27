@@ -40,7 +40,6 @@ if (( validate_compose == 1 )); then
   done
 fi
 
-# Edge must rebuild when any locally copied Dockerfile input changes.
 if [[ "$1" == edge ]]; then
-  python3 scripts/test_edge_publication_paths.py
+  python3 scripts/validate-release-channel-contract.py --root .
 fi
