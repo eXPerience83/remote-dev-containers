@@ -10,6 +10,7 @@ import importlib.util
 import json
 from pathlib import Path
 import re
+import sys
 import tempfile
 import tarfile
 import unittest
@@ -109,6 +110,23 @@ class ChromiumSbomContract(unittest.TestCase):
                 self.assertEqual(result["reviewed_executable_sha256"], "a" * 64)
                 self.assertIn("not a Chromium CVE scan", result["scan_status"])
 
+    def test_publication_preserves_browser_revision(self):
+        source = "f" * 40
+        with tempfile.TemporaryDirectory() as tmp:
+            report = Path(tmp) / "report.json"
+            spdx = Path(tmp) / "sbom.json"
+            spdx.write_text(json.dumps(sbom(LOCAL_IMAGE)))
+            args = ["checker", "--image", LOCAL_IMAGE, "--publication-index", LOCAL_IMAGE_ID,
+                    "--spdx", str(spdx), "--evidence", str(report)]
+            with mock.patch.object(sys, "argv", args), \
+                 mock.patch.object(mod, "inspect_image", return_value=evidence()), \
+                 mock.patch.object(mod, "verify_layers", return_value=1), \
+                 mock.patch.object(mod.subprocess, "check_output", return_value=source):
+                mod.main()
+            result = json.loads(report.read_text())
+            self.assertEqual(result["source_revision"], source)
+            self.assertEqual(result["revision"], PINNED["archives"]["amd64"]["chromium-headless-shell"]["revision"])
+
     def test_cross_image_spdx_substitution_rejected(self):
         with self.assertRaisesRegex(ValueError, "different scanned image"):
             mod.validate_optional_evidence(sbom(OTHER_IMAGE), evidence(), PINNED, IMAGE)
@@ -181,6 +199,51 @@ class ChromiumSbomContract(unittest.TestCase):
 
             with mock.patch.object(mod.subprocess, "run", side_effect=save_by_id):
                 self.assertEqual(mod.verify_layers({"image_id": index_id, "layers": layers}), 1)
+
+    def test_publication_index_preserves_amd64_and_attestations(self):
+        revision = "f" * 40
+        guide = ("Remote Dev - sources and notices: https://github.com/eXPerience83/"
+                 f"remote-dev-containers/blob/{revision}/third_party/README.md#obtaining-third-party-source-files")
+        layers = ["sha256:" + "a" * 64]
+        base = "sha256:" + "b" * 64
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "image.tar"
+            for fault in ("", "architecture", "guide", "subject", "base", "missing", "corrupt"):
+                files = []
+                def blob(value):
+                    raw = json.dumps(value).encode()
+                    digest = hashlib.sha256(raw).hexdigest()
+                    files.append(("blobs/sha256/" + digest, raw))
+                    return {"digest": "sha256:" + digest}
+
+                platform = {"os": "linux", "architecture": "amd64"}
+                child = blob({"config": blob({**platform, "rootfs": {"diff_ids": layers}})})
+                child["platform"] = platform if fault != "architecture" else {"architecture": "arm64"}
+                subject = [{"digest": {"sha256": child["digest"][7:] if fault != "subject" else "wrong"}}]
+                provenance = {"buildDefinition": {"resolvedDependencies": [
+                    {"digest": {"sha256": base[7:] if fault != "base" else "wrong"}}]}}
+                predicates = [blob({"subject": subject, "predicateType": "https://slsa.dev/provenance/v1",
+                                    "predicate": provenance})]
+                if fault != "missing":
+                    predicates.append(blob({"subject": subject, "predicateType": "https://spdx.dev/Document"}))
+                attestation = blob({"layers": predicates})
+                attestation["annotations"] = {"vnd.docker.reference.type": "attestation-manifest",
+                                              "vnd.docker.reference.digest": child["digest"]}
+                attestation["platform"] = {"os": "unknown", "architecture": "unknown"}
+                root = blob({"mediaType": "application/vnd.oci.image.index.v1+json",
+                             "annotations": {"org.opencontainers.image.description": guide if fault != "guide" else ""},
+                             "manifests": [child, attestation]})
+                if fault == "corrupt":
+                    files[-1] = (files[-1][0], b"{}")
+                files.append(("index.json", json.dumps({"manifests": [root]}).encode()))
+                archive.write_bytes(tar_bytes(files))
+                args = (archive, root["digest"], "remote-dev:local", base, layers, revision)
+                with self.subTest(fault=fault):
+                    if fault:
+                        with self.assertRaises((ValueError, KeyError)):
+                            mod.verify_publication_index(*args)
+                    else:
+                        self.assertEqual(mod.verify_publication_index(*args)["amd64"], child["digest"])
 
     def test_substituted_layer_bytes_fail_even_with_matching_config(self):
         expected = tar_bytes([("usr/bin/node", b"expected")])

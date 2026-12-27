@@ -64,7 +64,7 @@ Utiliza CI o builds locales de la revisión exacta. Las referencias `dev` / `dev
 
 `edge` es el canal público experimental integrado de `main`.
 
-El workflow **Publish edge AMD64** se ejecuta después de que cambios relevantes de imagen/runtime/versiones entren en `main` y también puede iniciarse explícitamente desde un `main` confiable. Rechaza fuentes de ramas distintas de `main`.
+El propietario ejecuta **Publish edge AMD64** manualmente desde `main` tras la CI. Las fusiones y los escaneos semanales no publican imágenes. Para desarrollo, utiliza builds locales o Build AMD64. Antes de Stable, ejecuta Edge sobre el commit exacto de la versión y registra la aceptación del digest publicado.
 
 Una publicación edge correcta embebe:
 
@@ -276,6 +276,9 @@ no crear ni editar primero la Release.
    Conservar los logs, `stable-promotion-preflight.json`, los metadatos de
    promoción y los digests de los índices candidatos y aceptados. Inventariar
    los seis alias de la tabla, con digest o ausencia anterior y actual.
+   Contrastar también los dos alias de contenido con los digests candidatos.
+   Ambos índices deben poder recuperarse por digest antes del primer tag
+   de versión. Estos alias apuntan a los mismos índices y no son canales.
 2. Identificar las escrituras completadas. Si existía una release anterior,
    el operador puede restaurar sus alias con los índices previos registrados.
    Conciliar también ambos tags de versión. Si se publicó Base y falló Runtime,
@@ -334,9 +337,9 @@ Antes del lanzamiento que crea el tag Git estable, comprueba la evidencia CI/Edg
 
 **Después de crear el tag Git revisado: controles del candidato stable, promoción y aceptación posterior** (en ese orden):
 
-1. Construir los candidatos independientes de base y runtime stable; vincular los digests del índice OCI y los manifiestos AMD64 exactos al SHA, versión y canal del código etiquetado; ejecutar smoke de arranque, autenticación y aislamiento sobre ese candidato.
+1. Construir localmente los candidatos de base y runtime stable; vincular los digests del índice OCI y los manifiestos AMD64 exactos al SHA, versión y canal del código etiquetado; ejecutar smoke de arranque, autenticación y aislamiento sobre ese candidato.
 2. Validar avisos y ambos SPDX, incluida la evidencia suplementaria del paquete/archivos Chromium, y los dos informes Trivy vinculados al candidato con cobertura de paquetes Ubuntu y lenguajes. Rechazar hallazgos `CRITICAL` corregibles.
-3. Ejecutar la guarda de inmutabilidad de tags SemVer y avance monótono de stable; después, promocionar y releer todos los alias de base/runtime. Comprobar que el índice OCI promocionado contiene el manifiesto AMD64 exacto ya probado. Las escrituras registrales no son atómicas: un job fallido puede haber movido algunos alias y exigir reconciliación humana por digest inmutable.
+3. Tras comprobar los índices locales, sus atestaciones y la disponibilidad de fuentes, ejecutar la guarda de inmutabilidad de tags SemVer y avance monótono de stable. Tras superar todos los controles, enviar cada índice completo con su alias de contenido `index-sha256-<hex>`, ya que Docker exige un tag. Este prefijo evita el reservado para referencias OCI. Verificar ambos por digest y releer sus alias antes de crear los tags de versión desde los índices verificados. Después promocionar y releer los demás alias. Comprobar que el índice OCI promocionado contiene el manifiesto AMD64 exacto ya probado. Las escrituras registrales no son atómicas: un job fallido puede haber movido algunos alias y exigir reconciliación humana por digest inmutable.
 4. Releer de forma independiente los seis alias, crear y verificar el borrador exacto de GitHub Release y, después, revisarlo y publicarlo manualmente en GitHub Releases; verificar la release publicada y su condición latest. Si existe el tag sin release completada o la promoción fue parcial, reconciliar los digests registrados antes de otro intento; no reconstruir, sobrescribir ni relanzar el publicador histórico a ciegas.
 5. Comprobar la imagen estable resultante en TrueNAS conforme a la aceptación del operador antes de dar la release por completada.
 
@@ -358,7 +361,11 @@ El rollback no debe ampliar montajes ni copiar/migrar estado silenciosamente. Si
 
 ### Recuperación automática de fuentes Edge (#453)
 
-El workflow existente distingue un reintento autorizado de una ausencia genuina de fuentes. Usa la decisión compartida de solo lectura fijada por SHA, solicita únicamente el workflow existente de archivo en `third-party-sources/main` con parámetros vacíos y espera como máximo 48 minutos al ID exacto devuelto. Comprueba de nuevo el catálogo público y solo reintenta el mismo run/intento confiable de Edge en main (límite existente de tres intentos/24 horas), con su token de repositorio. Solo el evento de fallo solicita automáticamente el archivo. El cron sigue como respaldo de detección/reintento junto con la programación existente del archivador; nunca reintenta Stable automáticamente. Fallos o metadatos inciertos detienen la recuperación sin rebajar el control de publicación.
+El workflow de recuperación solo solicita el archivo de fuentes ante un fallo previo a la exportación del despacho manual original del propietario. Comprueba el incidente exacto con la acción fijada por SHA, solicita el archivador de `third-party-sources/main` con parámetros vacíos, espera hasta 48 minutos al ID devuelto y vuelve a comprobar el catálogo. El cron solo consulta. Una vez disponibles las fuentes, inicia un nuevo despacho manual de Edge desde main. GitHub conserva los privilegios del actor original al reejecutar, por lo que se rechazan todos los reintentos del publicador.
+
+Si falló un envío, conserva los registros y los digests. Comprueba los dos índices por digest y sus alias de contenido `index-sha256-<hex>`. Si falta alguno, comprueba que los tags de revisión y canal siguen intactos. Conserva cualquier índice ya enviado, no muevas tags y, tras verificar las fuentes, inicia un nuevo despacho manual del propietario desde main. Si un alias apunta a otro digest o cambió algún tag, detente y concilia el incidente antes de continuar.
+
+Si ambos índices y sus alias están disponibles, contrasta los dos tags `sha-<commit>`, Base `edge-amd64` y Runtime `edge` y `edge-amd64` con los digests registrados. Edge solo mueve los tags de revisión tras verificar ambos índices y sus alias de contenido. La etiqueta de revisión puede cambiar en otra construcción del mismo commit. Usa el digest y el recibo para identificar la entrega.
 
 La App privada Source-Recovery debe instalarse únicamente en `eXPerience83/third-party-sources`, con Actions lectura/escritura y Metadata solo lectura. Configurar `SOURCE_RECOVERY_CLIENT_ID` y `SOURCE_RECOVERY_PRIVATE_KEY` en Remote Dev y `SOURCE_RECOVERY_APP_ACTOR_ID` con el ID exacto del bot en Sources. El token temporal se limita explícitamente al repositorio de archivo y Actions escritura, y la acción oficial fijada por SHA lo revoca. No exponer credenciales en PR o logs. La ejecución manual de **Recover Edge after source archiving** sobre main, solo por el propietario, comprueba los repositorios del token explícitamente limitado y después lanza una prueba autenticada con `dry_run: true`, verificando que el job de archivo se omite. Nunca solicita reintento de Edge. Esto acredita la clave, la capacidad efectiva del token y su ámbito de repositorios, no el alcance de toda la instalación ni todos los permisos concedidos. Comprobar la instalación y los permisos completos en la configuración de GitHub. No se genera ningún token para toda la instalación. La recuperación y el reintento acotado se han observado posteriormente ante faltantes reales. Consulta la [evidencia del 24 de diciembre de 2026](publication-evidence/2026-12-24.md) para conocer las identidades exactas y sus límites.
 

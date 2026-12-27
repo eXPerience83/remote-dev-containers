@@ -122,7 +122,7 @@ fi
                 self.assertEqual(result.returncode, 0, result.stderr)
                 expected = common + ([] if mode == "stable" else compose)
                 if mode == "edge":
-                    expected.append(("python3", "scripts/test_edge_publication_paths.py"))
+                    expected.append(("python3", "scripts/validate-release-channel-contract.py --root ."))
                 self.assertEqual(calls, expected)
                 self.assertEqual(
                     result.stdout.splitlines(),

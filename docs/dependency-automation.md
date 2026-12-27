@@ -43,7 +43,7 @@ The CI-only `workflow-security.yml` runs online Zizmor on PRs, main, manual disp
 Phase 2 (#460) reviews two intentional dangerous-trigger findings from the initial scan ([run 48145042968](https://github.com/eXPerience83/remote-dev-containers/actions/runs/48145042968)). The proposed inline exceptions are confined to the trigger and the `dangerous-triggers` rule:
 
 - The historical PR dispatcher and worker have been retired. Pre-merge checks run through Build AMD64 or locally. Keep historical receipts and source obligations separate from workflow retirement.
-- `recover-edge-sources.yml`: workflow-run is a wake-up signal only; a read-only composite Action pinned at `dd4c6dd6ac4d644ae4fecf6f7e8d13a639ca7328` independently selects the current main same-repo failed Edge publication, validates the source-gate failure and public archive availability, enforces retry age/attempt limits, and treats logs as data. The separate retry job validates identity, current main and latest run/attempt again before a bounded retry. No triggering-run artifact or code is executed; the existing scheduled fallback remains. Archive catalog correctness, upstream Action code and the runner remain trust assumptions.
+- `recover-edge-sources.yml`: a failure event wakes the SHA-pinned read-only action at `5c56e6b14af61395433f4fd96f6ec076ab2dbc88`. It checks the latest current-main source failure and catalog, with its existing age and attempt bounds. Only the exact first owner dispatch can request archiving. The scheduled fallback is read-only. No triggering-run artifact or code is executed. Archive catalog correctness, upstream Action code and the runner remain trust assumptions.
 
 These are risk dispositions, not a claim that the trigger types are harmless. No rule is globally disabled. Re-review each exception if the trigger, authorization, permissions, artifact handoff, retry logic or pinned recovery implementation changes. The first run verified scanner execution, not exhaustive advisory coverage. Require exact-head CI and independent review before accepting the exceptions and make the new check required only after validation.
 
@@ -80,35 +80,37 @@ When the managed alert opens or reopens:
 
 For an unfixed `CRITICAL`, keep the report as evidence and review upstream status, but do not change the repository's gate semantics ad hoc. If project policy changes, update the shared Trivy gate and this monitoring workflow together in a focused review.
 
-This monitoring workflow contains no package-write permission, `docker push`, build/promotion path or `stable`/`latest` mutation. Stable images are intentionally absent until a first stable release exists; adding stable rescans later must resolve immutable stable digests without weakening versioned-tag immutability. #93 separately owns any future scheduled **rebuild and edge promotion** needed to pick up moving Ubuntu APT security revisions; #20 monitoring must not silently grow into that higher-privilege responsibility.
+This monitoring workflow reads published images and reports findings. When a moving Ubuntu package revision fixes an issue, review the scan and explicitly dispatch Edge from trusted main after CI. The weekly scan does not rebuild or publish.
 
-## Controlled edge security rebuilds
+## Controlled Edge security rebuilds
 
-`.github/workflows/publish-edge-amd64.yml` is also the single publication implementation for the controlled #93 rebuild cadence. There is no second scheduler with copied registry/tag logic. Besides reviewed `main` pushes and explicit manual dispatch, the same publisher runs every Sunday at **01:11 UTC**, leaving substantial separation from the daily 05:17 upstream-review schedule and the Monday 04:23 published-image rescan.
+The owner dispatches `.github/workflows/publish-edge-amd64.yml` from `main` when needed. The last promoted Edge remains available between dispatches. The daily upstream review and Monday published-image rescan continue independently. After source recovery the owner starts a new dispatch.
 
-A scheduled rebuild intentionally re-evaluates moving package repositories used by the Dockerfiles. In particular, the Ubuntu image is pinned by immutable base digest, but `apt` installs the current package revisions available from that pinned Ubuntu release's configured repositories at build time. Therefore the repository source SHA and version pins may stay unchanged while the resulting Remote Dev image digest changes because newer Ubuntu security package revisions were resolved. The dated `edge-YYYY.MM.DD-<short-sha>` label records the rebuild date while the full source SHA still identifies the exact repository source used.
+A manual rebuild intentionally re-evaluates moving package repositories used by the Dockerfiles. In particular, the Ubuntu image is pinned by immutable base digest, but `apt` installs the current package revisions available from that pinned Ubuntu release's configured repositories at build time. Therefore the repository source SHA and version pins may stay unchanged while the resulting Remote Dev image digest changes because newer Ubuntu security package revisions were resolved. The dated `edge-YYYY.MM.DD-<short-sha>` label records the rebuild date while the full source SHA still identifies the exact repository source used.
 
 The publisher's trust order is deliberately stricter than “build then tag”:
 
 1. validate trusted `main` repository configuration;
-2. build/push the untagged AMD64 base candidate by digest;
-3. build/push the untagged AMD64 Remote Dev candidate from that exact base digest;
-4. pull those exact immutable candidates and verify source-revision/version/channel labels;
+2. build the AMD64 Base once in the runner's local containerd store with the native Docker builder, provenance and SBOM;
+3. build the local Runtime once against that Base, checking the Base index and inherited layers;
+4. bind both local image IDs to their BuildKit indexes and verify platform, source-revision/version/channel labels and the guide;
 5. run bundled-notice checks and the exact runtime candidate smoke, Context7 isolation, `noexec` staging, browser-agent authentication and cross-service isolation suites;
 6. generate explicit SPDX JSON SBOMs from the exact candidate digests;
 7. run Trivy CRITICAL scans on the same exact candidate digests;
-8. apply the shared no-fixable-critical gate;
-9. only then promote those validated digests to the mutable `edge`/`edge-amd64` and commit-addressed edge tags and verify the promoted tags resolve back to the candidate digests.
+8. verify the AMD64 child, SPDX and SLSA attestations in the same temporary layer export. Require a matching public source archive and no fixable critical vulnerabilities;
+9. only then push both complete indexes under the existing commit tags. Verify the exact indexes and AMD64 children in GHCR before promoting the mutable aliases and reading back all tags.
+
+Stable uses the same local gate with the existing version, tag and acceptance checks. Both complete indexes must be readable by digest in GHCR before writing either version tag. The two content aliases are references to the same indexes. If an initial push or readback fails, inspect the revision or release tags as well as the mutable aliases before retrying. A registry write may already have exposed an index by digest.
 
 The workflow default permission is `contents: read`; only the trusted `publish-edge` job receives `packages: write`. It has no pull-request trigger. A failure during build, candidate smoke, notice validation, SBOM/Trivy generation, vulnerability gate, registry operation or digest verification prevents the promotion step, so the previously promoted mutable edge tags remain unchanged. Runtime-installed Antigravity bytes remain outside the image and are not redistributed by a rebuild.
 
-### Scheduled rebuild investigation and rollback
+### Edge rebuild investigation and rollback
 
-For a failed scheduled rebuild, start with the failed step log and inspect `edge-publication-reports-<run_attempt>` if it exists (or `edge-publication-reports` for historical runs). Before promotion, failure leaves the mutable Edge aliases untouched. Failure during promotion or subsequent receipt upload can leave aliases changed: inspect their actual digests and reconcile the publication evidence before another attempt. Without a valid receipt from a successful Edge attempt, the digest is not eligible for Stable acceptance. Fix the source/package/repository cause through the normal reviewed path; never repair a failed run by blindly tagging its candidate.
+For a failed rebuild, start with the failed step log and inspect `edge-publication-reports-<run_attempt>` if it exists (or `edge-publication-reports` for historical runs). Before the first push a failed check leaves GHCR untouched. Failure during upload, promotion or subsequent receipt upload can leave tags changed: inspect their actual digests and reconcile the publication evidence before another attempt. Without a valid receipt from a successful Edge attempt, the digest is not eligible for Stable acceptance. Fix the source/package/repository cause through the normal reviewed path; never repair a failed run by blindly tagging its candidate.
 
 For a successfully promoted rebuild that later shows a runtime regression, use the previously recorded immutable `ghcr.io/experience83/remote-dev@sha256:<digest>` as the rollback identity while investigating. Do not infer rollback identity from a mutable `edge` tag after it has moved. Restore the known-good digest in the deployment, confirm its embedded source revision/channel/version with `remote-dev-version`, and keep the newer digest available for diagnosis. Any later promotion must again pass the complete exact-candidate gate above.
 
-Scheduled rebuilds never create or move `stable`, `latest` or versioned stable tags. A first stable release remains an explicit separate release action with its own immutable candidate/review boundary.
+Edge rebuilds never create or move `stable`, `latest` or versioned stable tags. A first stable release remains an explicit separate release action with its own immutable candidate/review boundary.
 
 
 ## Playwright MCP / Chromium upstream updates
