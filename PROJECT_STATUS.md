@@ -12,7 +12,7 @@
 - Root runtime inside agent services, constrained by the outer container and narrow mounts.
 - GitHub CLI, Python 3.14, Node 24 LTS, npm 12, uv, mise, ttyd and tmux in the shared image.
 - Image rebuild/update workflows for bundled components rather than broad in-container package mutation.
-- `dev -> edge -> stable = latest` release-channel contract; immutable digest remains the strongest reproduction/rollback identity.
+- `edge -> stable = latest` release-channel contract; immutable digest remains the strongest reproduction/rollback identity.
 
 ## Historical first stable acceptance — 2026-10-31
 
@@ -95,7 +95,7 @@ The `v0.2.0` stable image was published after its accepted beta phase, followed 
 
 Current channel semantics are:
 
-- `dev` / `dev-amd64` — explicitly published reviewed-but-unmerged candidate;
+- `dev` / `dev-amd64` — historical references only. Use local builds and CI for unmerged code;
 - `edge` / `edge-amd64` — integrated `main`;
 - `stable` / `stable-amd64` — explicit exact-commit, tag-gated stable publication only;
 - `latest` — exact alias of `stable`, never `dev` or `edge`.

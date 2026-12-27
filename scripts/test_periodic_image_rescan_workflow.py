@@ -102,7 +102,6 @@ def main() -> None:
     require(stable.count("docker/login-action") == 3, "unexpected Stable registry login outside expected jobs")
     for relative in (
         ".github/workflows/publish-edge-amd64.yml",
-        ".github/workflows/publish-pr-candidate-worker-amd64.yml",
     ):
         workflow = (ROOT / relative).read_text(encoding="utf-8")
         require(
