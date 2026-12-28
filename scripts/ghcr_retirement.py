@@ -368,7 +368,8 @@ def wait_for_request_budget(read_json, inventories, *, now=time.time, sleep=time
     No DELETE is attempted while the budget is insufficient.
     """
     pages = sum(len(records) // 100 + 1 for records in inventories.values())
-    # Each batch has up to ten full writer checks, identity checks and readbacks.
+    # Reserve the writer checks, PR reads, one DELETE, all readback retries
+    # and final reconciliation. Refresh this reserve before each candidate.
     required = 3 * pages + 210
     waited = False
     while True:
@@ -439,61 +440,80 @@ def apply_lifecycle_batch(plan, approved, selection, inventories, runtime_graph,
     check_quiet()
     require(fresh() == expected, "inventory changed before retirement")
     check_pins()
-    pending = 0
-    for row in batch:
-        digest = row.get("digest")
-        require(row.get("status") == "CANDIDATE" and graph.is_digest(digest), "invalid candidate")
-        record = expected[package].get(digest)
-        require(record is not None and record["version_id"] == row["version_id"]
-                and list(record["tags"]) == row["tags"], "selection identity changed")
-        incoming = runtime_graph["incoming_from"].get(digest, set())
-        # A reopened or unverifiable PR is skipped; its children remain in
-        # place while independent candidates can still proceed.
-        if digest not in selected_digests or not incoming <= removed or not check_candidate(row):
-            continue
-        artifacts = runtime_graph["artifacts_for"].get(digest, set())
-        if not artifacts <= selected_digests:
-            continue
-        subject = runtime_graph["subject_of"].get(digest)
-        if subject and subject not in removed and subject in inventories[package]:
-            continue
-        # Reconcile the complete inventory at each bounded batch boundary.
-        # Each individual write still requires identity, referrer and absence checks.
-        if not pending:
-            wait_budget(expected)
-            require(fresh() == expected, "inventory changed before retirement")
-        require(check_referrers(digest), "referrer evidence changed")
-        if check_identity is None:
-            require(fresh() == expected, "inventory changed before retirement")
-        else:
-            require(check_identity(row["version_id"]) == (digest, record), "selection identity changed")
-        # A PR may reopen without generating a workflow run. Check its current
-        # eligibility after the blocking writer and revision reads.
-        check_quiet()
-        if not check_candidate(row):
-            continue
-        check_deadline()
-        require(request("DELETE", row["version_id"]) == 204, "retirement not confirmed; stop")
-        report("DELETE HTTP 204", row)
-        del expected[package][digest]
-        removed.add(digest)
-        # Both endpoints can lag a successful mutation. Read only until
-        # absence is visible. The DELETE stays outside this bounded loop.
-        for delay in (0, 2, 5, 10):
-            if delay:
-                time.sleep(delay)
-            if request("GET", row["version_id"]) == 404 and registry_absent(digest):
-                break
-        else:
-            raise ValueError("retired identity still accessible; stop without retry")
-        report("verified absent", row)
-        pending += 1
-        if pending == batch_size:
+
+    def reconcile():
+        # Check protected packages even when inventory propagation is delayed.
+        try:
             require(fresh() == expected, "inventory changed after retirement")
+        finally:
             check_pins()
-            pending = 0
-    check_quiet()
-    require(fresh() == expected, "inventory changed after retirement")
-    if pending:
-        check_pins()
+
+    pending = 0
+    try:
+        for row in batch:
+            digest = row.get("digest")
+            require(row.get("status") == "CANDIDATE" and graph.is_digest(digest), "invalid candidate")
+            record = expected[package].get(digest)
+            require(record is not None and record["version_id"] == row["version_id"]
+                    and list(record["tags"]) == row["tags"], "selection identity changed")
+            incoming = runtime_graph["incoming_from"].get(digest, set())
+            # A reopened or unverifiable PR is skipped; its children remain in
+            # place while independent candidates can still proceed.
+            if digest not in selected_digests or not incoming <= removed:
+                continue
+            artifacts = runtime_graph["artifacts_for"].get(digest, set())
+            if not artifacts <= selected_digests:
+                continue
+            subject = runtime_graph["subject_of"].get(digest)
+            if subject and subject not in removed and subject in inventories[package]:
+                continue
+            # Reconcile the complete inventory at each bounded batch boundary.
+            # Each individual write still requires identity, referrer and absence checks.
+            wait_budget(expected)
+            if not check_candidate(row):
+                continue
+            if not pending:
+                require(fresh() == expected, "inventory changed before retirement")
+            require(check_referrers(digest), "referrer evidence changed")
+            if check_identity is None:
+                require(fresh() == expected, "inventory changed before retirement")
+            else:
+                require(check_identity(row["version_id"]) == (digest, record), "selection identity changed")
+            # A PR may reopen without generating a workflow run. Check its current
+            # eligibility after the blocking writer and revision reads.
+            check_quiet()
+            if not check_candidate(row):
+                continue
+            check_deadline()
+            pending += 1
+            require(request("DELETE", row["version_id"]) == 204, "retirement not confirmed; stop")
+            report("DELETE HTTP 204", row)
+            del expected[package][digest]
+            removed.add(digest)
+            # Both endpoints can lag a successful mutation. Read only until
+            # absence is visible. The DELETE stays outside this bounded loop.
+            for delay in (0, 2, 5, 10):
+                if delay:
+                    time.sleep(delay)
+                if request("GET", row["version_id"]) == 404 and registry_absent(digest):
+                    break
+            else:
+                raise ValueError("retired identity still accessible; stop without retry")
+            report("verified absent", row)
+            if pending == batch_size:
+                reconcile()
+                pending = 0
+        check_quiet()
+        if pending:
+            reconcile()
+        else:
+            require(fresh() == expected, "inventory changed after retirement")
+    except Exception as failure:
+        if pending:
+            try:
+                reconcile()
+                print("Partial batch reconciled; stop and obtain a fresh preview.", flush=True)
+            except Exception:
+                raise ValueError("Partial batch requires manual reconciliation; stop without retry") from failure
+        raise
     return {"deleted": len(removed), "skipped": len(batch) - len(removed)}

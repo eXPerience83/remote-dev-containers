@@ -314,10 +314,12 @@ class GhcrLifecycleTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     planner.extra_pins()
         row = {'tags': ['candidate-pr-3-cccccccccccc']}
-        with mock.patch.object(planner, 'read_json', return_value=[[{'number': 3, 'state': 'open'}]]):
+        with mock.patch.object(planner, 'read_json', return_value={'number': 3, 'state': 'open'}):
             self.assertFalse(planner.current_pr_is_closed(row))
-        with mock.patch.object(planner, 'read_json', return_value=[[]]):
+        with mock.patch.object(planner, 'read_json', return_value={'number': 3, 'state': 'closed'}):
             self.assertTrue(planner.current_pr_is_closed(row))
+        with mock.patch.object(planner, 'read_json', return_value={'number': 4, 'state': 'closed'}):
+            self.assertFalse(planner.current_pr_is_closed(row))
         with mock.patch.object(planner, 'read_json', side_effect=ValueError('unavailable')):
             self.assertFalse(planner.current_pr_is_closed(row))
 

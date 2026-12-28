@@ -123,13 +123,19 @@ class LifecycleApplyTests(unittest.TestCase):
             if writes:
                 raise ValueError("revision changed")
 
+        reconciled = []
+        budgets = []
         with self.assertRaisesRegex(ValueError, "revision changed"):
             retirement.apply_lifecycle_batch(plan, plan["plan_sha256"], [123, 124], inventory, graph,
-                lambda: copy.deepcopy(actual), quiet, lambda: None, lambda _: True, request,
-                lambda _: True, batch_size=10, check_identity=lambda vid: next(
+                lambda: copy.deepcopy(actual), quiet, lambda: reconciled.append(set(actual["remote-dev"])),
+                lambda _: True, request, lambda _: True, batch_size=10,
+                wait_budget=lambda current: budgets.append(set(current["remote-dev"])),
+                check_identity=lambda vid: next(
                     (d, rec) for d, rec in actual["remote-dev"].items() if rec["version_id"] == vid))
         self.assertEqual(writes, [123])
         self.assertIn(second, actual["remote-dev"])
+        self.assertEqual(reconciled, [{root, second}, {second}])
+        self.assertEqual(budgets, [{root, second}, {root, second}, {second}])
 
     def test_pr_reopened_during_writer_check_skips_the_write(self):
         plan, inventory, graph, root = fixture()

@@ -330,7 +330,14 @@ def current_pr_is_closed(row):
     if not numbers:
         return True
     try:
-        return not numbers.intersection(fetch_open_prs())
+        # A missing PR or inaccessible state cannot authorize retirement.
+        for number in numbers:
+            pr = read_json(["gh", "api", "--method", "GET",
+                            f"repos/eXPerience83/remote-dev-containers/pulls/{number}"],
+                           30, "current PR state")
+            if not isinstance(pr, dict) or pr.get("number") != number or pr.get("state") != "closed":
+                return False
+        return True
     except ValueError:
         return False
 
