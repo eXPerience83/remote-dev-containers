@@ -177,6 +177,13 @@ def validate(report: object, expected_image: str | None = None,
     return fixable, unfixed
 
 
+def warn_findings(image, report, fixable, unfixed):
+    high = sum(v["Severity"] == "HIGH" for row in report["Results"] for v in row.get("Vulnerabilities", []))
+    if high or fixable or unfixed:
+        print(f"::warning::Image vulnerability review needed for {image}. HIGH={high}, "
+              f"CRITICAL={fixable + unfixed}, fixable CRITICAL={fixable}. See the exact scan artifact.")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("report", type=Path)
@@ -201,10 +208,14 @@ def main() -> int:
         result = json.loads(raw)
         fixable, unfixed = validate(result, args.expect_image, args.expect_ubuntu, args.expect_local_id,
                                     include_high=args.report_only or args.publication)
+        if args.report_only or args.publication:
+            warn_findings(args.expect_image, result, fixable, unfixed)
         if args.runtime:
             peer = Path(args.runtime[0]).read_bytes()
-            peer_fixed, peer_unfixed = validate(json.loads(peer), "remote-dev:local",
+            runtime = json.loads(peer)
+            peer_fixed, peer_unfixed = validate(runtime, "remote-dev:local",
                                                  args.expect_ubuntu, args.runtime[1], include_high=True)
+            warn_findings("remote-dev:local", runtime, peer_fixed, peer_unfixed)
             fixable += peer_fixed
             unfixed += peer_unfixed
             issue = os.environ.get("CRITICAL_REVIEW_ISSUE", "")
@@ -226,10 +237,6 @@ def main() -> int:
         return 1
     print(f"Trivy report validated: fixable CRITICAL={fixable}; without fix={unfixed}")
     if args.report_only or args.publication:
-        high = sum(v["Severity"] == "HIGH" for row in result["Results"] for v in row.get("Vulnerabilities", []))
-        if high or fixable or unfixed:
-            print(f"::warning::Image vulnerability review needed. HIGH={high}, CRITICAL={fixable + unfixed}, "
-                  f"fixable CRITICAL={fixable}. See the exact scan artifact.")
         if args.report_only:
             return 0
         return int(bool(fixable or unfixed))

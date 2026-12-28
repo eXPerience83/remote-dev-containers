@@ -191,6 +191,21 @@ def test_real_trivy_report_gate() -> None:
             check(result.returncode == 0 and "::warning::" in result.stdout, result.stdout + result.stderr)
             result = subprocess.run(command + ["--publication"], capture_output=True, text=True, timeout=15)
             check((result.returncode != 0) == (finding["Severity"] == "CRITICAL"), result.stdout)
+        runtime = {**local, "ArtifactName": roles[1], "Metadata": {**local["Metadata"], "ImageID": ids[1]}}
+        runtime["Results"] = [{**local["Results"][0], "Target": roles[1] + " (ubuntu 26.04)"},
+                              *local["Results"][1:]]
+        reports[1].write_text(json.dumps(runtime))
+        local["Results"][0]["Vulnerabilities"] = []
+        report.write_text(json.dumps(local))
+        pair = command + ["--publication", "--runtime", str(reports[1]), ids[1]]
+        result = subprocess.run(pair, capture_output=True, text=True, timeout=15)
+        check(result.returncode == 0 and "::warning::" in result.stdout
+              and "remote-dev:local. HIGH=1" in result.stdout, result.stdout + result.stderr)
+        runtime["Results"][0]["Vulnerabilities"] = [vuln]
+        reports[1].write_text(json.dumps(runtime))
+        result = subprocess.run(pair, capture_output=True, text=True, timeout=15)
+        check(result.returncode != 0 and "remote-dev:local. HIGH=0, CRITICAL=1" in result.stdout,
+              result.stdout + result.stderr)
         for mode in ("--report-only", "--publication"):
             result = subprocess.run(command + [mode, "--expect-local-id", ids[1]], capture_output=True,
                                     text=True, timeout=15)
