@@ -205,11 +205,19 @@ usage="$(remote_dev_project_disk_usage "$root/empty-usage" "$mountinfo")"
     echo 'collection enumeration failed' >&2
     return 1
   }
+  # A failed measurement enumeration must not introduce a collection-wide
+  # safety block on named creation in the existing Projects menu.
+  assert_eq $'alpha\nbeta' "$(remote_dev_list_projects "$usage_workspace")" "ordinary listing"
   assert_fails_with 1 "collection enumeration failed" remote_dev_project_disk_usage "$usage_workspace" "$mountinfo"
 )
 if (( EUID != 0 )); then
   chmod 0111 "$usage_workspace"
   assert_fails_with 1 "Permission denied" remote_dev_project_disk_usage "$usage_workspace" "$mountinfo"
+  chmod 0300 "$usage_workspace"
+  listing="$(remote_dev_list_projects "$usage_workspace")"
+  assert_eq "" "$listing" "non-listable collection"
+  remote_dev_create_project "$usage_workspace" named >/dev/null
+  [[ -d "$usage_workspace/named" ]] || fail "named creation unexpectedly blocked"
   chmod 0700 "$usage_workspace"
 fi
 # Both role shells use the *same sourced production runtime library*.

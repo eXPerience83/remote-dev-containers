@@ -412,9 +412,16 @@ remote_dev_list_projects() (
 
   workspace="$(remote_dev_assert_project_collection "$workspace")" || return $?
 
-  # A failed glob looks like an empty collection. Propagate enumeration errors
-  # and keep arbitrary filenames intact until project names have been checked.
-  find -P "$workspace" -mindepth 1 -maxdepth 1 -type d -print0 | while IFS= read -r -d '' path; do
+  # Only disk usage needs proof that enumeration succeeded. Preserve the menu's
+  # existing named creation path when the workspace is searchable but unlistable.
+  if [[ "${2:-}" == --complete ]]; then
+    find -P "$workspace" -mindepth 1 -maxdepth 1 -type d -print0
+  else
+    for path in "$workspace"/*; do
+      [[ -d "$path" && ! -L "$path" ]] || continue
+      printf '%s\0' "$path"
+    done
+  fi | while IFS= read -r -d '' path; do
     name="${path##*/}"
     remote_dev_validate_project_name "$name" >/dev/null 2>&1 || continue
     printf '%s\n' "$name"
@@ -575,7 +582,7 @@ remote_dev_project_disk_usage() (
   exec {workspace_fd}< "$workspace/." || return 1
   workspace_ref="/proc/self/fd/$workspace_fd/."
   [[ "$(stat -Lc '%d:%i' -- "$workspace_ref")" == "$workspace_identity" ]] || return 1
-  listing="$(remote_dev_list_projects "$workspace")" || return $?
+  listing="$(remote_dev_list_projects "$workspace" --complete)" || return $?
   if [[ -n "$listing" ]]; then
     mapfile -t projects <<<"$listing"
   fi
