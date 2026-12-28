@@ -253,6 +253,7 @@ def project_version(project, active):
 
 
 def run_go(root, active, args):
+    require(os.environ.get("TMPDIR"), "Go requires the development TMPDIR")
     project = Path.cwd()
     version = project_version(project, active)
     verify(root, version)
