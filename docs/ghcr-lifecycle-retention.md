@@ -63,6 +63,14 @@ extra pins are needed, do not use workflow apply without an equivalent restricte
 file handoff. A vetted local execution must load the same unchanged pin file and
 recheck its hash-bound plan and guards before any deletion.
 
+The [12 December receipt](https://github.com/eXPerience83/remote-dev-containers/issues/269#issuecomment-7647679860)
+and [17 December receipt](https://github.com/eXPerience83/remote-dev-containers/issues/269#issuecomment-7802014576)
+record two superseded Edge roots and their two platform manifests. The owner
+confirmed the live TrueNAS reference and rollback in #468. The four historical
+records remain evidence. Their presence in the receipt alone is not an active
+pin. The planner still checks all live references and their OCI dependencies.
+If a fixed pin is missing, stop before issuing a full plan and reconcile it.
+
 ## Temporary maintenance window
 
 Do not disable workflows during preview. For the actual window, record the exact

@@ -84,6 +84,13 @@ def by_digest(plan, pkg):
 
 
 class GhcrLifecycleTests(unittest.TestCase):
+    def test_missing_fixed_pin_stops_planning_before_registry_inspection(self):
+        records = [[{"id": 1, "name": digest("other"), "metadata": {"container": {"tags": []}}}]]
+        with mock.patch.object(planner, "fetch_releases") as releases:
+            with self.assertRaisesRegex(ValueError, "recorded Runtime pin missing"):
+                planner.run_lifecycle_plan({pkg: records for pkg in planner.PACKAGES})
+            releases.assert_not_called()
+
     def test_any_open_pr_tag_protects_the_version(self):
         d = digest("multiple-pr-tags")
         records = {d: make_rec(1, d, ["candidate-pr-1-aaaaaaaaaaaa", "candidate-pr-2-bbbbbbbbbbbb"])}

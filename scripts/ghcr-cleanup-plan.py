@@ -61,19 +61,17 @@ IMAGE_TYPES = {
 
 
 
-# Operator-confirmed deployed image and preserved publication/rollback references
-# from #468 receipt 7765085015 and #269 receipt 7762220635. Review before each
-# future retirement; these do not establish an exhaustive or selected rollback.
+# The owner confirmed the #468 deployment and rollback. Retain the other
+# live references from #269, including the Dev alias and protected children.
+# Receipts 7647679860 and 7802014576 record two superseded Edge roots and children.
+# Those four historical observations are not current operator pins. Recheck
+# all references before each retirement, including the ordinary 30-day rule.
 PRESERVED_RUNTIME_PINS = {
     "sha256:a329a8ad96f2bdcb1411ebc8bbcdbd2479b4f69c9656a0d3acc96bec8009e5eb",
     "sha256:e8eae8a47844627f800c750bc0c5414e282d28d1f79de5dc485b43896b338e2f",
     "sha256:4c55be5e06a747102bc7dbb86596db460b8e2922639bebc72d0a0d8dc4f888c6",
     "sha256:b0969a9f8efdcae41378f18bf11f36f281fd556b56e99c69bd145c46141ad8f5",
     "sha256:d850210e5a1c3f61024e140d276a56f14a71f0dbafde2b113721f8b81316c1f5",
-    "sha256:67452561324c12a00b708818432ab149c2e1ac6b6bd5109ce2da8919938e2839",
-    "sha256:3d979b7066dc4696bf6f4250c4add48058f176e7c7b29fd149546f2b21aba18a",
-    "sha256:3e714079d1a82468cbd3ffd31ba85374e1f47f76ba172b724073873249ffe8ab",
-    "sha256:76f26c70293624f060c02fae4888b61bbe1786c9d6293dbcec65a2c6d891ab14",
     "sha256:ee4ad5c56621936a65210bd50a9979d701768c6f6c529d2dc6dc52d29d9b9e4e",
 }
 
@@ -379,6 +377,8 @@ def run_lifecycle_plan(pages_by_pkg, revision="", now=None, include_evidence=Fal
         inventories[package] = records
         tags_by_pkg[package] = tags
 
+    require(PRESERVED_RUNTIME_PINS <= inventories["remote-dev"].keys(),
+            "recorded Runtime pin missing; reconcile historical references before planning")
     releases = fetch_releases()
     edge_runs = fetch_edge_runs()
     latest_main_sha = latest_published_main(tags_by_pkg)
