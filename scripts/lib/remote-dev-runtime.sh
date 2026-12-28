@@ -560,14 +560,21 @@ remote_dev_assert_no_project_mounts() {
 
 # Explicit, read-only inventory. Use one du invocation so shared hardlinks
 # are counted once across the measured projects, not once per project.
-remote_dev_project_disk_usage() {
+remote_dev_project_disk_usage() (
   local workspace="$1" mountinfo="${2:-/proc/self/mountinfo}"
   local listing="" name="" project="" identity="" report="" status=0
   local bytes="" path="" total="" available="" sorted="" human=""
+  local workspace_fd project_fd workspace_ref handle workspace_identity
   local -a projects=() paths=() skipped=() rows=()
-  local -A identities=() sizes=()
+  local -A identities=() sizes=() project_paths=()
 
   workspace="$(remote_dev_validate_workspace_root "$workspace")" || return $?
+  # The subshell owns the descriptors, including on cancellation. Follow
+  # their procfs links as intermediate components only, never project links.
+  workspace_identity="$(stat -c '%d:%i' -- "$workspace")" || return 1
+  exec {workspace_fd}< "$workspace/." || return 1
+  workspace_ref="/proc/self/fd/$workspace_fd/."
+  [[ "$(stat -Lc '%d:%i' -- "$workspace_ref")" == "$workspace_identity" ]] || return 1
   listing="$(remote_dev_list_projects "$workspace")" || return $?
   if [[ -n "$listing" ]]; then
     mapfile -t projects <<<"$listing"
@@ -578,10 +585,14 @@ remote_dev_project_disk_usage() {
     if project="$(remote_dev_project_path "$workspace" "$name" 2>/dev/null)" \
       && identity="$(stat -c '%d:%i' -- "$project" 2>/dev/null)" \
       && remote_dev_assert_no_project_mounts "$project" "$mountinfo" 2>/dev/null \
+      && exec {project_fd}< "$workspace_ref/$name/." \
       && [[ -d "$project" && ! -L "$project" ]] \
+      && [[ "$(stat -Lc '%d:%i' -- "/proc/self/fd/$project_fd/." 2>/dev/null)" == "$identity" ]] \
       && [[ "$(stat -c '%d:%i' -- "$project" 2>/dev/null)" == "$identity" ]]; then
-      paths+=("$project")
-      identities["$project"]="$identity"
+      handle="/proc/self/fd/$project_fd/."
+      paths+=("$handle")
+      project_paths["$handle"]="$project"
+      identities["$handle"]="$identity"
     else
       skipped+=("$name")
     fi
@@ -589,7 +600,7 @@ remote_dev_project_disk_usage() {
 
   if (( ${#paths[@]} > 0 )); then
     printf 'Measuring %d project(s); large projects can take time. Ctrl+C to cancel.\n' "${#paths[@]}"
-    # -P never follows symlinks, -x excludes other filesystems. The mountinfo
+    # -P ignores symlinks in each tree, -x excludes other filesystems. The mountinfo
     # guard also rejects same-device binds; concurrent host remounts cannot
     # be made atomic by this shell helper.
     report="$(printf '%s\0' "${paths[@]}" | LC_ALL=C du -s -B1 -P -x --total --files0-from=- 2>/dev/null)" || status=$?
@@ -597,9 +608,10 @@ remote_dev_project_disk_usage() {
       return 130
     fi
     if (( status == 0 )); then
-      for project in "${paths[@]}"; do
+      for handle in "${paths[@]}"; do
+        project="${project_paths[$handle]}"
         if [[ ! -d "$project" || -L "$project" ]] \
-          || [[ "$(stat -c '%d:%i' -- "$project" 2>/dev/null)" != "${identities[$project]}" ]] \
+          || [[ "$(stat -c '%d:%i' -- "$project" 2>/dev/null)" != "${identities[$handle]}" ]] \
           || ! remote_dev_assert_no_project_mounts "$project" "$mountinfo" 2>/dev/null; then
           status=1
           break
@@ -607,7 +619,7 @@ remote_dev_project_disk_usage() {
       done
     fi
     if (( status == 0 )); then
-      # Names and the validated workspace have no control characters.
+      # Match only the expected descriptors, then use the validated project names.
       # Never present a partially read or malformed report as a complete one.
       while IFS=$'\t' read -r bytes path; do
         if [[ ! "$bytes" =~ ^[0-9]+$ ]]; then
@@ -615,8 +627,13 @@ remote_dev_project_disk_usage() {
           break
         elif [[ "$path" == total && -z "$total" ]]; then
           total="$bytes"
-        elif [[ "$path" == "$workspace/"* && -n "${identities[$path]:-}" && -z "${sizes[$path]:-}" ]]; then
-          sizes["$path"]="$bytes"
+        elif [[ "$path" =~ ^/proc/self/fd/[0-9]+/\.$ && -n "${project_paths[$path]:-}" ]]; then
+          project="${project_paths[$path]}"
+          if [[ -n "${sizes[$project]:-}" ]]; then
+            status=1
+            break
+          fi
+          sizes["$project"]="$bytes"
         else
           status=1
           break
@@ -628,7 +645,8 @@ remote_dev_project_disk_usage() {
     fi
     if (( status != 0 )); then
       echo 'Measurement incomplete: sizes are unknown (read error or project boundary changed).' >&2
-      for project in "${paths[@]}"; do
+      for handle in "${paths[@]}"; do
+        project="${project_paths[$handle]}"
         skipped+=("${project##*/}")
       done
       sizes=()
@@ -664,7 +682,7 @@ remote_dev_project_disk_usage() {
     echo 'Unknown projects were not measured safely or could not be read.'
     status=1
   fi
-  if available="$(LC_ALL=C df -B1 --output=avail -- "$workspace" 2>/dev/null)"; then
+  if available="$(LC_ALL=C df -B1 --output=avail -- "$workspace_ref" 2>/dev/null)"; then
     available="${available##*$'\n'}"
     available="${available//[[:space:]]/}"
     if [[ "$available" =~ ^[0-9]+$ ]] && human="$(LC_ALL=C numfmt --to=iec-i --suffix=B "$available")"; then
@@ -679,7 +697,7 @@ remote_dev_project_disk_usage() {
   fi
   echo 'Allocated bytes in this role workspace; shared hardlinks counted once. Not ZFS physical usage.'
   return "$status"
-}
+)
 
 remote_dev_delete_project() {
   local workspace="$1"

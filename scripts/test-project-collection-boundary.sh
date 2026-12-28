@@ -160,6 +160,25 @@ expected_total="$(LC_ALL=C numfmt --to=iec-i --suffix=B "${expected_total%%$'\t'
 [[ "$usage" == *"Total project usage: $expected_total"* ]] || fail "usage total double-counted shared data"
 [[ "$usage" == *"Filesystem available:"* ]] || fail "usage omitted free space"
 [[ -f "$usage_workspace/alpha/.cache/payload" && -L "$usage_workspace/beta/link" ]] || fail "usage mutated project"
+# Replace the collection only while du runs. A pathname-only post-check
+# would see the original directories again and accept the outside total.
+(
+  outside="$root/other-collection"
+  mkdir -p "$outside/alpha" "$outside/beta"
+  dd if=/dev/zero of="$outside/alpha/foreign" bs=1024 count=4096 status=none
+  du() {
+    local result=0
+    mv -- "$usage_workspace" "$usage_workspace.saved"
+    ln -s -- "$outside" "$usage_workspace"
+    command du "$@" || result=$?
+    unlink "$usage_workspace"
+    mv -- "$usage_workspace.saved" "$usage_workspace"
+    return "$result"
+  }
+  measured="$(remote_dev_project_disk_usage "$usage_workspace" "$mountinfo")"
+  [[ "$measured" == *"Total project usage: $expected_total"* ]] || fail "usage followed a replaced collection"
+  [[ -f "$outside/alpha/foreign" && -f "$usage_workspace/alpha/.cache/payload" ]] || fail "usage changed a canary"
+)
 # Exercise the real helper with a partial read and an interrupted du, not the
 # menu's test double. A failed operation must never display a plausible total.
 (
