@@ -1231,6 +1231,7 @@ Remote Dev — ${role} — Playwright / Chromium
 ===========================================
 1) Verify current browser (offline)
 2) Install reviewed browser into dedicated storage
+3) Show bundle and installed browser (offline)
 0) Back
 
 Installation is explicit; no download occurs at agent startup.
@@ -1251,6 +1252,10 @@ MENU
           echo 'Chromium installation cancelled; no download requested.'
           pause_for_menu "Press Enter to return to the browser menu..."
         fi
+        ;;
+      3)
+        if run_interactive_and_harden_to "Press Enter to return to the browser menu..." \
+          "Chromium status" run_browser_action --status; then :; fi
         ;;
       0) return 0 ;;
       *)

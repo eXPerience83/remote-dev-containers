@@ -315,6 +315,20 @@ def install_selected(root: Path, arch: str, manifest: dict,
         install_one(root, name, selection[name], None if receipt is None else receipt["tree"])
 
 
+def browser_status(root: Path, manifest: dict, arch: str) -> None:
+    """Report the exact bundle and the state of its own browser, without acquisition."""
+    entry = manifest["archives"][arch]["chromium-headless-shell"]
+    receipt = reviewed_receipt(arch, entry)
+    target = root / ("chromium_headless_shell-" + entry["revision"])
+    print("Playwright Core:", manifest["playwright_core_version"])
+    print("Compatible Chromium:", entry["browserVersion"], "revision", entry["revision"])
+    if not target.exists() and not target.is_symlink():
+        print("Chromium: not installed for this bundle")
+        return
+    verify_tree(target, receipt["tree"])
+    print("Chromium: installed and verified for this bundle")
+
+
 def main() -> int:
     """Verify pinned manifests, native arch and downloads before extraction."""
     parser = argparse.ArgumentParser()
@@ -323,10 +337,11 @@ def main() -> int:
     mode.add_argument("--record-integrity", action="store_true",
                       help="image build only: record newly verified browser tree")
     mode.add_argument("--verify", action="store_true", help="offline integrity check")
+    mode.add_argument("--status", action="store_true", help="offline bundle and installation status")
     mode.add_argument("--install-external", action="store_true",
                       help="explicit install into dedicated writable browser storage")
     args = parser.parse_args()
-    _check(args.record_integrity or args.verify or args.install_external,
+    _check(args.record_integrity or args.verify or args.install_external or args.status,
            "select explicit build inspection, verification or external installation")
     _check(os.geteuid() == 0, "root installation or verification required")
     os.umask(0o022)
@@ -342,6 +357,10 @@ def main() -> int:
     _check(isinstance(entry.get("revision"), str) and
            re.fullmatch(r"[0-9]{1,12}", entry["revision"]), "invalid browser revision")
     target = root / ("chromium_headless_shell-" + entry["revision"])
+    if args.status:
+        _check(os.environ.get("REMOTE_DEV_ROLE") in {"codex", "antigravity"}, "Expected agent role")
+        browser_status(root, manifest, args.arch)
+        return 0
     receipt = None if args.record_integrity else reviewed_receipt(args.arch, entry)
     if args.verify:
         verify_tree(target, receipt["tree"])

@@ -50,6 +50,21 @@ def source_browser_manifest() -> dict:
 
 
 class BrowserArchiveContractTests(unittest.TestCase):
+    def test_status_distinguishes_absent_and_corrupt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            entry = MANIFEST["archives"]["amd64"]["chromium-headless-shell"]
+            target = root / ("chromium_headless_shell-" + entry["revision"])
+            with (mock.patch.object(installer, "reviewed_receipt", return_value={"tree": {}}),
+                  mock.patch.object(installer, "install_one") as acquire,
+                  mock.patch.object(installer, "verify_tree", side_effect=installer.InvalidBrowserArchive)):
+                installer.browser_status(root, MANIFEST, "amd64")
+                self.assertFalse(target.exists())
+                target.mkdir()
+                with self.assertRaises(installer.InvalidBrowserArchive):
+                    installer.browser_status(root, MANIFEST, "amd64")
+                acquire.assert_not_called()
+
     def test_both_architectures_match_exact_reviewed_metadata(self):
         for arch in ("amd64", "arm64"):
             with self.subTest(arch=arch):

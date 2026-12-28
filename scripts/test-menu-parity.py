@@ -340,7 +340,8 @@ def assert_full_nested_menu_contract() -> None:
 
     browser = function("show_browser_menu")
     if options(browser) != {1: "Verify current browser (offline)",
-                            2: "Install reviewed browser into dedicated storage", 0: "Back"}:
+                            2: "Install reviewed browser into dedicated storage",
+                            3: "Show bundle and installed browser (offline)", 0: "Back"}:
         raise AssertionError("browser submenu drifted")
     for marker in ("menu_confirm_yes_no", "run_browser_action --verify",
                    "run_browser_action --install-external",
