@@ -160,6 +160,18 @@ expected_total="$(LC_ALL=C numfmt --to=iec-i --suffix=B "${expected_total%%$'\t'
 [[ "$usage" == *"Total project usage: $expected_total"* ]] || fail "usage total double-counted shared data"
 [[ "$usage" == *"Filesystem available:"* ]] || fail "usage omitted free space"
 [[ -f "$usage_workspace/alpha/.cache/payload" && -L "$usage_workspace/beta/link" ]] || fail "usage mutated project"
+# Exercise the real helper with a partial read and an interrupted du, not the
+# menu's test double. A failed operation must never display a plausible total.
+(
+  du() {
+    command du "$@" || return "$?"
+    return "$du_status"
+  }
+  du_status=1
+  assert_fails_with 1 "Total project usage: unknown" remote_dev_project_disk_usage "$usage_workspace" "$mountinfo"
+  du_status=130
+  assert_fails_with 130 "Ctrl+C to cancel" remote_dev_project_disk_usage "$usage_workspace" "$mountinfo"
+)
 escaped_usage="${usage_workspace// /\\040}"
 printf '1 0 0:42 / / rw - tmpfs tmpfs rw\n2 1 0:42 / %s rw - tmpfs tmpfs rw\n' \
   "$escaped_usage/alpha/.cache" >"$mountinfo"
