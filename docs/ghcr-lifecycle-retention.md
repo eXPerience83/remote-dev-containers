@@ -3,6 +3,9 @@
 The weekly diagnostic uses read-only permissions and the effective policy. It
 reports Runtime totals, without publishing private evidence or approval markers.
 It cannot replace the independent owner preview or the manual authorization.
+The single-package and two-package simulations use the same 30-day window.
+Both preserve the two most recent distinct Edge digests. They have no approval
+hash or Base retirement scope. A matching duration never grants write authority.
 
 The owner-only workflow produces a read-only lifecycle review. Its public artifact
 contains aggregate counts and the plan hash only; the full JSON and CSV contain

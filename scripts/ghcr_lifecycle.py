@@ -25,11 +25,12 @@ class RetentionPolicy:
     base: str | None
     grace: timedelta
     edge_count: int = 2
+    simulation: bool = True
 
 
-CURRENT = RetentionPolicy("remote-dev", "remote-dev-base", timedelta(days=RETENTION_DAYS))
-REMOTE_PROPOSAL = RetentionPolicy("remote-dev", "remote-dev-base", timedelta(hours=24))
-NEWS_PROPOSAL = RetentionPolicy("news-bulletin-playlist", None, timedelta(hours=24))
+CURRENT = RetentionPolicy("remote-dev", "remote-dev-base", timedelta(days=RETENTION_DAYS), simulation=False)
+REMOTE_PROPOSAL = RetentionPolicy("remote-dev", "remote-dev-base", CURRENT.grace)
+NEWS_PROPOSAL = RetentionPolicy("news-bulletin-playlist", None, CURRENT.grace)
 ABSENT_REFERRERS = {"api-empty", "fallback-empty"}
 # A double 404 needs the additional pin and observed-graph checks below.
 
@@ -684,8 +685,7 @@ def classify_lifecycle(
                 _set_protection(pkg_cls[package], digest, "recent-version")
             elif digest not in pkg_cls[package]:
                 pkg_cls[package][digest] = {
-                    "status": CANDIDATE, "reason": f"older-than-{policy.grace.days}-days"
-                    if policy.grace == CURRENT.grace else "older-than-24-hours",
+                    "status": CANDIDATE, "reason": f"older-than-{policy.grace.days}-days",
                     "relevant_references": set(), "pr_number": None,
                     "lifecycle_event_at": None,
                 }

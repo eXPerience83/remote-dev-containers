@@ -86,6 +86,11 @@ def by_digest(plan, pkg):
 class GhcrLifecycleTests(unittest.TestCase):
     def test_simulation_cannot_authorize_current_policy(self):
         packages = {key: {} for key in lc.PACKAGES}
+        self.assertEqual(lc.REMOTE_PROPOSAL.grace, timedelta(days=30))
+        self.assertNotEqual(lc.REMOTE_PROPOSAL, lc.CURRENT)
+        proposal = lc.classify_lifecycle(packages, packages, policy=lc.REMOTE_PROPOSAL, now=NOW)
+        self.assertTrue(proposal["simulation_only"])
+        self.assertNotIn("plan_sha256", proposal)
         for arg in ({"model_external_confirmation": True}, {"legacy_publications": {"tag": "x"}},
                     {"missing_subjects": {"remote-dev": {"missing"}}}, {"partial_promotions": {"remote-dev": {"x"}}}):
             with self.assertRaises(ValueError):
@@ -142,8 +147,8 @@ class GhcrLifecycleTests(unittest.TestCase):
             a: make_rec(1, a, ["sha-" + shas[0]]),
             b: make_rec(2, b, ["sha-" + shas[1]]),
             c: make_rec(3, c, ["edge", "sha-" + shas[2], "sha-" + shas[3]]),
-            exact: make_rec(4, exact, [], "2026-12-22T12:00:00Z"),
-            later: make_rec(5, later, [], "2026-12-22T11:59:59Z"),
+            exact: make_rec(4, exact, [], "2026-11-23T12:00:00Z"),
+            later: make_rec(5, later, [], "2026-11-23T11:59:59Z"),
             no_date: make_rec(6, no_date, [], "2026-12-21T00:00:00"),
             orphan: make_rec(7, orphan, []),
             beta: make_rec(8, beta, ["beta-0.3.0b1-" + "e" * 40]),
