@@ -64,16 +64,12 @@ IMAGE_TYPES = {
 
 
 
-# The original manual workflow keeps its six fixed references until reconciled.
+# The one-off receipt #269 (run 52362407178) retired five historical pins.
+# Retain the surviving pin and keep missing explicit references fail-closed.
 # #269 receipts 7647679860 and 7802014576 are publication evidence only.
 # Channel review and weekly simulation resolve their own roots from the inventory.
 PRESERVED_RUNTIME_PINS = {
-    "sha256:a329a8ad96f2bdcb1411ebc8bbcdbd2479b4f69c9656a0d3acc96bec8009e5eb",
-    "sha256:e8eae8a47844627f800c750bc0c5414e282d28d1f79de5dc485b43896b338e2f",
-    "sha256:4c55be5e06a747102bc7dbb86596db460b8e2922639bebc72d0a0d8dc4f888c6",
-    "sha256:b0969a9f8efdcae41378f18bf11f36f281fd556b56e99c69bd145c46141ad8f5",
     "sha256:d850210e5a1c3f61024e140d276a56f14a71f0dbafde2b113721f8b81316c1f5",
-    "sha256:ee4ad5c56621936a65210bd50a9979d701768c6f6c529d2dc6dc52d29d9b9e4e",
 }
 
 def require(condition, message):

@@ -6,7 +6,14 @@ Edge deliveries remain protected beyond the cutoff, with their OCI dependencies.
 It rechecks both inventories, retains dependencies of every Runtime in Base
 and reports Runtime totals only. Missing subjects need a direct manifest 404.
 
-The one-off review in #269 uses `--channel-review` with the exact local revision.
+The [one-off operation](https://github.com/eXPerience83/remote-dev-containers/actions/runs/52362407178)
+retired 161 versions from each package. The surviving inventory includes three
+versioned Stable roots and two distinct Edge roots in each package, with their
+platform manifests and attestations. Five historical pins were retired. The
+remaining recorded pin is still protected. Use the ordinary 30-day policy for
+future work. The one-off diagnostic is read-only and cannot authorize a new batch.
+
+The one-off review in #269 used `--channel-review` with the exact local revision.
 It keeps those channels and their closure without an age threshold. The two
 superseded Edge roots and their platform manifests recorded in receipts
 7647679860 and 7802014576 remain historical evidence. The same applies to
