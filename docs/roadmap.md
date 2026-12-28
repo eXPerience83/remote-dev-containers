@@ -1,6 +1,6 @@
 # Roadmap
 
-**Current published GitHub Release:** [v0.4.0](https://github.com/eXPerience83/remote-dev-containers/releases/tag/v0.4.0) (2026-12-02; #366 closed). The v0.4.2 tag was promoted by Stable run 47784875933; its GitHub Release remained a draft at this checkpoint. Current registry aliases and deployment remain separate checks. **Next: v0.4.3 [#462](https://github.com/eXPerience83/remote-dev-containers/issues/462)**, then **v0.5.0 [#367](https://github.com/eXPerience83/remote-dev-containers/issues/367)** and **v0.6.0 [#394](https://github.com/eXPerience83/remote-dev-containers/issues/394)**.
+**Release sequence (2026-12-28).** [v0.4.3](https://github.com/eXPerience83/remote-dev-containers/releases/tag/v0.4.3) is published. [#462](https://github.com/eXPerience83/remote-dev-containers/issues/462) tracks maintenance closeout. The next functional milestone is **v0.5.0 [#394](https://github.com/eXPerience83/remote-dev-containers/issues/394)** for on-demand tools and updates, followed by **v0.6.0 [#367](https://github.com/eXPerience83/remote-dev-containers/issues/367)** for private HTTPS, terminal and mobile controls. Registry aliases and the image deployed on TrueNAS require separate checks.
 
 This document is the high-level plan. Per-feature issues own design and acceptance; #462, #367 and #394 own current release scope and exit gates. #31/#346/#366 are closed historical trackers; old checklists do not supersede current release evidence.
 
@@ -72,7 +72,7 @@ The [#369 audit](https://github.com/eXPerience83/remote-dev-containers/issues/36
 
 **v0.3.1 published:** independent stable publication and GitHub Release completed 2026-11-24. #377 remains open for explicit final Stable acceptance (exact deployed digest or operator-accepted functional equivalence); no re-release or new feature-development blocker inferred from tracker state.
 
-Residual risks are recorded in #369 and #377. Menu-parity #358 is merged; #357 remains open for operational acceptance of the final menus. #327 closure audit at `3bb037c` found no justified further active refactor; independent Build/Edge and security gates remain intact. #157 remains separate compatibility UX. #380 implementation and administrative transition are recorded; the publisher resolves identity and creates the protected tag on explicit owner dispatch; dry run is optional. #386 security baseline is closed and #404 Mise admission/pin update integrated. Documentation and version cut are complete; next is final exact-source Edge acceptance and independent Stable publication. #360 is optional/manual; v0.5.0 scope remains unchanged.
+Residual risks are recorded in #369 and #377. Menu-parity #358 is merged; #357 remains open for operational acceptance of the final menus. #327 closure audit at `3bb037c` found no justified further active refactor; independent Build/Edge and security gates remain intact. #157 remains separate compatibility UX. #380 implementation and administrative transition are recorded; the publisher resolves identity and creates the protected tag on explicit owner dispatch; dry run is optional. #386 security baseline is closed and #404 Mise admission/pin update integrated. Documentation and version cut are complete; next is final exact-source Edge acceptance and independent Stable publication. #360 is optional/manual; the web terminal work is tracked in #367.
 
 ## Historical delivery — v0.4.0: shared file exchange and maintenance
 
@@ -87,19 +87,33 @@ Residual risks are recorded in #369 and #377. Menu-parity #358 is merged; #357 r
 5. **Exact final Edge + real TrueNAS acceptance:** record source/OCI digest; repeat relevant smoke checks of the accepted #71 exchange, private state, persistence and launcher security without unnecessary production resets. Retain a known-working rollback reference. Any source change requires fresh exact-SHA CI/Edge evidence. A reviewed publisher-only or documentation-only change can retain functional deployment acceptance with owner approval; record the actual tested digest separately.
 6. **Independent Stable promotion:** after final Edge acceptance and explicit operator approval, manually dispatch Stable on current main; the workflow derives identity and creates or verifies the exact protected Git tag. Independent smoke, notices, SPDX, Trivy/browser evidence and verified promoted digests remain required. The workflow prepares a GitHub Release draft after image promotion; the owner reviews and publishes it manually. No auto-tag or `latest` move merely from merging a feature PR.
 
-**Explicitly deferred to v0.5.0:** web terminal/frontend/mobile controls #247/#97/#90/#91/#152/#87. A security fix may be expedited independently when risk warrants, without quietly expanding release scope.
+**Explicitly deferred to v0.6.0:** web terminal/frontend/mobile controls #247/#97/#90/#91/#152/#87. A security fix may be expedited independently when risk warrants, without quietly expanding release scope.
 
-## Current gate — v0.4.3: stabilization and maintenance
+## Published v0.4.3 — maintenance closeout
 
-**Tracker #462.** Freeze new functionality; reconcile historical release/issue evidence and remaining Dependabot, distribution and browser advisory checks. Prepare one reviewed source cut, require exact-head and exact-main Build/Edge, validate the Chromium per-role mount migration and core terminal/agent/Exchange persistence on TrueNAS, then dry run and obtain explicit owner authorization for independent Stable publication. Keep the v0.4.2 tag immutable and reconcile its draft separately. No forced source migration, new workflows, or additional generic optimization. #53 remains standing distribution maintenance; #269 owns artifact/workflow inventory without deleting publication evidence.
+Reconcile #462 against the published release and TrueNAS evidence in #468. Keep the v0.4.2 rollback and its draft separate. Preserve the existing prerequisites for #467 and #464/#473. Distribution checks remain in #53 and cleanup in #269.
 
-## Planned following — v0.5.0: private HTTPS, browser terminal and mobile UX
+## Next milestone — v0.5.0: on-demand developer tools and updates
+
+**Tracker [#394](https://github.com/eXPerience83/remote-dev-containers/issues/394).** Start with measured demand (#393). Keep the offline baseline useful. Compare image size and unique source bytes before removing native build tools or browser dependencies.
+
+1. Reuse mise and uv where appropriate for explicit, role-private installation and updates (#180). Pilot Go first if justified, then assess Rust separately. Verify offline reuse, recovery, rollback and persistence across container recreation.
+2. Coordinate agent CLI, MCP, Playwright and optional Chromium management in #500. Distinguish the version bundled in the image from the active version. Keep downloads opt-in.
+3. Preserve the completed #242 environment contract. Assess isolated build/test feasibility in #151 separately. Keep #179 conditional on project browser-testing demand.
+
+### Coordinated maintenance
+
+- Evaluate Node 26 LTS separately from #498 before updating dependent tools. Require compatible npm, Playwright and Context7, coordinated pins, integrity checks, notices and rollback. Keep major changes explicit. Preserve the ownership split between Renovate and the upstream updater.
+- Review the runner-only SPDX validator once across Build, Edge and Stable. Preserve the hashed binary-only lock, isolation and both SBOM checks if adopting uv.
+- Use ephemeral builds without registry publication for routine tests. Keep public Edge manual for real acceptance or promotion. Verify required materials before any public push and reuse exact sources by identity. Image cleanup does not determine source retention.
+
+## Following milestone — v0.6.0: private HTTPS, browser terminal and mobile UX
 
 **Tracker: [#367](https://github.com/eXPerience83/remote-dev-containers/issues/367).** Do not assume a new ttyd client is necessary until the alternative is measured.
 
 ### Design gate and delivery sequence
 
-0. **[#181](https://github.com/eXPerience83/remote-dev-containers/issues/181) — private HTTPS/Tailscale Serve first, after #462.** Keep it independent of the frontend replacement; preserve the trusted private-network deployment boundary.
+0. **[#181](https://github.com/eXPerience83/remote-dev-containers/issues/181) — private HTTPS/Tailscale Serve first, after #394.** Keep it independent of the frontend replacement; preserve the trusted private-network deployment boundary.
 1. **[#247](https://github.com/eXPerience83/remote-dev-containers/issues/247) — WeTTY 4.2.1 research/prototype.** Compare an exact stable WeTTY candidate with existing ttyd/tmux on auth, origin, maximum clients, role isolation, reconnection, `/copy` OSC 52, selection/paste, mobile UI, base path, licensing, image cost and TrueNAS lifecycle. Preserve native tmux windows (0/1) and the lightweight terminal; no independent session manager or IDE. Record an explicit go/no-go decision.
 2. **[#97](https://github.com/eXPerience83/remote-dev-containers/issues/97) — frontend foundation, conditional.** If WeTTY does not pass, build one reproducible, pinned, project-owned `ttyd --index` client with compatibility tests. If WeTTY *does* pass, use a focused migration implementation instead and explicitly disposition/supersede the ttyd-specific foundation; **never maintain two clients for the same job**.
 3. **[#90](https://github.com/eXPerience83/remote-dev-containers/issues/90) — mobile terminal keys:** Esc, Ctrl, Alt, Tab, arrows, Home/End, PgUp/PgDn, tested with Samsung Keyboard and Gboard, without breaking keyboard focus, modifier state, AltGr or terminal navigation.
@@ -120,11 +134,7 @@ Residual risks are recorded in #369 and #377. Menu-parity #358 is merged; #357 r
 
 ## Deferred / separate roadmap
 
-## Planned v0.6.0 — optional developer capabilities
-
-#394 owns demand research (#393), optional persistent toolchains (#180; Go then Rust pilot if justified), and isolated build/test feasibility (#151). The core environment contract #242 is complete. #179 stays conditional on actual project browser-testing demand.
-
-Deferred ideas below do not block #462 or #367 unless a concrete security/regression dependency is documented:
+Deferred ideas below do not block #462, #394 or #367 unless a concrete security/regression dependency is documented:
 
 - #170 — native TrueNAS Community App / ixVolumes research; current Custom App YAML remains canonical.
 - #124 — role-scoped inbound SSH / remote clients.
