@@ -138,13 +138,24 @@ def preflight_only(tag: str) -> None:
     validate_fresh_aliases(tag, read_aliases(tag))
 
 
-def validate(tag: str, base_ref: str, runtime_ref: str) -> dict:
-    demand(VERSION.fullmatch(tag) is not None, "tag must be canonical vMAJOR.MINOR.PATCH")
+def check_content_aliases(base_digest: str, runtime_digest: str) -> None:
+    for image, digest in (("remote-dev-base", base_digest), ("remote-dev", runtime_digest)):
+        # Keep image aliases distinct from the OCI referrers fallback tag.
+        staged = read_tag(image, "index-" + digest.replace(":", "-"))
+        demand(staged in (None, digest), "content tag points at another index")
+
+
+def candidate_digests(base_ref: str, runtime_ref: str) -> tuple[str, str]:
     demand(bool(IMAGE.fullmatch(base_ref)) and "/remote-dev-base@" in base_ref,
            "invalid immutable base candidate")
     demand(bool(IMAGE.fullmatch(runtime_ref)) and "/remote-dev@" in runtime_ref,
            "invalid immutable runtime candidate")
-    base_digest, runtime_digest = base_ref.split("@")[1], runtime_ref.split("@")[1]
+    return base_ref.split("@")[1], runtime_ref.split("@")[1]
+
+
+def validate(tag: str, base_ref: str, runtime_ref: str) -> dict:
+    demand(VERSION.fullmatch(tag) is not None, "tag must be canonical vMAJOR.MINOR.PATCH")
+    base_digest, runtime_digest = candidate_digests(base_ref, runtime_ref)
     tags = read_aliases(tag)
     existing_base, existing_runtime = tags["base-version"], tags["runtime-version"]
     demand((existing_base is None) == (existing_runtime is None),
@@ -159,6 +170,7 @@ def validate(tag: str, base_ref: str, runtime_ref: str) -> dict:
         mode = "idempotent"
     else:
         previous = validate_fresh_aliases(tag, tags)
+        check_content_aliases(base_digest, runtime_digest)
         mode = "fresh"
     return {"mode": mode, "tag": tag, "base_candidate": base_ref,
             "runtime_candidate": runtime_ref, "before": tags,
@@ -167,25 +179,35 @@ def validate(tag: str, base_ref: str, runtime_ref: str) -> dict:
 
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--tag", required=True)
+    p.add_argument("--tag")
     p.add_argument("--base")
     p.add_argument("--runtime")
     p.add_argument("--journal", type=Path)
-    p.add_argument("--preflight-only", action="store_true")
+    modes = p.add_mutually_exclusive_group()
+    modes.add_argument("--preflight-only", action="store_true")
+    modes.add_argument("--content-only", action="store_true")
     args = p.parse_args()
-    if args.preflight_only:
+    if args.content_only:
+        if not (args.base and args.runtime) or args.tag is not None or args.journal is not None:
+            p.error("--content-only requires just --base and --runtime")
+    elif not args.tag:
+        p.error("--tag is required for Stable")
+    elif args.preflight_only:
         if any(value is not None for value in (args.base, args.runtime, args.journal)):
             p.error("--preflight-only takes no candidate or journal arguments")
     elif any(value is None for value in (args.base, args.runtime, args.journal)):
         p.error("--base, --runtime and --journal are required for promotion")
     try:
+        if args.content_only:
+            check_content_aliases(*candidate_digests(args.base, args.runtime))
+            return 0
         if args.preflight_only:
             preflight_only(args.tag)
             print("Stable publication preflight: fresh")
             return 0
         record = validate(args.tag, args.base, args.runtime)
     except (ValueError, subprocess.TimeoutExpired, OSError) as exc:
-        print("ERROR: stable release promotion preflight: " + str(exc))
+        print("ERROR: promotion preflight: " + str(exc))
         return 1
     args.journal.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
     output = os.environ.get("GITHUB_OUTPUT")

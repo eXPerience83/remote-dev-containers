@@ -20,73 +20,73 @@ url_api = "https://api.github.com/repos/rhysd/actionlint/releases/assets/3849248
 provenance = "github-attestations"
 
 [[tools.node]]
-version = "24.23.0"
+version = "24.24.0"
 backend = "core:node"
-specifiers = ["24.23.0"]
+specifiers = ["24.24.0"]
 
 [tools.node."platforms.linux-arm64"]
-checksum = "sha256:bf65da170e4379961830989f2ae8e56cc537797ff836568da955ea66a267a7fd"
-url = "https://nodejs.org/dist/v24.23.0/node-v24.23.0-linux-arm64.tar.gz"
+checksum = "sha256:b6f6681e3560e4d61ffbcd6686e25640624276f4b6b28015647bbeee0fb9a5a8"
+url = "https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-arm64.tar.gz"
 
 [tools.node."platforms.linux-x64"]
-checksum = "sha256:87245483164e626bcc267117435d5642609c53df37a26cc51d9545cc9956b49a"
-url = "https://nodejs.org/dist/v24.23.0/node-v24.23.0-linux-x64.tar.gz"
+checksum = "sha256:dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937"
+url = "https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-x64.tar.gz"
 
 [[tools."pypi:pre-commit"]]
 version = "4.7.0"
 backend = "pypi:pre-commit"
 specifiers = ["4.7.0"]
-uv = { path = ".mise/locks/pypi-pre-commit/4.7.0~ffc598aa", digest = "sha256:d5fdf115e0b9e0b1d26e40589abdb9ccc7263727da17e0bed6bd5734ded88d61" }
+uv = { path = ".mise/locks/pypi-pre-commit/4.7.0~70495040", digest = "sha256:a02a4926df7e38e240f328e9a1acd39a09c27b011120a055c2ca6cf09641528d" }
 
 [tools."pypi:pre-commit".options]
-python = "3.14.10"
+python = "3.14.11"
 
 [[tools."pypi:pytest"]]
 version = "9.2.0"
 backend = "pypi:pytest"
 specifiers = ["9.2.0"]
-uv = { path = ".mise/locks/pypi-pytest/9.2.0~ec7278a3", digest = "sha256:0554fdb63dc1e87999cfd23bc31651ca9ca76a28ffc0b38bc95d89b856f4db79" }
+uv = { path = ".mise/locks/pypi-pytest/9.2.0~19e3d7b3", digest = "sha256:582abfd0df33225ee407a6f12f530be50e8325ca661d219f4491fcc9e6f78be6" }
 
 [tools."pypi:pytest".options]
-python = "3.14.10"
+python = "3.14.11"
 
 [[tools."pypi:ruff"]]
-version = "0.17.6"
+version = "0.17.8"
 backend = "pypi:ruff"
-specifiers = ["0.17.6"]
-uv = { path = ".mise/locks/pypi-ruff/0.17.6~ac198ac5", digest = "sha256:38f29f94c49ecbdaba0790891c734434aa9a590c22e28fa753dcf218f9548a36" }
+specifiers = ["0.17.8"]
+uv = { path = ".mise/locks/pypi-ruff/0.17.8~26b2f8e5", digest = "sha256:5a5a7a0cd72359224853a8da37d98beb64b9f1c7c889660dac20affd414db1e6" }
 
 [tools."pypi:ruff".options]
-python = "3.14.10"
+python = "3.14.11"
 
 [[tools.python]]
-version = "3.14.10"
+version = "3.14.11"
 backend = "core:python"
-specifiers = ["3.14.10"]
+specifiers = ["3.14.11"]
 
 [tools.python."platforms.linux-arm64"]
-checksum = "sha256:90f48337bc3dd4ae6eda81e001e4c981236d403b6b5a07778bbdf94ee423dc00"
-url = "https://github.com/astral-sh/python-build-standalone/releases/download/20261026/cpython-3.14.10+20261026-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz"
+checksum = "sha256:21f1164afe6e7c5908b46d4b0759bb6dc7d7bb89fb8f1e5bbcdddfd9cd3adb35"
+url = "https://github.com/astral-sh/python-build-standalone/releases/download/20261208/cpython-3.14.11+20261208-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz"
 provenance = "github-attestations"
 
 [tools.python."platforms.linux-x64"]
-checksum = "sha256:4d3c16c59ed0802a3d1d34d8bce504b15ceeaff39d62dadecc6a9fa803412aed"
-url = "https://github.com/astral-sh/python-build-standalone/releases/download/20261026/cpython-3.14.10+20261026-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz"
+checksum = "sha256:93d340a59969c47302e6f8e2a4fd8014d01f83996062dc3c3881a6f57ed86d3e"
+url = "https://github.com/astral-sh/python-build-standalone/releases/download/20261208/cpython-3.14.11+20261208-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz"
 provenance = "github-attestations"
 
 [[tools.python]]
-version = "3.15.2"
+version = "3.15.3"
 backend = "core:python"
-specifiers = ["3.15.2"]
+specifiers = ["3.15.3"]
 
 [tools.python."platforms.linux-arm64"]
-checksum = "sha256:0f23351c03b39beb880de668976074fcc3c082d9c3b03d0b43185632b2b270a0"
-url = "https://github.com/astral-sh/python-build-standalone/releases/download/20261026/cpython-3.15.2+20261026-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz"
+checksum = "sha256:55653115ec673794ad91536ff7f2b1dbf12dc9094fb9fe980b9528b8d434a96c"
+url = "https://github.com/astral-sh/python-build-standalone/releases/download/20261208/cpython-3.15.3+20261208-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz"
 provenance = "github-attestations"
 
 [tools.python."platforms.linux-x64"]
-checksum = "sha256:7b03163a980c607ba8194709d4a4086735a7a9c488cc475b098157306927b36b"
-url = "https://github.com/astral-sh/python-build-standalone/releases/download/20261026/cpython-3.15.2+20261026-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz"
+checksum = "sha256:c2c2993b2596ecab4aeee241a61d3aa52b0420782604b3dfac499c0aa8942323"
+url = "https://github.com/astral-sh/python-build-standalone/releases/download/20261208/cpython-3.15.3+20261208-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz"
 provenance = "github-attestations"
 
 [[tools.shfmt]]
@@ -107,35 +107,35 @@ url = "https://github.com/mvdan/sh/releases/download/v3.15.0/shfmt_v3.15.0_linux
 url_api = "https://api.github.com/repos/mvdan/sh/releases/assets/817762022"
 
 [[tools.uv]]
-version = "0.13.13"
+version = "0.14.0"
 backend = "aqua:astral-sh/uv"
-specifiers = ["0.13.13"]
+specifiers = ["0.14.0"]
 
 [tools.uv."platforms.linux-arm64"]
-checksum = "sha256:0fde2c32458c8679c6abfd391a99a3c313527d777859ac2331aa9882bff0aa9e"
-url = "https://github.com/astral-sh/uv/releases/download/0.13.13/uv-aarch64-unknown-linux-gnu.tar.gz"
-url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/832743801"
+checksum = "sha256:8c02faed8eca1fba99194a9ee56c4795ff78d894bb28559cc2898257d7a88fef"
+url = "https://github.com/astral-sh/uv/releases/download/0.14.0/uv-aarch64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/898257719"
 provenance = "github-attestations"
 
 [tools.uv."platforms.linux-x64"]
-checksum = "sha256:f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9"
-url = "https://github.com/astral-sh/uv/releases/download/0.13.13/uv-x86_64-unknown-linux-gnu.tar.gz"
-url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/832744071"
+checksum = "sha256:5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9"
+url = "https://github.com/astral-sh/uv/releases/download/0.14.0/uv-x86_64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/898258101"
 provenance = "github-attestations"
 
 [[tools.yq]]
-version = "4.54.3"
+version = "4.55.1"
 backend = "aqua:mikefarah/yq"
-specifiers = ["4.54.3"]
+specifiers = ["4.55.1"]
 
 [tools.yq."platforms.linux-arm64"]
-checksum = "sha256:89f69310b61b68d1245065a1241d1fc843f7a36cd6103ffd77ad987613bd1b67"
-url = "https://github.com/mikefarah/yq/releases/download/v4.54.3/yq_linux_arm64"
-url_api = "https://api.github.com/repos/mikefarah/yq/releases/assets/726219924"
+checksum = "sha256:69d0349df0e6b6bcedc7261d4672c09169505fbbbce277e4a20dcec8ee7580e9"
+url = "https://github.com/mikefarah/yq/releases/download/v4.55.1/yq_linux_arm64"
+url_api = "https://api.github.com/repos/mikefarah/yq/releases/assets/872912767"
 provenance = "cosign"
 
 [tools.yq."platforms.linux-x64"]
-checksum = "sha256:129534601871538efe0ba4c5e62a34fb1d5f469bcb975c4fddeb467d82974973"
-url = "https://github.com/mikefarah/yq/releases/download/v4.54.3/yq_linux_amd64"
-url_api = "https://api.github.com/repos/mikefarah/yq/releases/assets/726219936"
+checksum = "sha256:6e92be74575f4a03255b0aff9f7fcba37071a26c955387d4f62ca21ed4e190e9"
+url = "https://github.com/mikefarah/yq/releases/download/v4.55.1/yq_linux_amd64"
+url_api = "https://api.github.com/repos/mikefarah/yq/releases/assets/872912761"
 provenance = "cosign"

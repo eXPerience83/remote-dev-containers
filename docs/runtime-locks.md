@@ -49,6 +49,23 @@ When changing Python, Node.js or uv:
 6. Review every changed URL, SHA-256 and provenance field for both `linux-x64` and `linux-arm64`.
 7. Run `make validate` and build the AMD64 images so mise verifies the current-platform downloaded artifacts and supported provenance.
 
+The Python CLI notice manifest keeps schema 1. A reviewed single-wheel record covers the whole `NOTICES.txt`. For new records and migrated multi-wheel packages, `wheel_evidence` follows the order of `wheels` and binds each labeled block to its size, SHA-256, member paths and license metadata. The old multi-wheel format retained only the last license value, so the first refresh verifies each of those wheels once. Use a reviewed checkout for `--write`. A changed working-tree hash cannot replace the reference at `HEAD`. Build AMD64 checks pull requests against the event base and verifies changed wheels from their pins. A missing notice or a metadata conflict requires review. See [validation tools](universal-validation-tools.md).
+
+A legacy recovery must reproduce the reviewed bytes using the original filename selection. It can add files declared in the verified wheel's metadata, such as virtualenv's THIRD-PARTY-NOTICES.md. Only a root-level dist-info directory supplies the owning wheel's metadata. Keep the nested seed and vendored notices.
+
+The automatic refresh stops on changed license metadata, missing notice members or ambiguous wheel predecessors. Review changes within retained files for terms and attributions. A legacy predecessor requires the exact pinned wheel for the first changed refresh. If it is unavailable or the wheel layout changes without a one-to-one match, stop for a separate review. An intentional transition needs a separate reviewed decision covering the old and new exact wheels, changed terms and retained notices. A candidate manifest alone cannot override that gate. Manual Build AMD64 dispatches, including image comparisons, use the reviewed main fetched at job start for notice verification. The image comparison base only controls the measurements.
+
+If main moves between upstream generation and the dispatched Build AMD64 check, regenerate the candidate against current main before retrying. The build rechecks the latest reviewed base and may reject a stale candidate that would remove a newer attribution.
+
+### Interrupted notice refresh
+
+Stop concurrent updates. Keep the candidate locks, manifest, notices and every `.notice-stage-*` backup. The manifest is installed last. A cleanup interruption can leave a complete set, while an earlier stop may leave the only copy of a notice in staging.
+
+1. In a separate clean checkout of the reviewed base, apply the intended lock changes only. Run `python3 scripts/sync-python-cli-notices.py --write` and then `python3 scripts/sync-python-cli-notices.py --verify-against "$BASE_SHA"` with `BASE_SHA` set to the full SHA of that base. Check the inventory, pins and diff before using the recovered files.
+2. Compare the interrupted set with this verified result. If it differs, restore the verified manifest and managed notices, including any reviewed removals. Preserve unrelated files.
+3. Move the staging directories intact to private storage outside the checkout. Run the offline check and the same base verification again. Retain the backups until recovery succeeds.
+
+
 The daily upstream workflow follows the same procedure with a freshly downloaded mise binary whose SHA-256 is verified before it regenerates the lock. It gates new `ruff`, `pytest` and `pre-commit` PyPI candidates on **24 hours since the newest non-yanked distribution file**, matching mise/uv's normal minimum-release-age cutoff. An immature release keeps only its previously reviewed pin; Python and other unrelated updates may proceed. The workflow regenerates Python CLI notices after lock generation and **before** running `validate-version-pins.sh`, and its dual-Python regression checks both original and already-updated pins ([PRs #292–#293](https://github.com/eXPerience83/remote-dev-containers/pull/293)). There is no automatic hotfix bypass; an urgent exception would require a separate explicit security review and aligned resolver policy. A plain `mise lock` refreshes artifact metadata for the already pinned versions, so the workflow may propose a lock-only change when an upstream provider publishes a newer artifact for an unchanged runtime version. The workflow is restricted to `main`, serialized to prevent competing writers and uses a force-with-lease update for its dedicated automation branch.
 
 ## Recovery

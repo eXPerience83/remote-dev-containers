@@ -29,7 +29,7 @@ If `done` is malformed, stop the service before repair. Verify the transaction i
 
 ## Exact-candidate TrueNAS acceptance (pending)
 
-Use a separate test App and private ZFS-backed state/workspace paths, not production. After final CI/review, an owner may request `/publish-candidate <full-PR-head-SHA>` under the existing release procedure. Record the candidate workflow, immutable digest, source SHA and `remote-dev-version` output; all enabled services must use that same candidate image. Keep the previous test image digest for rollback. This guide does not authorize publication or deployment.
+Use a separate test App and private ZFS-backed state/workspace paths, not production. Validate the PR locally or in CI. For TrueNAS acceptance use an authorized integrated Edge. Record the workflow, immutable digest, source SHA and `remote-dev-version` output. All enabled services must use the same image. Keep the previous test image digest for rollback. This guide does not authorize publication or deployment.
 
 All rows below remain pending until exercised on that exact candidate. Use synthetic state and never attach complete configuration, credentials or private instructions to evidence.
 

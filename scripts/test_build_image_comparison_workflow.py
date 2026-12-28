@@ -6,6 +6,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 GUARD = "github.event_name == 'workflow_dispatch' && inputs.compare_images == true"
+FULL_BUILD = "steps.scope.outputs.scope != 'documentation-only'"
 COMPARISON = (
     'Measure PR2 before/after image delta',
     'Record before base spdx-json evidence',
@@ -15,6 +16,9 @@ COMPARISON = (
 )
 UPLOAD = 'Upload optional image comparison reports'
 MANDATORY = (
+    'Set up Docker Buildx', 'Verify browser-free image layers and record optional Chromium evidence',
+    'Validate image SPDX documents with independent parser',
+    'Derive Ubuntu source locators and cross-check installed packages',
     'Build and smoke test', 'Reproduce publisher mise isolation fixture',
     'Verify canonical and legacy local aliases', 'Verify bundled notices',
     'Generate base image SPDX SBOM', 'Generate Remote Dev image SPDX SBOM',
@@ -38,7 +42,7 @@ def steps(text):
 
 def notices_shell_script(workflow):
     """Extract the exact mandatory notice-check script without executing Docker."""
-    block = steps(workflow)['Verify bundled notices']
+    block = steps(workflow)['Verify bundled notices'].removeprefix('        if: ' + FULL_BUILD + '\n')
     header = '        run: |\n'
     if not block.startswith(header):
         raise AssertionError('notices gate must be a multiline shell script')
@@ -69,9 +73,9 @@ def validate(text):
         assert condition(blocks[name]) == GUARD, name
     assert condition(blocks[UPLOAD]) == 'always() && ' + GUARD
     for name in MANDATORY:
-        assert condition(blocks[name]) is None, 'mandatory gate became conditional: ' + name
-    assert condition(blocks['Upload security and SBOM reports']) == 'always()'
-    assert "fetch-depth: ${{ " + GUARD + " && '0' || '1' }}" in text
+        assert condition(blocks[name]) == FULL_BUILD, 'incorrect full-build guard: ' + name
+    assert condition(blocks['Upload security and SBOM reports']) == 'always() && ' + FULL_BUILD
+    assert "fetch-depth: ${{ " + GUARD + " && '0' || github.event_name == 'pull_request' && '2' || '1' }}" in text
     assert 'run: bash scripts/measure-tooling-image-delta.sh' in blocks[COMPARISON[0]]
     expected = (
         ('remote-dev-base:pr2-before', 'spdx-json', 'sbom-before-base.spdx.json'),
@@ -155,10 +159,12 @@ class ComparisonContract(unittest.TestCase):
         with self.assertRaises(AssertionError):
             validate(self.text.replace('if-no-files-found: ignore', 'if-no-files-found: warn'))
 
-    def test_mandatory_candidate_gates_stay_unconditional(self):
+    def test_image_gates_stay_on_full_path(self):
         for name in MANDATORY:
+            body = steps(self.text)[name]
+            changed = body.replace('        if: ' + FULL_BUILD, '        if: ' + GUARD, 1)
             with self.subTest(step=name), self.assertRaises(AssertionError):
-                validate(self.text.replace('      - name: ' + name + '\n', '      - name: ' + name + '\n        if: ' + GUARD + '\n'))
+                validate(self.text.replace(body, changed, 1))
 
 
 if __name__ == '__main__':

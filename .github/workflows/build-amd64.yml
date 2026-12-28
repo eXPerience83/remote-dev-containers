@@ -31,10 +31,78 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: ${{ github.event_name == 'workflow_dispatch' && inputs.compare_images == true && '0' || '1' }}
+          fetch-depth: ${{ github.event_name == 'workflow_dispatch' && inputs.compare_images == true && '0' || github.event_name == 'pull_request' && '2' || '1' }}
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - name: Select validation scope
+        id: scope
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          MERGE_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          scope=full
+          # Only compare the exact tested merge tree against its event base.
+          # A modified classifier must never get to decide its own scope.
+          if [[ "$GITHUB_EVENT_NAME" == pull_request &&
+                "$BASE_SHA" =~ ^[0-9a-f]{40}$ &&
+                "$PR_HEAD_SHA" =~ ^[0-9a-f]{40}$ &&
+                "$MERGE_SHA" =~ ^[0-9a-f]{40}$ ]] &&
+             checkout_sha="$(git rev-parse --verify HEAD)" &&
+             [[ "$checkout_sha" == "$MERGE_SHA" ]] &&
+             parents="$(git rev-list --parents -n 1 "$MERGE_SHA")" &&
+             [[ "$parents" == "$MERGE_SHA $BASE_SHA $PR_HEAD_SHA" ]] &&
+             git diff --quiet --no-ext-diff "$BASE_SHA" "$MERGE_SHA" -- \
+               scripts/classify-build-amd64.py .github/workflows/build-amd64.yml &&
+             selection="$(python3 -I scripts/classify-build-amd64.py "$BASE_SHA" "$MERGE_SHA")" &&
+             [[ "$selection" == documentation-only ]]; then
+            scope=documentation-only
+          fi
+          printf 'scope=%s\n' "$scope" >> "$GITHUB_OUTPUT"
+          printf 'Build AMD64 scope: %s\n' "$scope"
+
+      - name: Lint publication workflows
+        shell: bash
+        run: |
+          set -euo pipefail
+          source versions.env
+          scratch="$(mktemp -d "$RUNNER_TEMP/remote-dev-actionlint.XXXXXXXX")"
+          trap 'rm -rf -- "$scratch"' EXIT
+          asset="mise-v${MISE_VERSION}-linux-x64"
+          curl --fail --silent --show-error --location --retry 3 --retry-all-errors \
+            --connect-timeout 10 --max-time 300 \
+            "https://github.com/jdx/mise/releases/download/v${MISE_VERSION}/$asset" \
+            --output "$scratch/mise"
+          printf '%s  %s\n' "$MISE_AMD64_SHA256" "$scratch/mise" | sha256sum -c -
+          chmod 0700 "$scratch/mise"
+
+          export MISE_DATA_DIR="$scratch/data"
+          export MISE_CACHE_DIR="$scratch/cache"
+          export MISE_STATE_DIR="$scratch/state"
+          "$scratch/mise" trust mise.toml
+          "$scratch/mise" install --locked actionlint
+          actionlint="$("$scratch/mise" which actionlint)"
+
+          lint_image="ubuntu:${UBUNTU_VERSION}@${UBUNTU_DIGEST}"
+          docker pull "$lint_image"
+          docker run --rm --pull=never --network none --read-only --workdir / \
+            --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --entrypoint /bin/sh \
+            --mount "type=bind,source=$actionlint,target=/actionlint,readonly" \
+            --mount "type=bind,source=$GITHUB_WORKSPACE/.github,target=/review/.github,readonly" \
+            "$lint_image" -ec '
+              if [ "$(ls /sys/class/net)" != lo ] ||
+                 [ -w /review/.github ] || [ -w /actionlint ]; then
+                echo "Actionlint container isolation check failed" >&2
+                exit 1
+              fi
+              exec /actionlint "$@"
+            ' actionlint -shellcheck= -pyflakes= \
+            /review/.github/workflows/build-amd64.yml \
+            /review/.github/workflows/publish-edge-amd64.yml \
+            /review/.github/workflows/recover-edge-sources.yml \
+            /review/.github/workflows/release-stable-amd64.yml
 
       - name: Validate repository configuration
         run: |
@@ -142,7 +210,7 @@ jobs:
           python3 scripts/test_inspect_antigravity_cli.py
           python3 scripts/test_antigravity_inspector_loader.py
           python3 scripts/test_antigravity_official_url.py
-          python3 -O scripts/validate-release-channel-contract.py --root . --exercise-candidate-guards
+          python3 -O scripts/validate-release-channel-contract.py --root .
           python3 scripts/test_guard_stable_promotion.py
           python3 scripts/test_trivy_image_report.py
           python3 scripts/test_runtime_publication_probes.py
@@ -170,6 +238,7 @@ jobs:
           python3 scripts/test_resolve_published_image_digest.py
           python3 scripts/test_periodic_image_rescan_workflow.py
           python3 scripts/test_build_image_comparison_workflow.py
+          python3 scripts/test_build_amd64_scope.py
           python3 scripts/test_build_pr_concurrency.py
           python3 scripts/test_cross_service_phase_timing.py
           python3 scripts/test_mise_diff_fail_closed.py
@@ -179,7 +248,6 @@ jobs:
           python3 scripts/test_antigravity_fixture_batch.py
           python3 scripts/test_publish_edge_security_cadence.py
           python3 scripts/test_trivy_setup_reuse.py
-          python3 scripts/test_edge_publication_paths.py
           python3 scripts/test_publication_source_validation.py
           jq -e '.schema_version == 2 and .blocking_findings == []' \
             third_party/antigravity-cli-inspection.json >/dev/null
@@ -200,11 +268,20 @@ jobs:
             git fetch --no-tags --depth=1 origin refs/heads/main
             BASE_SHA="$(git rev-parse FETCH_HEAD)"
           elif [[ ! "$BASE_SHA" =~ ^[0-9a-f]{40}$ || "$BASE_SHA" == 0000000000000000000000000000000000000000 ]]; then
+            [[ "$GITHUB_EVENT_NAME" == push ]]
             echo "No comparable base; running live mise admission."
             bash scripts/test-upstream-mise-bootstrap.sh
             exit 0
           elif ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
             git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          fi
+          # Use the independent base for PRs and for the updater's dispatched build.
+          # A candidate notice and its hash alone cannot establish provenance.
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            [[ "$(git rev-parse HEAD^1)" == "$BASE_SHA" ]]
+          fi
+          if [[ "$GITHUB_EVENT_NAME" != push ]]; then
+            python3 scripts/sync-python-cli-notices.py --verify-against "$BASE_SHA"
           fi
           if python3 scripts/mise-canary-scope.py "$BASE_SHA" HEAD; then
             bash scripts/test-upstream-mise-bootstrap.sh
@@ -216,30 +293,37 @@ jobs:
             echo "Unchanged mise admission/lock inputs; live upstream candidate check stays with upstream maintenance."
           fi
 
+      - name: Set up Docker Buildx
+        if: steps.scope.outputs.scope != 'documentation-only'
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+
       - name: Build and smoke test
+        if: steps.scope.outputs.scope != 'documentation-only'
         env:
           REMOTE_DEV_TEST_EXCHANGE: "1"
-        run: PLATFORM=linux/amd64 ./scripts/build-local.sh
-
-      - name: Lint publication workflows
+          REMOTE_DEV_TEST_BROWSER_BIND_ROOT: ${{ runner.temp }}
         run: |
-          docker run --rm --network none --read-only --workdir / \
-            --entrypoint /opt/remote-dev/mise/shims/actionlint \
-            -v "$GITHUB_WORKSPACE/.github:/review/.github:ro" remote-dev:local \
-            -shellcheck= -pyflakes= \
-            /review/.github/workflows/build-amd64.yml \
-            /review/.github/workflows/publish-edge-amd64.yml \
-            /review/.github/workflows/recover-edge-sources.yml \
-            /review/.github/workflows/release-stable-amd64.yml
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            changes="$(git diff --name-only HEAD^1 HEAD -- .github/workflows/publish-edge-amd64.yml \
+              .github/workflows/release-stable-amd64.yml scripts/chromium-sbom-evidence.py)"
+            if [[ -n "$changes" ]]; then
+              export REMOTE_DEV_CHECK_PUBLICATION_OCI=1 SOURCE_REVISION="$GITHUB_SHA"
+              echo "REMOTE_DEV_CHECK_PUBLICATION_OCI=1" >> "$GITHUB_ENV"
+            fi
+          fi
+          PLATFORM=linux/amd64 ./scripts/build-local.sh
 
       - name: Measure PR2 before/after image delta
         if: github.event_name == 'workflow_dispatch' && inputs.compare_images == true
         run: bash scripts/measure-tooling-image-delta.sh
 
       - name: Reproduce publisher mise isolation fixture
+        if: steps.scope.outputs.scope != 'documentation-only'
         run: bash scripts/test-mise-publisher-fixture.sh remote-dev:local
 
       - name: Verify canonical and legacy local aliases
+        if: steps.scope.outputs.scope != 'documentation-only'
         id: local_images
         run: |
           set -euo pipefail
@@ -252,6 +336,7 @@ jobs:
           printf 'base_id=%s\nruntime_id=%s\n' "$canonical_base" "$canonical_runtime" >> "$GITHUB_OUTPUT"
 
       - name: Verify bundled notices
+        if: steps.scope.outputs.scope != 'documentation-only'
         run: |
           docker run --rm --entrypoint remote-dev-notices \
             remote-dev-base:local --check
@@ -284,6 +369,7 @@ jobs:
           done
 
       - name: Generate base image SPDX SBOM
+        if: steps.scope.outputs.scope != 'documentation-only'
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: remote-dev-base:local
@@ -291,6 +377,7 @@ jobs:
           output: sbom-base.spdx.json
 
       - name: Generate Remote Dev image SPDX SBOM
+        if: steps.scope.outputs.scope != 'documentation-only'
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: remote-dev:local
@@ -300,12 +387,20 @@ jobs:
           cache: false
 
       - name: Verify browser-free image layers and record optional Chromium evidence
+        if: steps.scope.outputs.scope != 'documentation-only'
         run: |
-          python3 scripts/chromium-sbom-evidence.py \
+          set -euo pipefail
+          base_args=()
+          runtime_args=()
+          if [[ "${REMOTE_DEV_CHECK_PUBLICATION_OCI:-}" == 1 ]]; then
+            base_args=(--publication-index "${{ steps.local_images.outputs.base_id }}")
+            runtime_args=(--publication-index "${{ steps.local_images.outputs.runtime_id }}" --base-index "${{ steps.local_images.outputs.base_id }}")
+          fi
+          python3 scripts/chromium-sbom-evidence.py "${base_args[@]}" \
             --image remote-dev-base:local \
             --spdx sbom-base.spdx.json \
             --evidence chromium-evidence-base.json
-          python3 scripts/chromium-sbom-evidence.py \
+          python3 scripts/chromium-sbom-evidence.py "${runtime_args[@]}" \
             --image remote-dev:local \
             --spdx sbom-remote-dev.spdx.json \
             --evidence chromium-evidence-remote-dev.json
@@ -313,6 +408,7 @@ jobs:
       # A structural self-check is not a substitute for SPDX 2.3 semantics.
       # Enforce independent parsing of both image SPDX documents.
       - name: Validate image SPDX documents with independent parser
+        if: steps.scope.outputs.scope != 'documentation-only'
         run: |
           set -euo pipefail
           python3 -m venv "$RUNNER_TEMP/remote-dev-spdx-validator"
@@ -321,6 +417,7 @@ jobs:
           "$RUNNER_TEMP/remote-dev-spdx-validator/bin/pyspdxtools" -i sbom-remote-dev.spdx.json
 
       - name: Derive Ubuntu source locators and cross-check installed packages
+        if: steps.scope.outputs.scope != 'documentation-only'
         run: |
           set -euo pipefail
           docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
@@ -332,6 +429,7 @@ jobs:
           python3 scripts/check-ubuntu-source-archive.py ubuntu-sources-base.json ubuntu-sources-remote-dev.json --output ubuntu-source-archive-comparison.json --image-ref remote-dev-base:local --image-ref remote-dev:local
 
       - name: Scan base image for critical vulnerabilities
+        if: steps.scope.outputs.scope != 'documentation-only'
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: remote-dev-base:local
@@ -345,6 +443,7 @@ jobs:
           exit-code: "0"
 
       - name: Scan Remote Dev image for critical vulnerabilities
+        if: steps.scope.outputs.scope != 'documentation-only'
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: remote-dev:local
@@ -402,7 +501,7 @@ jobs:
           exit-code: '0'
 
       - name: Upload security and SBOM reports
-        if: always()
+        if: always() && steps.scope.outputs.scope != 'documentation-only'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: security-and-sbom-reports
@@ -433,6 +532,8 @@ jobs:
           retention-days: 14
 
       - name: Enforce no fixable critical vulnerabilities
+        id: image_gate
+        if: steps.scope.outputs.scope != 'documentation-only'
         env:
           BASE_IMAGE_ID: ${{ steps.local_images.outputs.base_id }}
           RUNTIME_IMAGE_ID: ${{ steps.local_images.outputs.runtime_id }}
@@ -443,3 +544,18 @@ jobs:
             --expect-image remote-dev-base:local --expect-local-id "$BASE_IMAGE_ID" --expect-ubuntu "$UBUNTU_VERSION"
           python3 scripts/validate-trivy-image-report.py trivy-remote-dev.json \
             --expect-image remote-dev:local --expect-local-id "$RUNTIME_IMAGE_ID" --expect-ubuntu "$UBUNTU_VERSION"
+
+      - name: Confirm validation completed
+        env:
+          SCOPE: ${{ steps.scope.outputs.scope }}
+          IMAGE_GATE: ${{ steps.image_gate.outcome }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == pull_request &&
+                "$SCOPE" == documentation-only && "$IMAGE_GATE" == skipped ]]; then
+            echo "Documentation-only PR: lint and repository checks passed. Image validation omitted."
+          else
+            test "$IMAGE_GATE" = success
+            echo "Full image and repository validation passed."
+          fi

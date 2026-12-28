@@ -1,33 +1,27 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if (( $# != 6 )); then
-  echo "Usage: $0 <base-index@digest> <base-amd64@digest> <runtime-index@digest> <runtime-amd64@digest> <source-sha> <edge-version|vMAJOR.MINOR.PATCH>" >&2
+if (( $# != 4 )); then
+  echo "Usage: $0 <base-index-digest> <runtime-index-digest> <source-sha> <edge-version|vMAJOR.MINOR.PATCH>" >&2
   exit 2
 fi
 
-base_index_ref="$1"
-base_ref="$2"
-runtime_index_ref="$3"
-runtime_ref="$4"
-expected_revision="$5"
-expected_version="$6"
+base_ref=remote-dev-base:local
+runtime_ref=remote-dev:local
+expected_revision="$3"
+expected_version="$4"
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
-resolver="$root/scripts/resolve-oci-platform-manifest.sh"
 
 fail() {
   echo "ERROR: edge publication candidate validation: $*" >&2
   exit 1
 }
 
-for ref in "$base_index_ref" "$base_ref"; do
-  [[ "$ref" =~ ^ghcr\.io/experience83/remote-dev-base@sha256:[0-9a-f]{64}$ ]] \
-    || fail "base reference is not a canonical immutable GHCR digest"
+for index in "$1" "$2"; do
+  [[ "$index" =~ ^sha256:[0-9a-f]{64}$ ]] || fail "invalid publication index"
 done
-for ref in "$runtime_index_ref" "$runtime_ref"; do
-  [[ "$ref" =~ ^ghcr\.io/experience83/remote-dev@sha256:[0-9a-f]{64}$ ]] \
-    || fail "runtime reference is not a canonical immutable GHCR digest"
-done
+[[ "$(docker image inspect "$base_ref" --format '{{.Id}}')" == "$1" ]] || fail "local base index differs"
+[[ "$(docker image inspect "$runtime_ref" --format '{{.Id}}')" == "$2" ]] || fail "local runtime index differs"
 [[ "$expected_revision" =~ ^[0-9a-f]{40}$ ]] \
   || fail "expected source revision must be a full lowercase Git SHA"
 # Historical filename retained for existing Edge fixtures; this verifier also
@@ -42,30 +36,14 @@ else
   fail "expected well-formed Edge identity or stable release tag"
 fi
 
-resolved_base_ref="$(bash "$resolver" "$base_index_ref" linux amd64)" \
-  || fail "could not resolve base linux/amd64 manifest from publication index"
-[[ "$resolved_base_ref" == "$base_ref" ]] \
-  || fail "base AMD64 manifest is not the unique runnable linux/amd64 child of its publication index"
-resolved_runtime_ref="$(bash "$resolver" "$runtime_index_ref" linux amd64)" \
-  || fail "could not resolve runtime linux/amd64 manifest from publication index"
-[[ "$resolved_runtime_ref" == "$runtime_ref" ]] \
-  || fail "runtime AMD64 manifest is not the unique runnable linux/amd64 child of its publication index"
-
-echo "Exact publication index binding: OK"
-echo "  base:    ${base_index_ref##*@} -> ${base_ref##*@}"
-echo "  runtime: ${runtime_index_ref##*@} -> ${runtime_ref##*@}"
-
-# Pull the concrete runnable manifests, not the attestation-bearing OCI index.
-# This avoids Docker Engine platform materialization ambiguity while preserving the
-# root indexes for the later registry-level promotion step.
-for ref in "$base_ref" "$runtime_ref"; do
-  docker pull --quiet "$ref" >/dev/null
-done
-
-runtime_image_id="$(docker image inspect "$runtime_ref" --format '{{.Id}}')" \
-  || fail "could not resolve the pulled runtime image ID"
-[[ "$runtime_image_id" =~ ^sha256:[0-9a-f]{64}$ ]] \
-  || fail "pulled runtime image ID is malformed"
+export REMOTE_DEV_SOURCE_GUIDE="https://github.com/eXPerience83/remote-dev-containers/blob/$expected_revision/third_party/README.md#obtaining-third-party-source-files"
+runtime_image_id="$2"
+# Keep the Base prefix and the exact runtime together even when using a local tag.
+base_layers="$(docker image inspect "$base_ref" --format '{{json .RootFS.Layers}}')"
+runtime_layers="$(docker image inspect "$runtime_ref" --format '{{json .RootFS.Layers}}')"
+jq -en --argjson base "$base_layers" --argjson runtime "$runtime_layers" \
+  '($base | length) > 0 and ($runtime | length) > ($base | length) and $runtime[:($base | length)] == $base' \
+  >/dev/null || fail "Runtime does not inherit the validated Base layers"
 
 assert_label() {
   local ref="$1"
@@ -83,7 +61,9 @@ for ref in "$base_ref" "$runtime_ref"; do
     || fail "could not inspect platform on $ref"
   [[ "$platform" == linux/amd64 ]] \
     || fail "$ref platform is '$platform', expected 'linux/amd64'"
+  assert_label "$ref" org.opencontainers.image.source "https://github.com/eXPerience83/remote-dev-containers"
   assert_label "$ref" org.opencontainers.image.revision "$expected_revision"
+  assert_label "$ref" org.opencontainers.image.documentation "$REMOTE_DEV_SOURCE_GUIDE"
   assert_label "$ref" org.opencontainers.image.version "$expected_version"
   assert_label "$ref" io.github.experience83.remote-dev.channel "$expected_channel"
 done
@@ -228,9 +208,9 @@ strict_launcher_preflight \
   || fail "strict launcher candidate preflight failed"
 
 # Bundled notices must validate on the exact runnable manifests that may be reached
-# through the promoted publication indexes.
-docker run --rm --entrypoint remote-dev-notices "$base_ref" --check
-docker run --rm --entrypoint remote-dev-notices "$runtime_ref" --check
+# through the validated local publication indexes.
+docker run --rm --pull=never --entrypoint remote-dev-notices "$base_ref" --check
+docker run --rm --pull=never --entrypoint remote-dev-notices "$runtime_ref" --check
 
 bash "$root/scripts/run-runtime-publication-probes.sh" \
   "$runtime_ref" "$expected_version" "$expected_revision" "$expected_channel"

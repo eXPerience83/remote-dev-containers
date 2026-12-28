@@ -1,0 +1,15 @@
+{
+  "mode": "fresh",
+  "tag": "v0.4.2",
+  "base_candidate": "ghcr.io/experience83/remote-dev-base@sha256:ac8bd4c5b3e7e981a594d92bb89e1ec8f88345327e57b9cbd55e3a7bf0226481",
+  "runtime_candidate": "ghcr.io/experience83/remote-dev@sha256:194de154104e994901a10cca290ace9fb5037d49c31dc769d893df0af83da357",
+  "before": {
+    "base-version": null,
+    "base-stable-amd64": "sha256:48dafb95d09dc3f5330191e0fc0a235489edd31129e9e122fecbd52e6c2d1387",
+    "runtime-version": null,
+    "runtime-stable": "sha256:1440d287e4dbe1986750de55ff7917819a0b8422b24853f6a79870efa3c84e65",
+    "runtime-stable-amd64": "sha256:1440d287e4dbe1986750de55ff7917819a0b8422b24853f6a79870efa3c84e65",
+    "runtime-latest": "sha256:1440d287e4dbe1986750de55ff7917819a0b8422b24853f6a79870efa3c84e65"
+  },
+  "previous_version": "v0.4.0"
+}

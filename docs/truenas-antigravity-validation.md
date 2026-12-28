@@ -74,7 +74,7 @@ validation_image=ghcr.io/experience83/remote-dev:edge-amd64
 expected_revision=""
 ```
 
-For an exact pre-merge gate, publish the reviewed PR candidate first and use the corresponding `dev-amd64` image plus exact expected revision.
+Use a local build or CI before merge. For TrueNAS acceptance use the explicitly authorized integrated Edge digest and expected revision.
 
 Pull the selected reference and read its embedded source revision:
 

@@ -15,7 +15,6 @@ SCRIPT = ROOT / "scripts/validate-publication-source.sh"
 WORKFLOWS = {
     "stable": ".github/workflows/release-stable-amd64.yml",
     "edge": ".github/workflows/publish-edge-amd64.yml",
-    "candidate": ".github/workflows/publish-pr-candidate-worker-amd64.yml",
 }
 PREVALIDATION_HEADER = "      - name: Validate repository configuration\n        run: |\n"
 
@@ -38,7 +37,7 @@ class SourceValidationTests(unittest.TestCase):
                 )
 
     def test_invalid_modes_fail_before_running_any_command(self) -> None:
-        for args in ([], ["other"], ["stable", "edge"], [""]):
+        for args in ([], ["candidate"], ["other"], ["stable", "edge"], [""]):
             with self.subTest(args=args):
                 result = subprocess.run(
                     ["/bin/bash", str(SCRIPT), *args],
@@ -123,7 +122,7 @@ fi
                 self.assertEqual(result.returncode, 0, result.stderr)
                 expected = common + ([] if mode == "stable" else compose)
                 if mode == "edge":
-                    expected.append(("python3", "scripts/test_edge_publication_paths.py"))
+                    expected.append(("python3", "scripts/validate-release-channel-contract.py --root ."))
                 self.assertEqual(calls, expected)
                 self.assertEqual(
                     result.stdout.splitlines(),

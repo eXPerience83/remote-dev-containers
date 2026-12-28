@@ -8,7 +8,7 @@ Before changing runtime architecture or support claims, read the current code an
 
 Current high-level ownership:
 
-- #31 is the experimental-release/support tracker and should list only genuinely remaining release blockers.
+- #462 is the active v0.4.3 stabilization tracker; #31 is closed historical release/support evidence. Use the current release tracker for genuinely remaining blockers, not historical checklists.
 - #24/#25 are completed single-image, single-stack, isolated-service/role-neutral runtime foundations.
 - #36 records the completed TrueNAS outer-isolation and no-system-Bubblewrap decision.
 - #42 records completed outer-container hardening and cross-service canaries.
@@ -20,7 +20,7 @@ Current high-level ownership:
 - #96 owns the completed Antigravity reviewed/review-pending/damaged runtime-admission model.
 - #83 owns the shipped Antigravity scheduled static discovery plus explicit executable-review automation; it must not gate or revoke an intact admitted runtime merely because review state changes.
 - #103 owns optional explicit Codex runtime updates while preserving the immutable bundled fallback.
-- #120 owns the permanent `dev -> edge -> stable = latest` channel contract.
+- #120 documents channel history. Use local builds and CI for PRs. Public channels follow `edge -> stable = latest`.
 - #168 owns dated edge build identity and grouped-upstream changelog provenance.
 - #189 owns the completed Renovate Ubuntu runtime-image changelog provenance boundary.
 
@@ -144,7 +144,9 @@ See `docs/antigravity-runtime-admission.md` / `.es.md` and `docs/dependency-auto
 
 Run the narrowest relevant tests during development and the repository's complete required CI before merge.
 
-Build AMD64 always validates the reviewed pinned tools through the real build, smoke, publisher mise isolation fixture and offline regression tests. The moving latest-upstream mise canary runs in upstream maintenance and in Build AMD64 when the exact base-to-checkout diff changes the updater, mise/Python admission or lock inputs; unrelated PRs do not depend on the latest vendor release. A missing comparison base must run the canary; comparison errors fail closed. The live admission must verify the vendor binary digest, run without inherited CI credentials, validate the exact two-platform Python lock and install with `--locked`. A precisely recognized new-upstream locked lookup incompatibility may defer only that candidate while retaining the reviewed pinned mise; all unknown, integrity, provenance and network errors fail closed. Never claim a deferred candidate passed the bootstrap or infer compatibility from an older pinned-version mock. Keep disposable bootstrap lock-format admission separate from the committed full-project lock-format contract.
+Build AMD64 preserves the required `build` check, isolated Actionlint, repository configuration, Compose, contracts, offline regression tests and applicable mise admission checks on every run. Only a verified documentation-only pull request, as determined by `scripts/classify-build-amd64.py` and the workflow's exact merge-to-base checks, may omit the image-dependent steps. Main pushes, manual dispatches, all other changes and uncertain classifications take the full route, including the real build, smoke, publisher mise isolation fixture, notices, SBOM, source verification and vulnerability gates. Changes to the workflow, classifier or any non-allowlisted path require the full route; reassess the allowlist before adding a consumer of an allowed document. A green `build` check alone does not establish full image validation: verify the exact revision and base, the `Confirm validation completed` step reporting `Full image and repository validation passed.`, and the applicable successful image steps and security/SBOM evidence. A documentation-only success is repository validation only; later main CI is not a substitute for any required pre-merge evidence.
+
+The moving latest-upstream mise canary runs in upstream maintenance and in Build AMD64 when the exact base-to-checkout diff changes the updater, mise/Python admission or lock inputs; unrelated PRs do not depend on the latest vendor release. A missing comparison base must run the canary; comparison errors fail closed. The live admission must verify the vendor binary digest, run without inherited CI credentials, validate the exact two-platform Python lock and install with `--locked`. A precisely recognized new-upstream locked lookup incompatibility may defer only that candidate while retaining the reviewed pinned mise; all unknown, integrity, provenance and network errors fail closed. Never claim a deferred candidate passed the bootstrap or infer compatibility from an older pinned-version mock. Keep disposable bootstrap lock-format admission separate from the committed full-project lock-format contract.
 
 Runtime/deployment changes should preserve or extend coverage for, where affected:
 
@@ -166,7 +168,7 @@ Use synthetic credentials/state in automated tests. Never require a real vendor 
 ## Documentation and issue hygiene
 
 - Update the owning issue with the completed slice and genuinely remaining work.
-- Update #31 when a tracked release dependency changes state.
+- Update the active release tracker (currently #462) when a tracked release dependency changes state.
 - Keep English/Spanish user documentation equivalent in meaning for user-visible behavior.
 - Record compatibility aliases, defaults, migration effects, authentication boundaries and removal points explicitly.
 - Do not mark optional software as bundled, vendor-supported, certified or covered by the project Apache-2.0 license unless that exact claim has completed the corresponding review.

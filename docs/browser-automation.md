@@ -1,6 +1,6 @@
 # Browser automation shared by all coding agents
 
-The experimental Edge candidate pins Playwright MCP and Playwright Core and
+The current source (v0.4.3 stabilization candidate, #462) pins Playwright MCP and Playwright Core and
 installs native libraries from Ubuntu repositories at build time. Chromium
 Headless Shell is an optional vendor download installed explicitly from the
 shared menu. Published Stable v0.4.0 still bundles the browser. No Snap, Docker
@@ -32,7 +32,7 @@ profile, does not expose a listening port, and stops with its agent session.
 
 ## External installation and persistence
 
-**Experimental migration after #439:** stable v0.4.0 and earlier Edge
+**Migration after #439 (acceptance tracked by #462):** v0.4.0 and earlier Edge
 images still bundle Chromium. New Compose mounts a dedicated per-role
 folder at `/opt/remote-dev/playwright-browsers`, empty on first use.
 Before recreating an existing deployment, preserve its previous image and
@@ -46,6 +46,19 @@ Sources are `<DATA_ROOT>/state/codex/browser` and
 0755, trivial POSIX ACL and an executable mount. Bootstrap preserves
 existing contents and permissions. Never share sources between roles or
 use workspace, exchange or credential directories for executable assets.
+
+**Existing deployment diagnostics (#468):** updating only the image in old YAML can leave the dedicated mount absent even when the agents start normally. In the host shell (not an agent), inspect enabled containers without printing their environment or secrets:
+
+~~~bash
+for c in codex-remote-dev antigravity-remote-dev; do
+  echo "=== $c ==="
+  sudo docker inspect --format '{{range .Mounts}}{{if eq .Destination "/opt/remote-dev/playwright-browsers"}}{{.Source}} -> {{.Destination}} RW={{.RW}}{{println}}{{end}}{{end}}' "$c"
+  sudo docker exec "$c" awk '$5 == "/opt/remote-dev/playwright-browsers" {print $5, $6, $NF}' /proc/self/mountinfo
+  sudo docker exec "$c" stat -c '%u:%g %a %d:%i' /opt/remote-dev/playwright-browsers
+done
+~~~
+
+Omit AGY only if not deployed. Expect exactly one mount per enabled container, `RW=true`, `rw` in both mount and superblock options (last column of the `mountinfo` diagnostic), no `ro` in either and no `noexec` in the mount options, and root ownership with mode 0755. When both roles are enabled, their sources and device:inode pairs (last column from `stat`) must differ; if they match, do not install until shared storage is corrected. If missing, follow the [TrueNAS migration](truenas-install.md#6-upgrade-rollback-and-cleanup) and recreate with the new binds; for `ro` or `noexec`, review the dedicated storage with the administrator. Never loosen permissions recursively or disable the read-only image root. Verifying a not-yet-installed revision must fail without downloading anything.
 
 A fresh, empty browser mount requires explicit installation via
 **6) MCP integrations... → 2) Playwright / Chromium...**. Agent startup

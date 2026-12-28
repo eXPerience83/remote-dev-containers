@@ -84,11 +84,11 @@ Quita **--include-antigravity** solamente si eliminaste de verdad ese servicio y
 /mnt/Pool1/remote-dev/
   workspaces/codex/
   workspaces/antigravity/
-  state/codex/{agent,runtime,mise,gh,git,ssh}/
-  state/antigravity/{bin,runtime,vendor,config,mise,gh,git,ssh}/
+  state/codex/{agent,runtime,browser,mise,gh,git,ssh}/
+  state/antigravity/{bin,runtime,vendor,config,browser,mise,gh,git,ssh}/
 ~~~
 
-Los nuevos workspaces se crean con modo 0755 y las hojas privadas de estado con modo 0700; los padres estructurales reciben 0755. **Las rutas preexistentes no se reescriben** (incluidos datasets hijos). No realices chmod/chown recursivo ni montes la raíz entera en un agente. Preflight valida rutas y la auditoría ACL es de solo lectura. Ninguno de estos comandos crea contraseñas o credenciales.
+Los nuevos workspaces y las hojas `browser` se crean con modo 0755; las demás hojas privadas de estado con modo 0700 y los padres estructurales con 0755. Las hojas `browser` deben pertenecer a root y residir en almacenamiento escribible y ejecutable. **Las rutas preexistentes no se reescriben** (incluidos datasets hijos). No realices chmod/chown recursivo ni montes la raíz entera en un agente. Preflight valida rutas y la auditoría ACL es de solo lectura. Ninguno de estos comandos crea contraseñas o credenciales.
 
 ## 4. Configura el YAML y despliega
 
@@ -153,7 +153,7 @@ La aceptación original de herramientas [#121](https://github.com/eXPerience83/r
 
 ## 6. Actualización, rollback y limpieza
 
-Para actualizar, anota el digest anterior, comprueba la release seleccionada o los workflows Edge verdes, descarga la imagen destino, registra su **RepoDigest** y `REV`, descarga su YAML de Compose correspondiente, vuelve a generar la copia fijada por digest como en la sección 4 y recrea los contenedores conservando sus bind mounts y ajustes específicos del host. Verifica después el SHA/digest efectivo y las sesiones. Para revertir, restaura el digest anterior **sin borrar los datos persistentes**; revertir datos requiere otro plan.
+Para actualizar, anota el digest anterior y conserva su YAML saneado, comprueba la release seleccionada o los workflows Edge verdes, descarga la imagen destino, registra su **RepoDigest** y `REV`, descarga su YAML de Compose correspondiente, ejecuta de nuevo la inicialización, preflight y auditoría ACL de la sección 3, vuelve a generar la copia fijada por digest como en la sección 4 y recrea los contenedores conservando los orígenes existentes y los ajustes del host, pero incorporando los nuevos bind mounts de la revisión. No basta con cambiar la etiqueta o el digest en el YAML anterior. Para migrar Chromium de integrado a opcional, sigue la [guía del navegador](browser-automation.es.md#instalación-externa-y-persistencia) y verifica el montaje de cada servicio habilitado y su independencia si ambos están habilitados antes de instalarlo. Verifica después el SHA/digest efectivo y las sesiones. Para revertir, restaura el digest anterior **y su YAML Compose compatible**, sin borrar los datos persistentes. Si vuelves a una imagen con Chromium integrado, retira del YAML el bind de navegador añadido durante la migración para no ocultar el binario integrado; conserva las carpetas del host. Revertir datos requiere otro plan.
 
 Puedes borrar solo la carpeta temporal SETUP cuando ya no necesites los scripts. Nunca borres ROOT ni credenciales para reinstalar. El tag edge es mutable; **latest** está reservado para stable y no debe usarse aquí.
 

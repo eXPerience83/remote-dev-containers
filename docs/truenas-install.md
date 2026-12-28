@@ -84,11 +84,11 @@ Omit **--include-antigravity** throughout only after removing the Antigravity se
 /mnt/Pool1/remote-dev/
   workspaces/codex/
   workspaces/antigravity/
-  state/codex/{agent,runtime,mise,gh,git,ssh}/
-  state/antigravity/{bin,runtime,vendor,config,mise,gh,git,ssh}/
+  state/codex/{agent,runtime,browser,mise,gh,git,ssh}/
+  state/antigravity/{bin,runtime,vendor,config,browser,mise,gh,git,ssh}/
 ~~~
 
-New workspaces use mode 0755; private state leaf directories use 0700, and structural parents use 0755. Existing paths (including any child datasets) are never rewritten. Do not recursively chmod/chown the tree or mount the parent data root in an agent. Preflight verifies paths; the read-only host ACL audit separately checks the Generic/POSIX privacy contract. None of these scripts creates passwords or credentials.
+New workspaces and browser leaves use mode 0755; other private state leaves use 0700, and structural parents use 0755. Browser leaves must be root-owned on writable, executable storage. Existing paths (including any child datasets) are never rewritten. Do not recursively chmod/chown the tree or mount the parent data root in an agent. Preflight verifies paths; the read-only host ACL audit separately checks the Generic/POSIX privacy contract. None of these scripts creates passwords or credentials.
 
 ## 4. Configure YAML and deploy
 
@@ -153,7 +153,7 @@ The original tools acceptance [#121](https://github.com/eXPerience83/remote-dev-
 
 ## 6. Upgrade, rollback and cleanup
 
-For upgrades, save old image digest and sanitized YAML, verify the selected release or green Edge workflows, pull the target image, record the new **RepoDigest** and source `REV`, download its matched Compose template, regenerate the digest-pinned copy as in section 4 and recreate with identical bind mounts and previously documented host-specific settings. Verify effective SHA/digest and session persistence. For rollback, restore the old image digest **without deleting persistent state**; rolling back data needs a separate plan.
+For upgrades, save old image digest and sanitized YAML, verify the selected release or green Edge workflows, pull the target image, record the new **RepoDigest** and source `REV`, download its matched Compose template, rerun the initializer, preflight and ACL audit in section 3, regenerate the digest-pinned copy as in section 4 and recreate while preserving existing bind sources and host-specific settings but incorporating any new bind mounts required by the revision. Changing only the image tag or digest in an old YAML is insufficient. When migrating from bundled to optional Chromium, follow the [browser guide](browser-automation.md#external-installation-and-persistence) and verify the mount of each enabled service and their independence when both are enabled before installation. Verify effective SHA/digest and session persistence. For rollback, restore the old image digest **and its compatible Compose YAML**, without deleting persistent state. When returning to an image with bundled Chromium, remove the browser bind added during migration from the YAML so it cannot hide the bundled binary; retain the host directories. Rolling back data needs a separate plan.
 
 Remove only the temporary SETUP helper directory when finished, never ROOT or credentials. Edge tags are mutable; **latest** is reserved for stable, not experimental edge.
 

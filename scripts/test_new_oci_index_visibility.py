@@ -24,7 +24,7 @@ INDEX = {
 
 
 class VisibilityTests(unittest.TestCase):
-    def run_case(self, scenario, *flags, ref=REF):
+    def run_case(self, scenario, *flags, ref=REF, source_guide="", description=None):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             for name, content in {
@@ -63,12 +63,16 @@ exec "$@"
                 path.write_text(content, encoding="utf-8")
                 path.chmod(0o755)
             index = root / "index.json"
-            index.write_text(json.dumps(INDEX), encoding="utf-8")
+            data = dict(INDEX)
+            if description is not None:
+                data["annotations"] = {"org.opencontainers.image.description": description}
+            index.write_text(json.dumps(data), encoding="utf-8")
             duplicate = root / "duplicate.json"
             duplicate.write_text(json.dumps(dict(INDEX, manifests=INDEX["manifests"] * 2)), encoding="utf-8")
             calls, delays = root / "calls", root / "delays"
             timeout_calls = root / "timeout-calls"
             env = dict(os.environ, PATH=f"{root}:{os.environ['PATH']}", EXPECTED_REF=REF,
+                       REMOTE_DEV_SOURCE_GUIDE=source_guide,
                        SCENARIO=scenario, CALLS=str(calls), DELAYS=str(delays),
                        INDEX=str(index), DUPLICATE=str(duplicate), TIMEOUT_CALLS=str(timeout_calls))
             result = subprocess.run(["bash", str(RESOLVER), ref, "linux", "amd64", *flags],
@@ -83,6 +87,22 @@ exec "$@"
     def test_visible_first_attempt(self):
         result, calls, delays = self.run_case("visible", "--wait-for-push")
         self.assertEqual((result.returncode, result.stdout.strip(), calls, delays), (0, CHILD, [REF], []))
+
+    def test_publication_requires_exact_source_guide_on_index(self):
+        guide = "https://github.com/eXPerience83/remote-dev-containers/blob/" + "a" * 40
+        guide += "/third_party/README.md#obtaining-third-party-source-files"
+        expected = "Remote Dev Base - sources and notices: " + guide
+        for description in (expected, None, expected.replace("a" * 40, "b" * 40)):
+            with self.subTest(description=description):
+                result, calls, delays = self.run_case(
+                    "visible", source_guide=guide, description=description
+                )
+                self.assertEqual((calls, delays), ([REF], []))
+                if description == expected:
+                    self.assertEqual((result.returncode, result.stdout.strip()), (0, CHILD))
+                else:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual(result.stdout, "")
 
     def test_transient_visibility(self):
         result, calls, delays = self.run_case("transient", "--wait-for-push")

@@ -49,7 +49,21 @@ function resultText(result, name) {
 }
 
 // The fixture must inspect the *real* sandboxed MCP Node process, not the
-// root supervisor. Linux /proc/<pid>/status is readable without ptrace rights.
+// root supervisor or another agent's MCP. Linux /proc/<pid>/status is readable
+// without ptrace rights. Scope the assertion to this fixture's supervisor tree.
+function descendsFrom(status, ancestor) {
+  const visited = new Set();
+  while (true) {
+    const parent = Number(status.match(/^PPid:\s*(\d+)$/m)?.[1]);
+    if (parent === ancestor) return true;
+    if (!Number.isSafeInteger(parent) || parent <= 1 || visited.has(parent)) return false;
+    visited.add(parent);
+    try {
+      status = readFileSync("/proc/" + parent + "/status", "utf8");
+    } catch { return false; }
+  }
+}
+
 function assertSandboxedNode() {
   const match = "/opt/remote-dev/playwright/node_modules/@playwright/mcp/cli.js";
   const candidates = [];
@@ -57,13 +71,13 @@ function assertSandboxedNode() {
     if (!/^\d+$/.test(name)) continue;
     try {
       const cmdline = readFileSync("/proc/" + name + "/cmdline", "utf8");
-      if (!cmdline.includes(match)) continue;
+      if (!cmdline.split("\0").includes(match)) continue;
       const status = readFileSync("/proc/" + name + "/status", "utf8");
-      candidates.push(status);
+      if (descendsFrom(status, child.pid)) candidates.push(status);
     } catch { /* Process exited between listing and inspection. */ }
   }
   if (candidates.length !== 1) {
-    throw new Error("Expected one sandboxed MCP Node process, got " + candidates.length);
+    throw new Error("Expected one sandboxed MCP Node process in the fixture tree, got " + candidates.length);
   }
   const status = candidates[0];
   const get = key => status.match(new RegExp("^" + key + ":\\s*([^\\n]+)", "m"))?.[1];

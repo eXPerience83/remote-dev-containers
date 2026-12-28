@@ -1,6 +1,6 @@
 # Navegador común para todos los agentes
 
-La nueva Edge experimental fija las versiones de Playwright MCP y Playwright Core
+El código actual (candidato de estabilización v0.4.3, #462) fija las versiones de Playwright MCP y Playwright Core
 e instala las bibliotecas nativas desde los repositorios de Ubuntu durante la
 compilación. Chromium Headless Shell es opcional y se instala explícitamente
 desde el menú.
@@ -30,7 +30,7 @@ la herramienta común con `playwright --version`.
 
 ## Instalación externa y persistencia
 
-**Migración experimental tras #439:** la estable v0.4.0 y las Edge anteriores
+**Migración tras #439 (aceptación en #462):** v0.4.0 y las Edge anteriores
 siguen incluyendo Chromium. El nuevo Compose monta un directorio dedicado por
 rol en `/opt/remote-dev/playwright-browsers`, inicialmente vacío si es nuevo.
 Antes de recrear un despliegue existente, conserva su imagen y configuración anteriores,
@@ -43,6 +43,19 @@ Los orígenes son `<DATA_ROOT>/state/codex/browser` y
 de root, modo 0755, ACL POSIX trivial y montaje ejecutable. El inicializador
 no cambia permisos ni contenido preexistente. No compartas orígenes entre
 roles ni uses workspace, intercambio o credenciales para estos binarios.
+
+**Diagnóstico de despliegues existentes (#468):** si solo cambiaste la imagen en el YAML anterior, puede faltar el montaje dedicado aunque los agentes arranquen. Desde el shell del host (no dentro de un agente), comprueba los contenedores habilitados sin imprimir su entorno ni secretos:
+
+~~~bash
+for c in codex-remote-dev antigravity-remote-dev; do
+  echo "=== $c ==="
+  sudo docker inspect --format '{{range .Mounts}}{{if eq .Destination "/opt/remote-dev/playwright-browsers"}}{{.Source}} -> {{.Destination}} RW={{.RW}}{{println}}{{end}}{{end}}' "$c"
+  sudo docker exec "$c" awk '$5 == "/opt/remote-dev/playwright-browsers" {print $5, $6, $NF}' /proc/self/mountinfo
+  sudo docker exec "$c" stat -c '%u:%g %a %d:%i' /opt/remote-dev/playwright-browsers
+done
+~~~
+
+Omite AGY solo si no está desplegado. Debe haber exactamente un montaje por contenedor habilitado, `RW=true`, opciones `rw` tanto del montaje como del superbloque (última columna del diagnóstico de `mountinfo`), sin `ro` en ninguna de ellas ni `noexec` en el montaje, y propiedad root con modo 0755. Si ambos roles están habilitados, sus orígenes y sus pares dispositivo:inodo (última columna de `stat`) deben ser distintos; si coinciden, no instales hasta corregir el almacenamiento compartido. Si falta, aplica la [migración TrueNAS](truenas-install.es.md#6-actualización-rollback-y-limpieza) con los nuevos orígenes y recrea; si es `ro` o `noexec`, revisa el almacenamiento dedicado con el administrador. No cambies permisos de todo el dataset ni desactives la protección de la raíz de la imagen. Una verificación de una revisión aún no instalada debe fallar sin descargar nada.
 
 Un montaje nuevo y vacío requiere confirmar la instalación en
 **6) MCP integrations... → 2) Playwright / Chromium...**. La sesión del

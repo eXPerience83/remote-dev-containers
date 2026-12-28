@@ -115,7 +115,13 @@ for _ in $(seq 1 30); do
       entries=$(find "$root" -mindepth 1 -print -quit)
       test -z "$entries"
     '
-    bash "$(dirname "${BASH_SOURCE[0]}")/test-external-browser-pilot.sh" "$image"
+    browser_pilot="$(dirname "${BASH_SOURCE[0]}")/test-external-browser-pilot.sh"
+    if [[ -n "${REMOTE_DEV_TEST_BROWSER_BIND_ROOT:-}" ]]; then
+      # CI uses disposable root-owned host binds, not the anonymous-volume shortcut.
+      sudo bash "$browser_pilot" "$image" "$REMOTE_DEV_TEST_BROWSER_BIND_ROOT"
+    else
+      bash "$browser_pilot" "$image"
+    fi
 
     if docker exec "$name" sh -c 'command -v bwrap >/dev/null 2>&1'; then
       echo "ERROR: the system Bubblewrap executable is present in the default outer-isolation image" >&2
