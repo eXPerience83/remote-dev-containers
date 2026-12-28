@@ -877,6 +877,9 @@ class CodexRuntimeTests(unittest.TestCase):
                 self.m.publish(self.package(root), asset, asset["url"])
                 before = bundled.read_bytes()
                 self.m.remove_runtime(yes=True)
+                with mock.patch.object(self.m, "bundled_version", return_value="0.147.0"), \
+                        self.assertRaisesRegex(self.m.ManagerError, "changed during update"):
+                    self.m.publish(self.package(root), asset, asset["url"], installed_only=True)
             self.assertEqual(bundled.read_bytes(), before)
             self.assertFalse((self.m.ROOT / "current").exists())
             self.assertEqual(list((self.m.ROOT / "releases").iterdir()), [])

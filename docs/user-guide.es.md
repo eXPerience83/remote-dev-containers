@@ -63,7 +63,7 @@ Usa **Manage → 6** para consultar la versión del proveedor. En Antigravity, `
 
 ### Toolchain opcional de Go
 
-Usa **Manage → 5 → Optional tools** o la CLI en cualquiera de los dos roles. El montaje privado de mise conserva instalaciones, recibos y cachés. El estado limpio de v0.4.3 se reutiliza sin conversión. Cada rol instala su propia copia. El arranque funciona sin descargas y el PATH de servicios sigue independiente.
+El piloto de Go está pendiente de publicación. Usa una compilación de desarrollo que lo incluya. Las imágenes Stable y latest de v0.4.3 carecen de estos comandos. Usa **Manage → 5 → Optional tools** o la CLI en cualquiera de los dos roles. El montaje privado de mise conserva instalaciones, recibos y cachés. El estado limpio de v0.4.3 se reutiliza sin conversión. Cada rol instala su propia copia. El arranque funciona sin descargas y el PATH de servicios sigue independiente.
 
 ```sh
 remote-dev-tools status
@@ -76,6 +76,8 @@ remote-dev-tools update-all --yes
 ```
 
 Consultar versiones disponibles y adquirirlas requiere red. Go se ejecuta en el proyecto actual con `GOTOOLCHAIN=local`. La versión solicitada debe estar admitida e instalada. Se comprueban las declaraciones de módulo, workspace, `.go-version`, `.tool-versions` y mise sin ejecutar tareas del proyecto. Desde un subdirectorio se revisan también los directorios superiores hasta el repositorio o el límite del proyecto en el workspace. Si `mise.lock` fija Go, el artefacto de la plataforma debe coincidir con el aprobado. Los conflictos y las versiones incompatibles detienen la operación. Las dependencias del proyecto pueden requerir su propio acceso a red.
+
+La opción inicial `-C` selecciona el proyecto para la toolchain y `GOWORK`. Se conservan las rutas de módulos privados del entorno y de la configuración guardada de Go. Si se interrumpe la retirada, repite el mismo comando `remove VERSION` antes de reinstalar.
 
 La directiva `go` de `go.mod` o `go.work` fija un mínimo. Por ejemplo, un proyecto con `go 1.26` puede usar Go 1.27.4 activo si no fija una versión exacta. Si la versión activa es demasiado antigua, la versión admitida que exige el proyecto debe estar ya instalada.
 

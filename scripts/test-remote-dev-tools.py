@@ -106,6 +106,24 @@ class Tools(unittest.TestCase):
         self.assertIn("active: 1.27.5", self.command("status"))
         self.assertEqual(damaged.read_text(), "changed")
 
+    def test_removal_interruption_can_be_resumed(self):
+        version = "1.27.4"
+        with patch.object(tools.subprocess, "run", self.fixture):
+            self.command("install", version)
+        def partial(path):
+            (path / "receipt.json").unlink()
+            raise OSError("interrupted")
+        with patch.object(tools.shutil, "rmtree", partial), self.assertRaises(OSError):
+            self.command("remove", version)
+        self.assertEqual(tools.selection(self.root, "codex"), (None, None))
+        self.assertIn("Removal interrupted", self.command("status"))
+        with self.assertRaisesRegex(ValueError, "interrupted removal"):
+            self.command("install", version)
+        self.command("remove", version)
+        with patch.object(tools.subprocess, "run", self.fixture):
+            self.command("install", version)
+        self.assertEqual(tools.selection(self.root, "codex"), (version, None))
+
     def test_single_version_repair_is_explicit_and_preserves_damaged_bytes(self):
         with patch.object(tools.subprocess, "run", self.fixture):
             self.command("install", "1.27.5")
@@ -253,6 +271,35 @@ class Tools(unittest.TestCase):
                 tools.project_version(nested, "1.27.5")
             (nested / ".git").mkdir()
             self.assertEqual(tools.project_version(nested, "1.27.4"), "1.27.5")
+
+    def test_go_chdir_and_private_module_routing(self):
+        project = self.scratch / "project"
+        project.mkdir()
+        (project / "go.work").write_text("go 1.27.4\n")
+        (project / ".go-version").write_text("1.27.4\n")
+        settings = self.scratch / "env"
+        settings.write_text("GOPRIVATE=private.invalid\nGOPROXY=off\nGOFLAGS=-bad\nGOTOOLCHAIN=auto\n")
+        with patch.object(tools.subprocess, "run", self.fixture):
+            self.command("install", "1.27.4")
+            self.command("install", "1.27.5")
+        with patch.object(Path, "cwd", return_value=self.scratch), \
+                patch.dict(os.environ, {"GOENV": str(settings), "GOPROXY": "direct", "GONOPROXY": "private.invalid",
+                                        "GONOSUMDB": "private.invalid", "GH_TOKEN": "fixture"}), \
+                patch.object(tools.subprocess, "run", return_value=tools.subprocess.CompletedProcess([], 0)) as run:
+            for args in (("test", "-C", "project", "./..."), ("-C=" + str(project), "version")):
+                self.command("go", *args)
+                self.assertEqual(run.call_args.args[0][0], self.root / "1.27.4/go/bin/go")
+                env = run.call_args.kwargs["env"]
+                self.assertEqual(env["GOWORK"], str(project / "go.work"))
+                self.assertEqual(env["GOPROXY"], "direct")
+                for key in ("GOPRIVATE", "GONOPROXY", "GONOSUMDB"):
+                    self.assertEqual(env[key], "private.invalid")
+                self.assertNotIn("GH_TOKEN", env)
+                self.assertNotIn("GOFLAGS", env)
+                self.assertEqual(env["GOTOOLCHAIN"], "local")
+                self.assertEqual(env["GOENV"], "off")
+            with self.assertRaisesRegex(ValueError, "Missing Go -C"):
+                self.command("go", "test", "-C")
 
     def test_go_line_is_a_minimum_not_an_exact_pin(self):
         project = self.scratch / "project"

@@ -63,7 +63,7 @@ Use **Manage → 6** for an explicit provider version check. In Antigravity, `re
 
 ### Optional Go toolchain
 
-Use **Manage → 5 → Optional tools** or the CLI in either agent role. The existing private mise mount holds installations, receipts and caches. A clean v0.4.3 state needs no conversion. Each role installs its own copy. Startup stays offline and the service PATH stays independent.
+The Go pilot is unreleased. Use a development build containing it. The published v0.4.3 Stable and latest images lack these commands. Use **Manage → 5 → Optional tools** or the CLI in either agent role. The existing private mise mount holds installations, receipts and caches. A clean v0.4.3 state needs no conversion. Each role installs its own copy. Startup stays offline and the service PATH stays independent.
 
 ```sh
 remote-dev-tools status
@@ -76,6 +76,8 @@ remote-dev-tools update-all --yes
 ```
 
 Availability and acquisition need provider access. Go runs in the current project with `GOTOOLCHAIN=local`. Exact versions must be installed and admitted. The helper checks module, workspace, `.go-version`, `.tool-versions` and direct mise declarations without evaluating tasks. From a nested package the helper also checks parent directories up to the repository or the project boundary in the workspace. When `mise.lock` pins Go, its platform artifact must match the admitted lock. Conflicting or unsupported versions stop execution. Project dependencies may require network access.
+
+The first `-C` flag selects the project for both the toolchain and `GOWORK`. The helper retains private module routing from the environment and saved Go settings. If removal is interrupted, repeat the same `remove VERSION` command before reinstalling.
 
 The `go` directive in `go.mod` or `go.work` sets a minimum. For example, a project with `go 1.26` can use active Go 1.27.4 without an exact project pin. If the active version is too old, the required admitted version must already be installed.
 

@@ -970,12 +970,14 @@ def read_previous_name() -> str | None:
     return name if CURRENT_RE.fullmatch(name) else None
 
 
-def publish(package: Path, asset: dict[str, Any], final_url: str) -> None:
+def publish(package: Path, asset: dict[str, Any], final_url: str, *, installed_only: bool = False) -> None:
     expected_records = records(package)
     release_name = (
         f"{asset['version']}-{asset['sha256'][:16]}-{uuid.uuid4().hex[:8]}"
     )
     with runtime_lock():
+        if installed_only and state(full_hash=True)["kind"] != "runtime":
+            fail("Optional Codex runtime changed during update; no installation performed")
         staging: Path | None = None
         try:
             releases = ROOT / "releases"
@@ -1289,9 +1291,11 @@ def confirm(prompt: str, *, yes: bool) -> None:
         raise KeyboardInterrupt
 
 
-def update_runtime(*, yes: bool) -> None:
+def update_runtime(*, yes: bool, installed_only: bool = False) -> None:
     bundled = bundled_version()
     current = state(full_hash=True)
+    if installed_only and current["kind"] != "runtime":
+        fail("No active optional Codex runtime to update")
     confirm(
         "Check the official OpenAI Codex release and install a newer compatible "
         "runtime if available? This action will make network requests; the "
@@ -1321,7 +1325,7 @@ def update_runtime(*, yes: bool) -> None:
         package_metadata(package, asset)
         home, cwd = prepare_candidate_directories(temp)
         validate_candidate(package, asset["version"], home=home, cwd=cwd)
-        publish(package, asset, final_url)
+        publish(package, asset, final_url, installed_only=installed_only)
     print(
         f"Installed Codex runtime {asset['version']} "
         "(official source; Remote Dev review pending)."
@@ -1374,6 +1378,8 @@ def main(argv: list[str] | None = None) -> int:
     for name in ("install", "update", "remove"):
         sub = commands.add_parser(name)
         sub.add_argument("--yes", action="store_true")
+        if name == "update":
+            sub.add_argument("--installed-only", action="store_true")
     args = parser.parse_args(argv)
     try:
         if args.command == "status":
@@ -1399,7 +1405,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "verify":
             verify_runtime()
         elif args.command in {"install", "update"}:
-            update_runtime(yes=args.yes)
+            update_runtime(yes=args.yes, installed_only=getattr(args, "installed_only", False))
         elif args.command == "remove":
             remove_runtime(yes=args.yes)
         return 0

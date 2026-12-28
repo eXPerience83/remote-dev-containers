@@ -252,9 +252,44 @@ def project_version(project, active):
     return version
 
 
+def go_project(args):
+    """Resolve Go's leading -C before reading pins and choosing the workspace."""
+    project = Path.cwd()
+    # Go accepts -C before the subcommand or as its first flag.
+    for pos in (0, 1):
+        if pos >= len(args):
+            break
+        flag, equals, target = args[pos].partition("=")
+        if flag not in ("-C", "--C"):
+            continue
+        if not equals:
+            require(len(args) > pos + 1, "Missing Go -C directory")
+            target = args[pos + 1]
+        require(target, "Missing Go -C directory")
+        return (project / target).resolve(strict=True)
+    return project
+
+
+def module_routing():
+    """Honor private module routes without restoring arbitrary Go flags or toolchain settings."""
+    keys = ("GOPRIVATE", "GONOPROXY", "GONOSUMDB", "GOPROXY", "GOSUMDB", "GOVCS")
+    saved = {}
+    settings = os.environ.get("GOENV")
+    if settings != "off":
+        config = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+        path = Path(settings) if settings else config / "go/env"
+        require(path.is_absolute(), "Expected an absolute Go settings path")
+        if path.exists() or path.is_symlink():
+            for line in read(path).decode().splitlines():
+                key, _, value = line.partition("=")
+                if key in keys:
+                    saved[key] = value
+    return {key: os.environ.get(key) or saved.get(key, "") for key in keys}
+
+
 def run_go(root, active, args):
     require(os.environ.get("TMPDIR"), "Go requires the development TMPDIR")
-    project = Path.cwd()
+    project = go_project(args)
     version = project_version(project, active)
     verify(root, version)
     tool = root / version / "go"
@@ -268,7 +303,7 @@ def run_go(root, active, args):
         directory(cache / subdir, create=True)
     workspace = next((str(folder / "go.work") for folder in project_directories(project)
                       if (folder / "go.work").is_file()), "off")
-    env = {"GOTOOLCHAIN": "local", "GOENV": "off", "GOROOT": str(tool),
+    env = {**module_routing(), "GOTOOLCHAIN": "local", "GOENV": "off", "GOROOT": str(tool),
            "GOWORK": workspace,
            "GOPATH": str(gopath), "GOCACHE": str(cache / "build"), "GOMODCACHE": str(cache / "modules"),
            "PATH": f"{tool}/bin:/usr/bin:/bin", "TMPDIR": os.environ["TMPDIR"]}
@@ -312,7 +347,10 @@ def update_all(root, role, active, *, apply):
             failed = True
     if installed and not status.returncode:
         try:
-            result = subprocess.run([manager, "update", "--yes"], check=False)
+            command = [manager, "update", "--yes"]
+            if role == "codex":
+                command.append("--installed-only")
+            result = subprocess.run(command, check=False)
         except OSError as error:
             print(f"{role}: update failed: {error}", file=sys.stderr)
             return 1
@@ -342,6 +380,9 @@ def operate(root, role, action, version, args, *, reinstall=False):
             print(f"Go cache: {int(size)} allocated bytes at {cache}")
         if any(root.glob(".install-*")):
             print("Incomplete staging detected; inspect before explicit cleanup")
+        for installed in VERSIONS:
+            if (root / (".removing-" + installed)).exists():
+                print(f"Removal interrupted. Repeat remote-dev-tools remove {installed}")
         for path in sorted(root.glob(".quarantine-*")):
             print(f"Quarantined Go files: {path}")
         return 0
@@ -354,6 +395,7 @@ def operate(root, role, action, version, args, *, reinstall=False):
         require(active, "Go is not installed")
         version = LATEST
     if action in ("install", "update"):
+        require(not (root / (".removing-" + version)).exists(), "Finish the interrupted removal first")
         if version == active:
             verify(root, version)
             print(f"Go {version} already active")
@@ -390,13 +432,22 @@ def operate(root, role, action, version, args, *, reinstall=False):
                 quarantine(root, active)
         activate(root, role, previous, active if action == "rollback" else None)
     elif action == "remove":
-        verify(root, version)
-        if active == version:
-            require(not previous, "Roll back or retain the active version")
-            (root / "selection.json").unlink()
-        elif previous == version:
-            activate(root, role, active, None)
-        shutil.rmtree(root / version)
+        # A detached bundle can be deleted again after an interrupted rmtree.
+        # The selection never points at a partially removed directory.
+        detached = root / (".removing-" + version)
+        if detached.exists() or detached.is_symlink():
+            directory(detached)
+            require(version not in (active, previous) and not (root / version).exists()
+                    and not (root / version).is_symlink(), "Conflicting removal state")
+        else:
+            verify(root, version)
+            if active == version:
+                require(not previous, "Roll back or retain the active version")
+                (root / "selection.json").unlink()
+            elif previous == version:
+                activate(root, role, active, None)
+            (root / version).rename(detached)
+        shutil.rmtree(detached)
     elif action == "clean":
         cache = root / "cache"
         if cache.exists() or cache.is_symlink():
@@ -424,7 +475,12 @@ def main(argv=None):
     for action in ("install", "remove"):
         commands.add_parser(action).add_argument("version", choices=VERSIONS)
     commands.add_parser("go").add_argument("args", nargs=argparse.REMAINDER)
-    opts = parser.parse_args(argv)
+    argv = sys.argv[1:] if argv is None else argv
+    # argparse treats a leading Go flag as a wrapper option even with REMAINDER.
+    if len(argv) > 1 and argv[0] == "go" and argv[1] not in ("-h", "--help"):
+        opts = argparse.Namespace(action="go", args=argv[1:])
+    else:
+        opts = parser.parse_args(argv)
     role = os.environ.get("REMOTE_DEV_ROLE")
     require(role == "codex" or (role == "antigravity" and
             os.environ.get("REMOTE_DEV_ENABLE_EXPERIMENTAL_ANTIGRAVITY") == "1"), "Unsupported role")
