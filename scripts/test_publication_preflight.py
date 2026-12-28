@@ -18,8 +18,12 @@ class Preflight(TestCase):
         self.approved = {self.pair: "e" * 64}
         self.args = dict(request=self.request, run=self.run_data, main=self.request.revision,
             images=self.request.images, candidate=self.request.candidate_sha256, catalog={}, approved=self.approved)
-        self.pending = {"request": self.request.fingerprint(), "run": 101, "missing": (self.pair,)}
+        self.pending = {"request": self.request.fingerprint(), "run": 101, "missing": (self.pair,), "covered": {}}
         self.receipt = {"request": self.request.fingerprint(), "run": 101, "actor": check.APP,
+            "triggering_actor": check.APP, "repository": check.SOURCE_REPOSITORY,
+            "head_repository": check.SOURCE_REPOSITORY, "workflow": check.SOURCE_WORKFLOW,
+            "event": "workflow_dispatch", "branch": "main", "path": ".github/workflows/archive-ubuntu.yml",
+            "recovered": (self.pair,),
             "attempt": 1, "status": "success", "evidence_valid": True, "catalog": self.approved}
 
     def assess(self, **args):
@@ -35,6 +39,9 @@ class Preflight(TestCase):
 
     def test_rejected_receipts(self):
         for key, value in (("actor", check.OWNER), ("attempt", 2), ("status", "failure"),
+                           ("triggering_actor", check.OWNER), ("head_repository", 7), ("workflow", 99),
+                           ("event", "schedule"), ("branch", "feature"), ("path", "other"),
+                           ("recovered", ()), ("evidence_valid", "true"),
                            ("run", 104), ("evidence_valid", False), ("request", "other"),
                            ("catalog", {self.pair: "a" * 64})):
             with self.subTest(key=key), self.assertRaises(ValueError):
@@ -45,6 +52,23 @@ class Preflight(TestCase):
             self.assess(receipt=self.receipt)
         with self.assertRaises(ValueError):
             self.assess(catalog={self.pair: "damaged"})
+
+    def test_exact_delta_and_independent_prior_coverage(self):
+        other = ("bash", "5.3-2ubuntu1")
+        request = replace(self.request, sources=(other, self.pair))
+        covered = {other: "a" * 64}
+        pending = {**self.pending, "covered": covered, "request": request.fingerprint()}
+        catalog = {**covered, **self.approved}
+        receipt = {**self.receipt, "catalog": catalog, "request": request.fingerprint()}
+        self.assertEqual(self.assess(request=request, catalog=covered)[1], (self.pair,))
+        self.assertEqual(self.assess(request=request, catalog=catalog, outstanding=pending, receipt=receipt)[0],
+                         "revalidate-all-publication-gates")
+        for change in ({"missing": ()}, {"missing": (self.pair, self.pair)}, {"covered": {}},
+                       {"covered": {other: "b" * 64}}, {"missing": (other,)}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                self.assess(request=request, catalog=catalog, outstanding={**pending, **change}, receipt=receipt)
+        with self.assertRaises(ValueError):
+            self.assess(request=request, catalog=catalog, outstanding=pending, receipt=receipt, approved={})
 
     def test_dispatch_drift_and_concurrency(self):
         for change in ({"main": "f" * 40}, {"images": self.request.images[::-1]}, {"candidate": "b" * 64},

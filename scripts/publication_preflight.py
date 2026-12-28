@@ -6,6 +6,8 @@ import re
 
 OWNER = 16572400
 APP = 367443821
+SOURCE_REPOSITORY = 1484505019
+SOURCE_WORKFLOW = 443791133
 WORKFLOWS = {
     ("Remote", "edge"): "publish-edge-amd64.yml",
     ("Remote", "stable"): "release-stable-amd64.yml",
@@ -53,7 +55,10 @@ def validate(request, run, main, observed_images, observed_sha256, *, accepted_e
     require(re.fullmatch("[a-f0-9]{64}", request.policy_sha256)
             and re.fullmatch("[a-f0-9]{64}", request.candidate_sha256)
             and request.candidate_sha256 == observed_sha256, "Evidence changed")
-    require(request.sources and request.sources == tuple(sorted(set(request.sources))),
+    require(request.sources and request.sources == tuple(sorted(set(request.sources)))
+            and all(re.fullmatch(r"[a-z0-9][a-z0-9+.-]*", name)
+                    and re.fullmatch(r"[0-9][A-Za-z0-9.+:~-]*", version)
+                    for name, version in request.sources),
             "Expected exact, distinct source pairs")
     if request.consumer == "Remote" and request.channel == "stable":
         require(accepted_edge == (request.revision, request.images), "Accepted Edge differs")
@@ -69,21 +74,34 @@ def assess(request, run, main, images, candidate, catalog, approved, *,
     validate(request, run, main, images, candidate, accepted_edge=accepted_edge)
     require(not active, "Concurrent operation or writer")
     require(not partial, "Reconcile interrupted promotion from original evidence")
-    require(all(re.fullmatch("[a-f0-9]{64}", digest) for digest in catalog.values()),
-            "Invalid catalog evidence")
+    require(all(re.fullmatch("[a-f0-9]{64}", digest)
+                for evidence in (catalog, approved) for digest in evidence.values()),
+            "Invalid catalog or approval evidence")
     missing = set(request.sources) - catalog.keys()
     if outstanding is not None:
-        require(outstanding["request"] == request.fingerprint()
-                and outstanding["run"] > 0, "Mismatched recovery")
+        requested = tuple(outstanding["missing"])
+        before = outstanding["covered"]
+        require(request.consumer == "Remote" and outstanding["request"] == request.fingerprint()
+                and type(outstanding["run"]) is int and outstanding["run"] > 0
+                and 0 < len(requested) <= 5 and tuple(sorted(set(requested))) == requested
+                and set(requested) <= approved.keys()
+                and set(requested) == set(request.sources) - before.keys()
+                and before.keys() <= set(request.sources), "Mismatched recovery")
+        require(all(catalog.get(k) == v for k, v in before.items()), "Prior coverage changed")
         if receipt is None:
             return "wait-for-exact-receipt", ()
-        require(request.consumer == "Remote" and receipt["run"] == outstanding["run"]
+        require(receipt["run"] == outstanding["run"]
                 and receipt["request"] == request.fingerprint()
                 and receipt["actor"] == APP and receipt["attempt"] == 1
-                and receipt["status"] == "success" and receipt["evidence_valid"]
+                and receipt["triggering_actor"] == APP
+                and receipt["repository"] == receipt["head_repository"] == SOURCE_REPOSITORY
+                and receipt["workflow"] == SOURCE_WORKFLOW
+                and receipt["path"] == ".github/workflows/archive-ubuntu.yml"
+                and receipt["branch"] == "main" and receipt["event"] == "workflow_dispatch"
+                and receipt["status"] == "success" and receipt["evidence_valid"] is True
+                and tuple(receipt["recovered"]) == requested
                 and receipt["catalog"] == catalog, "Unverified or expired recovery")
-        require(not missing and set(outstanding["missing"]) <= set(request.sources)
-                and all(catalog.get(k) == approved.get(k) for k in outstanding["missing"]),
+        require(not missing and all(catalog.get(k) == approved[k] for k in requested),
                 "Partial or unexpected recovery")
     else:
         require(receipt is None, "Unsolicited recovery")
