@@ -24,6 +24,8 @@ REQUIRED_ONCE = (
     'replace_env PYTHON_VERSION "$latest_python"',
     'replace_env PYTHON_315_VERSION "$latest_python_315"',
     'replace_mise_tool node "$latest_node"',
+    'node_major="${NODE_VERSION%%.*}"',
+    'if [[ ! "$node_major" =~ ^[1-9][0-9]*$ || ! "$latest_node" =~ ^${node_major}\\.[0-9]+\\.[0-9]+$ ]]; then',
     'replace_mise_tool uv "$latest_uv"',
     'git commit -m "chore: update upstream versions and review evidence"',
     'git push --force-with-lease="refs/heads/$branch:$expected_head" -u origin "HEAD:refs/heads/$branch"',
@@ -180,7 +182,7 @@ def simulate_version_updates(
     replacements = {
         "latest_python": new_python[0],
         "latest_python_315": new_python[1],
-        "latest_node": "24.999.0",
+        "latest_node": old_tools["node"].split(".")[0] + ".999.0",
         "latest_uv": "0.999.0",
     }
     # Derive the simulated upstream results from the *input fixture*. The real
@@ -392,6 +394,7 @@ def main() -> int:
     expect_rejection(body.replace(GUARD, GUARD.replace("' mise.toml; then", ""), 1))
     expect_rejection(body + '\ngit commit -m "chore: update upstream versions and review evidence"\n')
     expect_rejection(body.replace('replace_env PYTHON_315_VERSION "$latest_python_315"', "# removed 3.15 update", 1))
+    expect_rejection(body.replace(r'^${node_major}\.', r'^24\.', 1))
     expect_rejection(body.replace(
         'python3 scripts/sync-python-cli-notices.py --write\n'
         'bash scripts/validate-version-pins.sh',

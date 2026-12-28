@@ -10,7 +10,7 @@
 - Separate Codex and optional Antigravity agent services with role-private mutable state.
 - Ubuntu 26.04 LTS, AMD64 first.
 - Root runtime inside agent services, constrained by the outer container and narrow mounts.
-- GitHub CLI, Python 3.14, Node 24 LTS, npm 12, uv, mise, ttyd and tmux in the shared image.
+- GitHub CLI, Python 3.14 and 3.15, Node 26 LTS, npm 12, uv, mise, ttyd and tmux in the current build recipe. Published images retain their own pins.
 - Image rebuild/update workflows for bundled components rather than broad in-container package mutation.
 - `edge -> stable = latest` release-channel contract; immutable digest remains the strongest reproduction/rollback identity.
 

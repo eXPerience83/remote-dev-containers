@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- Move the build recipe to Node 26 LTS, retaining npm 12 and explicit review for future major changes.
+
 ### Notices
 
 - Extend the offline third-party notices with AMD64 Go and Rust dependency texts, source directions for identified MPL-covered code, and npm attributions (#53). Check supplemental notices against the exact release assets before inventory updates and verify npm tarball integrity before installation.
