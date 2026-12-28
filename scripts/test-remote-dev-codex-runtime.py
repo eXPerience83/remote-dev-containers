@@ -135,6 +135,15 @@ class CodexRuntimeTests(unittest.TestCase):
         with mock.patch.object(self.m, "bundled_version", return_value=bundled):
             return self.m.state()
 
+    def test_available_only_reads_release_metadata(self):
+        with (mock.patch.object(self.m, "latest_asset", return_value=self.asset()) as latest,
+              mock.patch.object(self.m, "download") as download,
+              mock.patch.object(self.m, "publish") as publish):
+            self.assertEqual(self.m.main(["available"]), 0)
+            latest.assert_called_once()
+            download.assert_not_called()
+            publish.assert_not_called()
+
     def test_release_metadata_requires_exact_stable_tag_and_digest(self):
         data = self.release_metadata()
         self.assertEqual(self.latest_asset_from(data), self.asset())

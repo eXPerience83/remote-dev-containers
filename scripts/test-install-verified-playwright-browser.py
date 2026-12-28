@@ -50,6 +50,69 @@ def source_browser_manifest() -> dict:
 
 
 class BrowserArchiveContractTests(unittest.TestCase):
+    def test_status_distinguishes_absent_and_corrupt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            entry = MANIFEST["archives"]["amd64"]["chromium-headless-shell"]
+            target = root / ("chromium_headless_shell-" + entry["revision"])
+            with (mock.patch.object(installer, "reviewed_receipt", return_value={"tree": {}}),
+                  mock.patch.object(installer, "install_one") as acquire,
+                  mock.patch.object(installer, "verify_tree", side_effect=installer.InvalidBrowserArchive)):
+                installer.browser_status(root, MANIFEST, "amd64")
+                self.assertFalse(target.exists())
+                target.mkdir()
+                with self.assertRaises(installer.InvalidBrowserArchive):
+                    installer.browser_status(root, MANIFEST, "amd64")
+                acquire.assert_not_called()
+
+    def test_interrupted_install_and_offline_bundle_rollback(self):
+        # Two synthetic releases exercise the real staging, verification and
+        # activation path. The provider and immutable receipts are fixtures.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            name = "chromium-headless-shell"
+            receipts = {}
+            entries = []
+            payloads = {}
+            for revision in ("1001", "1002"):
+                archive = root / (revision + ".zip")
+                with zipfile.ZipFile(archive, "w") as z:
+                    z.writestr("browser/bin", revision.encode())
+                unpacked = root / ("reference-" + revision)
+                installer.extract_verified_zip(archive, unpacked, "browser/bin")
+                receipts[revision] = {"tree": installer.tree_identity(unpacked, owner=os.getuid())}
+                payloads[revision] = archive.read_bytes()
+                entries.append(dict(revision=revision, browserVersion=revision, executable="browser/bin",
+                                    url=revision, sha256=hashlib.sha256(payloads[revision]).hexdigest()))
+            old, new = entries
+            prior = root / "chromium_headless_shell-1001"
+            target = root / "chromium_headless_shell-1002"
+            checked = installer.checked_entry
+            download = mock.Mock()
+            download.download_archive.side_effect = lambda url, path, _: path.write_bytes(payloads[url])
+            with (mock.patch.object(installer.importlib.util, "spec_from_file_location", return_value=mock.Mock()),
+                  mock.patch.object(installer.importlib.util, "module_from_spec", return_value=download),
+                  mock.patch.object(installer, "checked_entry", side_effect=lambda path, _: checked(path, os.getuid())),
+                  mock.patch.object(installer, "reviewed_receipt", side_effect=lambda _, entry: receipts[entry["revision"]])):
+                installer.install_one(root, name, old, receipts["1001"]["tree"])
+                with mock.patch.object(download, "download_archive", side_effect=TimeoutError):
+                    with self.assertRaises(TimeoutError):
+                        installer.install_one(root, name, new, receipts["1002"]["tree"])
+                self.assertFalse(target.exists())
+                self.assertFalse(list(root.glob(".verified-playwright-*")))
+                with self.assertRaises(installer.InvalidBrowserArchive):
+                    installer.install_one(root, name, new, receipts["1001"]["tree"])
+                self.assertFalse(target.exists())
+                installer.verify_tree(prior, receipts["1001"]["tree"])
+                installer.install_one(root, name, new, receipts["1002"]["tree"])
+                download.download_archive.reset_mock()
+                for entry in (new, old):
+                    manifest = dict(playwright_core_version=entry["revision"], archives={"amd64": {name: entry}})
+                    installer.browser_status(root, manifest, "amd64")
+                download.download_archive.assert_not_called()
+                self.assertEqual((prior / "browser/bin").read_bytes(), b"1001")
+                self.assertEqual((target / "browser/bin").read_bytes(), b"1002")
+
     def test_both_architectures_match_exact_reviewed_metadata(self):
         for arch in ("amd64", "arm64"):
             with self.subTest(arch=arch):

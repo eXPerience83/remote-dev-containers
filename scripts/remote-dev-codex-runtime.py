@@ -1368,6 +1368,7 @@ def main(argv: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     status = commands.add_parser("status")
     status.add_argument("--menu", action="store_true")
+    commands.add_parser("available", help="Check official release metadata without installing")
     commands.add_parser("resolve")
     commands.add_parser("verify")
     for name in ("install", "update", "remove"):
@@ -1377,6 +1378,10 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "status":
             print_status(state(), menu=args.menu)
+        elif args.command == "available":
+            asset = latest_asset()
+            print(f"Codex candidate: {asset['version']} ({asset['target']})")
+            print(f"GitHub asset SHA-256: {asset['sha256']}")
         elif args.command == "resolve":
             current = state()
             if current["kind"] == "runtime":
