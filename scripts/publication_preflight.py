@@ -1,5 +1,6 @@
 """Dry-run of the one-dispatch contract. No credentials, dispatch, polling or writes."""
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 import hashlib
 import json
 import re
@@ -16,6 +17,14 @@ WORKFLOWS = {
     ("News", "stable"): "publish-stable-amd64.yml",
 }
 REPOSITORY = {"Remote": "remote-dev-containers", "News": "news-bulletin-playlist"}
+REPOSITORY_IDS = {"Remote": 1309214441, "News": 1348500883}
+WORKFLOW_IDS = {
+    ("Remote", "edge"): 318911668,
+    ("Remote", "stable"): 436266769,
+    ("News", "edge"): 348245628,
+    ("News", "beta"): 410614557,
+    ("News", "stable"): 348224486,
+}
 
 
 def require(condition, reason):
@@ -38,21 +47,27 @@ class Request:
         return hashlib.sha256(json.dumps(vars(self), sort_keys=True).encode()).hexdigest()
 
 
-def validate(request, run, main, observed_images, observed_sha256, *, accepted_edge=None):
+def validate(request, run, main, observed_images, observed_sha256, *, observed_policy, now, accepted_edge=None):
     """Use the original owner run and immutable image identities, including at resume."""
     workflow = WORKFLOWS[request.consumer, request.channel]
-    require(request.run > 0 and run["id"] == request.run and run["run_attempt"] == 1
+    require(type(request.run) is int and request.run > 0 and run["id"] == request.run
+            and run["repository"]["id"] == run["head_repository"]["id"] == REPOSITORY_IDS[request.consumer]
+            and run["workflow_id"] == WORKFLOW_IDS[request.consumer, request.channel]
+            and run["status"] == "in_progress" and run["run_attempt"] == 1
             and run["actor"]["id"] == run["triggering_actor"]["id"] == OWNER
             and run["event"] == "workflow_dispatch" and run["head_branch"] == "main"
             and run["head_repository"]["full_name"] == "eXPerience83/" + REPOSITORY[request.consumer]
             and run["path"] == ".github/workflows/" + workflow, "Invalid owner dispatch")
+    created = datetime.fromisoformat(run["created_at"])
+    require(created.tzinfo and now.tzinfo and timedelta(0) <= now - created <= timedelta(hours=24),
+            "Stale publication")
     require(re.fullmatch("[a-f0-9]{40}", request.revision)
             and request.revision == run["head_sha"] == main, "Main changed")
     require(len(request.images) == (2 if request.consumer == "Remote" else 1)
             and observed_images == request.images and all(
                 re.fullmatch("sha256:[a-f0-9]{64}", digest) for digest in request.images),
             "Candidate changed")
-    require(re.fullmatch("[a-f0-9]{64}", request.policy_sha256)
+    require(re.fullmatch("[a-f0-9]{64}", request.policy_sha256) and request.policy_sha256 == observed_policy
             and re.fullmatch("[a-f0-9]{64}", request.candidate_sha256)
             and request.candidate_sha256 == observed_sha256, "Evidence changed")
     require(request.sources and request.sources == tuple(sorted(set(request.sources)))
@@ -65,13 +80,15 @@ def validate(request, run, main, observed_images, observed_sha256, *, accepted_e
 
 
 def assess(request, run, main, images, candidate, catalog, approved, *,
-           accepted_edge=None, active=(), partial=False, outstanding=None, receipt=None):
+           observed_policy, now, accepted_edge=None, active=(), partial=False,
+           outstanding=None, receipt=None, app_available=True):
     """Decide the next read-only phase; callers must authenticate run and evidence first.
 
     Catalog maps exact pairs to verified manifest hashes. Approved supplies only the
     independently reviewed missing pairs for this operation. No state here can publish.
     """
-    validate(request, run, main, images, candidate, accepted_edge=accepted_edge)
+    validate(request, run, main, images, candidate, observed_policy=observed_policy,
+             now=now, accepted_edge=accepted_edge)
     require(not active, "Concurrent operation or writer")
     require(not partial, "Reconcile interrupted promotion from original evidence")
     require(all(re.fullmatch("[a-f0-9]{64}", digest)
@@ -112,6 +129,6 @@ def assess(request, run, main, images, candidate, catalog, approved, *,
         # Debian still uses grouped acceptance, exact subset authorization and
         # one manual owner dispatch per batch. Never grant that scope to the App.
         return "debian-owner-batch", delta
-    if len(delta) > 5 or not missing <= approved.keys():
+    if not app_available or len(delta) > 5 or not missing <= approved.keys():
         return "manual-recovery-review", delta
     return "request-bounded-app-recovery", delta

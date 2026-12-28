@@ -1,5 +1,6 @@
 """Dry-run failure matrix; no Actions dispatch, registry or App key."""
 from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 from unittest import TestCase, main
 
 import publication_preflight as check
@@ -10,14 +11,19 @@ class Preflight(TestCase):
         self.pair = ("glibc", "2.43-2ubuntu2.9")
         self.request = check.Request("Remote", "edge", "a" * 40, 100,
             ("sha256:" + "a" * 64, "sha256:" + "b" * 64), (self.pair,), "c" * 64, "d" * 64)
+        self.now = datetime(2026, 12, 28, tzinfo=timezone.utc)
         self.run_data = {"id": 100, "run_attempt": 1, "event": "workflow_dispatch",
+            "status": "in_progress", "created_at": self.now.isoformat(),
+            "workflow_id": check.WORKFLOW_IDS["Remote", "edge"],
+            "repository": {"id": check.REPOSITORY_IDS["Remote"]},
             "actor": {"id": check.OWNER}, "triggering_actor": {"id": check.OWNER},
             "head_branch": "main", "head_sha": self.request.revision,
-            "head_repository": {"full_name": "eXPerience83/remote-dev-containers"},
+            "head_repository": {"id": check.REPOSITORY_IDS["Remote"], "full_name": "eXPerience83/remote-dev-containers"},
             "path": ".github/workflows/publish-edge-amd64.yml"}
         self.approved = {self.pair: "e" * 64}
         self.args = dict(request=self.request, run=self.run_data, main=self.request.revision,
-            images=self.request.images, candidate=self.request.candidate_sha256, catalog={}, approved=self.approved)
+            images=self.request.images, candidate=self.request.candidate_sha256, catalog={}, approved=self.approved,
+            now=self.now, observed_policy=self.request.policy_sha256)
         self.pending = {"request": self.request.fingerprint(), "run": 101, "missing": (self.pair,), "covered": {}}
         self.receipt = {"request": self.request.fingerprint(), "run": 101, "actor": check.APP,
             "triggering_actor": check.APP, "repository": check.SOURCE_REPOSITORY,
@@ -33,6 +39,8 @@ class Preflight(TestCase):
         self.assertEqual(self.assess(catalog=self.approved), ("revalidate-all-publication-gates", ()))
         self.assertEqual(self.assess(), ("request-bounded-app-recovery", (self.pair,)))
         self.assertEqual(self.assess(approved={}), ("manual-recovery-review", (self.pair,)))
+        self.assertEqual(self.assess(app_available=False), ("manual-recovery-review", (self.pair,)))
+        self.assertEqual(self.assess(app_available=False, catalog=self.approved)[0], "revalidate-all-publication-gates")
         self.assertEqual(self.assess(outstanding=self.pending), ("wait-for-exact-receipt", ()))
         self.assertEqual(self.assess(outstanding=self.pending, receipt=self.receipt, catalog=self.approved),
                          ("revalidate-all-publication-gates", ()))
@@ -72,17 +80,21 @@ class Preflight(TestCase):
 
     def test_dispatch_drift_and_concurrency(self):
         for change in ({"main": "f" * 40}, {"images": self.request.images[::-1]}, {"candidate": "b" * 64},
-                       {"active": (100,)}, {"partial": True}, {"outstanding": {**self.pending, "request": "old"}}):
+                       {"observed_policy": "f" * 64}, {"now": self.now + timedelta(hours=25)},
+                       {"now": self.now - timedelta(seconds=1)}, {"active": (100,)}, {"partial": True},
+                       {"outstanding": {**self.pending, "request": "old"}}):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 self.assess(**change)
         for key, val in (("event", "schedule"), ("event", "push"), ("event", "workflow_run"),
-                         ("run_attempt", 2), ("actor", {"id": check.APP}), ("head_branch", "feature")):
+                         ("run_attempt", 2), ("actor", {"id": check.APP}), ("head_branch", "feature"),
+                         ("status", "completed"), ("workflow_id", 9), ("repository", {"id": 9})):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 self.assess(run={**self.run_data, key: val})
 
     def test_remote_stable_requires_accepted_edge(self):
         req = replace(self.request, channel="stable")
-        run = {**self.run_data, "path": ".github/workflows/release-stable-amd64.yml"}
+        run = {**self.run_data, "path": ".github/workflows/release-stable-amd64.yml",
+               "workflow_id": check.WORKFLOW_IDS["Remote", "stable"]}
         with self.assertRaises(ValueError):
             self.assess(request=req, run=run)
         self.assertEqual(self.assess(request=req, run=run, catalog=self.approved,
@@ -91,7 +103,9 @@ class Preflight(TestCase):
     def test_debian_channels_cannot_request_app(self):
         for channel in ("edge", "beta", "stable"):
             req = replace(self.request, consumer="News", channel=channel, images=self.request.images[:1])
-            run = {**self.run_data, "head_repository": {"full_name": "eXPerience83/news-bulletin-playlist"},
+            run = {**self.run_data, "repository": {"id": check.REPOSITORY_IDS["News"]},
+                   "workflow_id": check.WORKFLOW_IDS["News", channel],
+                   "head_repository": {"id": check.REPOSITORY_IDS["News"], "full_name": "eXPerience83/news-bulletin-playlist"},
                    "path": ".github/workflows/" + check.WORKFLOWS["News", channel]}
             args = dict(request=req, run=run, images=req.images)
             self.assertEqual(self.assess(**args)[0], "debian-owner-batch")
