@@ -396,7 +396,7 @@ jobs:
             base_args=(--publication-index "${{ steps.local_images.outputs.base_id }}")
             runtime_args=(--publication-index "${{ steps.local_images.outputs.runtime_id }}" --base-index "${{ steps.local_images.outputs.base_id }}")
           elif [[ "${REMOTE_DEV_CHECK_PUBLICATION_OCI:-}" == single ]]; then
-            runtime_args=(--publication-index "${{ steps.local_images.outputs.runtime_id }}")
+            runtime_args=(--publication-index "${{ steps.local_images.outputs.runtime_id }}" --internal-base)
           fi
           python3 scripts/chromium-sbom-evidence.py "${base_args[@]}" \
             --image remote-dev-base:local \
