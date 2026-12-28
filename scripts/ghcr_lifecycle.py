@@ -323,20 +323,9 @@ def _classify_tagged_roots(
     edge_info,
     prs,
     pins,
-    extraordinary=False,
 ):
     classifications = {}
     aliases_map = CHANNEL_ALIASES[package]
-    recent = []
-    if extraordinary:
-        by_sha = {tag[4:]: digest for digest, rec in records.items()
-                  for tag in rec["tags"] if SHA_TAG_RE.fullmatch(tag)}
-        for sha in reversed(edge_info):
-            digest = by_sha.get(sha)
-            if digest and digest not in recent:
-                recent.append(digest)
-                if len(recent) == 2:
-                    break
 
     for digest, rec in sorted(records.items()):
         tags = rec["tags"]
@@ -362,10 +351,7 @@ def _classify_tagged_roots(
 
         for sha in edge_shas:
             info = edge_info.get(sha)
-            if extraordinary and digest in recent:
-                _set_protection(classifications, digest, "current-edge" if digest == recent[0] else "rollback-pin",
-                                ref=f"edge:{sha}")
-            elif info and not extraordinary and info["role"] in {"current-edge", "rollback-pin"}:
+            if info and info["role"] in {"current-edge", "rollback-pin"}:
                 _set_protection(classifications, digest, info["role"], ref=f"edge:{sha}")
 
         if classifications.get(digest, {}).get("status") == PROTECTED:
@@ -552,8 +538,6 @@ def classify_lifecycle(
     latest_main_sha=None,
     now=None,
     revision="",
-    extraordinary=None,
-    missing_subjects=None,
 ):
     """Classify all versions in both packages and build a deterministic retirement plan."""
     now_dt = parse_iso_datetime(now) if isinstance(now, str) else (now or datetime.now(timezone.utc))
@@ -589,13 +573,7 @@ def classify_lifecycle(
             edge_info,
             prs,
             pins_set if package == "remote-dev" else set(base_pins or ()),
-            extraordinary=extraordinary is not None,
         )
-        if extraordinary is not None:
-            absent = (missing_subjects or {}).get(package, set())
-            for digest, info in pkg_graphs[package]["details"].items():
-                if info["subject"] and info["subject"] not in records and info["subject"] not in absent:
-                    _set_hold(pkg_cls[package], digest, "unverified-orphan", ref="subject:" + info["subject"])
         # The latest successful main build is protected when a matching image
         # was published under its immutable source-SHA tag.
         if latest_main_sha and re.fullmatch(r"[0-9a-f]{40}", latest_main_sha):
@@ -610,11 +588,11 @@ def classify_lifecycle(
             except (TypeError, ValueError):
                 _set_hold(pkg_cls[package], digest, "missing-created-at")
                 continue
-            if extraordinary is None and now_dt - created <= timedelta(days=RETENTION_DAYS) and pkg_cls[package].get(digest, {}).get("status") != HOLD:
+            if now_dt - created <= timedelta(days=RETENTION_DAYS) and pkg_cls[package].get(digest, {}).get("status") != HOLD:
                 _set_protection(pkg_cls[package], digest, "recent-version")
             elif digest not in pkg_cls[package]:
                 pkg_cls[package][digest] = {
-                    "status": CANDIDATE, "reason": "extraordinary" if extraordinary is not None else "older-than-30-days",
+                    "status": CANDIDATE, "reason": "older-than-30-days",
                     "relevant_references": set(), "pr_number": None,
                     "lifecycle_event_at": None,
                 }
@@ -729,7 +707,7 @@ def classify_lifecycle(
     # The reviewed plan includes the exact old Base identities that may become
     # eligible after Runtime retirement. HOLD and recent versions are excluded.
     base_scope = []
-    for row in (candidates_out if extraordinary is not None else candidates_out + protected_out):
+    for row in candidates_out + protected_out:
         # An uninspected manifest may conceal relationships to other objects,
         # so an incomplete original graph cannot authorize a Base scope.
         if not pkg_complete["remote-dev"] or not pkg_complete["remote-dev-base"]:
@@ -746,7 +724,7 @@ def classify_lifecycle(
         if state not in ABSENT_REFERRERS and not (
                 base_pins_confirmed and state == "api-and-fallback-unavailable"):
             continue
-        if not row["published_at"] or (extraordinary is None and now_dt - parse_iso_datetime(row["published_at"]) <= timedelta(days=RETENTION_DAYS)):
+        if not row["published_at"] or now_dt - parse_iso_datetime(row["published_at"]) <= timedelta(days=RETENTION_DAYS):
             continue
         base_scope.append({"version_id": row["version_id"], "digest": row["digest"]})
     base_scope.sort(key=lambda row: (row["version_id"], row["digest"]))
@@ -763,9 +741,6 @@ def classify_lifecycle(
         "protected": protected_out,
         "hold": hold_out,
     }
-    if extraordinary is not None:
-        canonical_payload["retention_policy"] = {"mode": "extraordinary", "main": extraordinary,
-                                                 "minimum_age_days": None, "edge_count": 2}
     plan_sha256 = hashlib.sha256(
         json.dumps(canonical_payload, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()

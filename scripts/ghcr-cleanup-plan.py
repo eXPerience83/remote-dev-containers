@@ -19,7 +19,6 @@ from ghcr_lifecycle import (
     write_plan_artifacts,
 )
 from ghcr_retirement import (
-    MAIN_SHA, check_deadline, check_live_refs, check_window,
     apply_lifecycle_batch, owner_context, quiet, verify_preview, verify_protected, wait_for_request_budget,
 )
 import ghcr_runtime_graph as graph
@@ -62,17 +61,13 @@ IMAGE_TYPES = {
 
 
 
-# Only the explicitly reviewed maintenance preview and apply may use the
-# owner-confirmed #468 deployment and rollback as the external pin set.
-# All release aliases and OCI dependencies remain protected independently.
-EXTRAORDINARY_RUNTIME_PINS = {
+# Operator-confirmed deployed image and preserved publication/rollback references
+# from #468 receipt 7765085015 and #269 receipt 7762220635. Review before each
+# future retirement; these do not establish an exhaustive or selected rollback.
+PRESERVED_RUNTIME_PINS = {
     "sha256:a329a8ad96f2bdcb1411ebc8bbcdbd2479b4f69c9656a0d3acc96bec8009e5eb",
-    "sha256:4c55be5e06a747102bc7dbb86596db460b8e2922639bebc72d0a0d8dc4f888c6",
-}
-
-# Preserve the full #269 receipt 7762220635 for ordinary diagnostics.
-PRESERVED_RUNTIME_PINS = EXTRAORDINARY_RUNTIME_PINS | {
     "sha256:e8eae8a47844627f800c750bc0c5414e282d28d1f79de5dc485b43896b338e2f",
+    "sha256:4c55be5e06a747102bc7dbb86596db460b8e2922639bebc72d0a0d8dc4f888c6",
     "sha256:b0969a9f8efdcae41378f18bf11f36f281fd556b56e99c69bd145c46141ad8f5",
     "sha256:d850210e5a1c3f61024e140d276a56f14a71f0dbafde2b113721f8b81316c1f5",
     "sha256:67452561324c12a00b708818432ab149c2e1ac6b6bd5109ce2da8919938e2839",
@@ -330,14 +325,7 @@ def current_pr_is_closed(row):
     if not numbers:
         return True
     try:
-        # A missing PR or inaccessible state cannot authorize retirement.
-        for number in numbers:
-            pr = read_json(["gh", "api", "--method", "GET",
-                            f"repos/eXPerience83/remote-dev-containers/pulls/{number}"],
-                           30, "current PR state")
-            if not isinstance(pr, dict) or pr.get("number") != number or pr.get("state") != "closed":
-                return False
-        return True
+        return not numbers.intersection(fetch_open_prs())
     except ValueError:
         return False
 
@@ -383,7 +371,7 @@ def latest_published_main(tags_by_pkg):
 
 
 def run_lifecycle_plan(pages_by_pkg, revision="", now=None, include_evidence=False,
-                       all_runtime_retained=False, *, extraordinary=False):
+                       all_runtime_retained=False):
     inventories = {}
     tags_by_pkg = {}
     for package in PACKAGES:
@@ -399,7 +387,6 @@ def run_lifecycle_plan(pages_by_pkg, revision="", now=None, include_evidence=Fal
     manifests = {}
     referrers = {}
     graph_complete = {}
-    missing_subjects = {}
     for package in PACKAGES:
         pkg_manifests, auth = inspect_package_manifests(package, inventories[package].keys())
         manifests[package] = pkg_manifests
@@ -409,25 +396,6 @@ def run_lifecycle_plan(pages_by_pkg, revision="", now=None, include_evidence=Fal
         referrers[package] = fetch_referrers_for_package(
             package, inventories[package].keys(), tags_by_pkg[package], auth
         )
-        repo = "experience83/" + package
-        missing_subjects[package] = set()
-        checked_subjects = set()
-        for doc in pkg_manifests.values():
-            if "__error__" in doc:
-                continue
-            subject = graph.manifest_details(doc)["subject"]
-            if not subject or subject in inventories[package] or subject in checked_subjects:
-                continue
-            require(graph.is_digest(subject), "invalid subject")
-            checked_subjects.add(subject)
-            try:
-                status, _, _ = graph.get(f"/v2/{repo}/manifests/{subject}", auth, graph.ACCEPT, repo=repo)
-            except ValueError as exc:
-                if str(exc).startswith("registry auth HTTP"):
-                    raise
-                continue
-            if status == 404:
-                missing_subjects[package].add(subject)
 
     additional_pins = extra_pins()
     for package in PACKAGES:
@@ -441,15 +409,12 @@ def run_lifecycle_plan(pages_by_pkg, revision="", now=None, include_evidence=Fal
         releases=releases,
         edge_runs=edge_runs,
         prs=prs,
-        pins=(EXTRAORDINARY_RUNTIME_PINS if extraordinary else PRESERVED_RUNTIME_PINS)
-        | additional_pins["remote-dev"],
+        pins=PRESERVED_RUNTIME_PINS | additional_pins["remote-dev"],
         base_pins=additional_pins["remote-dev-base"],
         all_runtime_retained=all_runtime_retained,
         latest_main_sha=latest_main_sha,
         now=now or datetime.now(timezone.utc),
         revision=revision,
-        extraordinary=MAIN_SHA if extraordinary else None,
-        missing_subjects=missing_subjects,
     )
     if include_evidence:
         return plan, inventories, manifests, referrers, tags_by_pkg
@@ -460,8 +425,6 @@ def lifecycle_request(method, version_id, package="remote-dev"):
     """Issue a package version request; never retry an uncertain DELETE."""
     if package not in PACKAGES or method not in {"GET", "DELETE"} or type(version_id) is not int or version_id <= 0:
         raise ValueError("invalid lifecycle operation")
-    if method == "DELETE":
-        check_deadline()
     try:
         proc = subprocess.run(["gh", "api", "--hostname", "github.com", "--method", method,
                                "--include", f"users/eXPerience83/packages/container/{package}/versions/{version_id}"],
@@ -487,13 +450,9 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--retirement-preview", action="store_true")
     mode.add_argument("--retirement-apply", action="store_true")
-    mode.add_argument("--extraordinary-evidence", action="store_true",
-                      help="reproduce only the one-off preview locally with an exact evidence revision")
     args = parser.parse_args()
     retirement = args.retirement_preview or args.retirement_apply
     revision = ""
-    if args.extraordinary_evidence and (not args.runtime_reference_review or not args.evidence_revision):
-        parser.error("extraordinary evidence requires local full review and an exact revision")
     if args.evidence_revision:
         if retirement or not re.fullmatch(r"[0-9a-f]{40}", args.evidence_revision):
             parser.error("evidence revision is valid only for a read-only diagnostic")
@@ -533,9 +492,8 @@ def main():
                     raise ValueError("invalid run identity")
                 quiet(read_json, revision, int(run_id))
             if args.retirement_apply:
-                check_window(read_json)
                 plan, inventories, manifests, referrers, tags = run_lifecycle_plan(
-                    pages_by_pkg, revision=revision, include_evidence=True, extraordinary=True)
+                    pages_by_pkg, revision=revision, include_evidence=True)
                 verify_preview(read_json, revision, os.environ["GHCR_APPROVED_PLAN"],
                                os.environ.get("GHCR_PREVIEW_RUN", ""), run_id, lifecycle=True)
                 if plan["plan_sha256"] != os.environ["GHCR_APPROVED_PLAN"]:
@@ -548,34 +506,33 @@ def main():
                 cutoff = plan["generated_at"]
                 extra = extra_pins()
                 fresh = lambda: {pkg: parse_inventory_details(inventory(pkg))[0] for pkg in PACKAGES}
-                def check_quiet():
-                    check_window(read_json)
-                    quiet(read_json, revision, int(run_id), check_refs=check_live_refs)
+                check_quiet = lambda: quiet(read_json, revision, int(run_id))
                 runtime_auth = graph.pull_token()
-                runtime_pins = EXTRAORDINARY_RUNTIME_PINS | extra["remote-dev"]
+                runtime_pins = PRESERVED_RUNTIME_PINS | extra["remote-dev"]
                 base_repo = "experience83/remote-dev-base"
-                base_auth = graph.pull_token(repo=base_repo)
+                base_auth = graph.pull_token(repo=base_repo) if extra["remote-dev-base"] else None
                 pinned_rows = {(row["package"], row["digest"]) for row in plan["protected"]}
                 if any((pkg, digest) not in pinned_rows for pkg in PACKAGES for digest in extra[pkg]):
                     raise ValueError("extra pins changed during planning")
                 protected_runtime = runtime_pins | {
                     digest for pkg, digest in pinned_rows if pkg == "remote-dev"
                 }
-                protected_base = {digest for pkg, digest in pinned_rows if pkg == "remote-dev-base"}
 
                 def check_pins():
                     if extra_pins() != extra:
                         raise ValueError("extra pins changed during retirement")
                     verify_protected(protected_runtime, lambda digest: graph.fetch_manifest(digest, runtime_auth))
-                    verify_protected(protected_base,
-                        lambda digest: graph.fetch_manifest(digest, base_auth, repo=base_repo))
+                    if base_auth:
+                        verify_protected(extra["remote-dev-base"],
+                            lambda digest: graph.fetch_manifest(digest, base_auth, repo=base_repo))
                 if not runtime_pins <= inventories["remote-dev"].keys():
                     raise ValueError("recorded Runtime pin missing")
                 def wait_budget(current):
                     nonlocal runtime_auth, base_auth, auth
                     if wait_for_request_budget(read_json, current):
                         runtime_auth = graph.pull_token()
-                        base_auth = graph.pull_token(repo=base_repo)
+                        if extra["remote-dev-base"]:
+                            base_auth = graph.pull_token(repo=base_repo)
                         auth = graph.pull_token(repo=repo)
                 for package in ("remote-dev", "remote-dev-base"):
                     if package == "remote-dev-base":
@@ -584,9 +541,7 @@ def main():
                         pages_by_pkg = {pkg: inventory(pkg) for pkg in PACKAGES}
                         plan, inventories, manifests, referrers, tags = run_lifecycle_plan(
                             pages_by_pkg, revision=revision, now=cutoff, include_evidence=True,
-                            all_runtime_retained=True, extraordinary=True)
-                        protected_base.update(row["digest"] for row in plan["protected"]
-                                              if row["package"] == "remote-dev-base")
+                            all_runtime_retained=True)
                     pkg_graph = _inspect_package_manifests(inventories[package], manifests[package])
                     selected = select_lifecycle_candidates(plan, package, approved_base)
                     repo = f"experience83/{package}"
@@ -595,13 +550,6 @@ def main():
                     def check_referrers(digest):
                         state = graph.referrer_state(digest, tags[package], auth, repo=repo)
                         return state == referrers[package].get(digest)
-
-                    def check_identity(vid):
-                        version = read_json(["gh", "api", "--method", "GET",
-                                             f"users/eXPerience83/packages/container/{package}/versions/{vid}"],
-                                            30, "version identity GET")
-                        records, _ = parse_inventory_details([[version]])
-                        return version["name"], records[version["name"]]
 
                     def report(phase, row):
                         if package == "remote-dev-base":
@@ -618,20 +566,10 @@ def main():
                                               f"/v2/{repo}/manifests/{digest}", auth, graph.ACCEPT,
                                               repo=repo)[0] == 404, package=package,
                                           check_candidate=current_pr_is_closed,
-                                          wait_budget=wait_budget, report=report,
-                                          check_identity=check_identity, batch_size=10)
+                                          wait_budget=wait_budget, report=report)
                     print(f"{package}: retired={result['deleted']} skipped={result['skipped']}", flush=True)
-                check_quiet()
-                final = {pkg: inventory(pkg) for pkg in PACKAGES}
-                verified, _ = run_lifecycle_plan(final, revision=revision, all_runtime_retained=True,
-                                                 extraordinary=True)
-                require(all(s["graph_complete"] for s in verified["summary"].values()), "incomplete final graph")
-                check_pins()
-                check_quiet()
-                print("Verified final inventory: " + json.dumps(verified["summary"]), flush=True)
                 return 0
-            plan, inventories = run_lifecycle_plan(pages_by_pkg, revision=revision,
-                                                   extraordinary=args.retirement_preview or args.extraordinary_evidence)
+            plan, inventories = run_lifecycle_plan(pages_by_pkg, revision=revision)
             if args.output_dir:
                 write_plan_artifacts(plan, args.output_dir)
                 public_summary = {"schema": 1, "revision": revision, "summary": plan["summary"],

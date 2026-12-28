@@ -188,106 +188,36 @@ class RetirementTests(unittest.TestCase):
         self.assertEqual([x.args for x in self.request.call_args_list],
                          [("DELETE", self.ids[0]), ("GET", self.ids[0])])
 
-    def test_window_rejects_reenabled_or_misidentified_publisher(self):
-        def read(argv, *_):
-            files = {318911668: "publish-edge-amd64.yml", 436266769: "release-stable-amd64.yml",
-                     318438492: "publish-amd64.yml"}
-            return {"total_count": len(files), "workflows": [
-                {"id": key, "path": ".github/workflows/" + name, "state": "disabled_manually"}
-                for key, name in files.items()]}
-        retirement.check_window(read)
-        for field, value in (("state", "active"), ("path", "other.yml"), ("id", 1)):
-            with self.subTest(field=field), self.assertRaises(ValueError):
-                data = read([])
-                data["workflows"][0][field] = value
-                retirement.check_window(lambda *_: data)
-        with self.assertRaisesRegex(ValueError, "incomplete"):
-            retirement.check_window(lambda *_: {**read([]), "total_count": 101})
-
-    def test_live_ref_check_requires_both_exact_public_refs(self):
-        refs = f"{retirement.MAIN_SHA}\trefs/heads/main\n{self.revision}\t{retirement.TEMP_REF}\n"
-        with patch.object(retirement.subprocess, "run") as git:
-            git.return_value.stdout = refs
-            retirement.check_live_refs(self.revision)
-            for value in (refs.splitlines()[0], refs + refs, refs.replace(self.revision, "e" * 40)):
-                git.return_value.stdout = value
-                with self.assertRaisesRegex(ValueError, "revision changed"):
-                    retirement.check_live_refs(self.revision)
-
     def test_quiet_checks_main_and_active_runs(self):
         def read(argv, *_):
-            if argv[-1].endswith("/git/ref/heads/main"):
-                return {"ref": "refs/heads/main", "object": {"sha": retirement.MAIN_SHA}}
-            if "/git/ref/heads/maintenance" in argv[-1]:
-                return {"ref": retirement.TEMP_REF, "object": {"sha": self.revision}}
-            runs = [{"id": 7}]
-            if "status=queued" in argv[-1]:
-                runs.extend({"id": key} for key in retirement.ORPHANS)
-            return [{"total_count": len(runs), "workflow_runs": runs}]
-        with patch.object(retirement, "check_orphans"):
-            retirement.quiet(read, self.revision, 7)
-        with self.assertRaisesRegex(ValueError, "unexpected queued runs"):
-            with patch.object(retirement, "check_orphans"):
-                retirement.quiet(read, self.revision, 8)
+            if "/git/ref/heads/main" in argv[-1]:
+                return {"object": {"sha": self.revision}}
+            return [{"total_count": 1, "workflow_runs": [{"id": 7}]}]
+        retirement.quiet(read, self.revision, 7)
+        with self.assertRaisesRegex(ValueError, r"another repository workflow.*current=8, blocking_run_ids=\[7\]"):
+            retirement.quiet(read, self.revision, 8)
         def incomplete(argv, *_):
-            if argv[-1].endswith("/git/ref/heads/main"):
-                return read(argv)
-            if "/git/ref/heads/maintenance" in argv[-1]:
-                return read(argv)
+            if "/git/ref/heads/main" in argv[-1]:
+                return {"object": {"sha": self.revision}}
             return [{"total_count": 3, "workflow_runs": [{"id": 7}, {"id": 200}]}]
         with self.assertRaisesRegex(ValueError, r"status=\w+, current=7, returned=2, unique=2, "
                                     r"totals=\[3\], observed_blocking_run_ids=\[200\]"):
             retirement.quiet(incomplete, self.revision, 7)
-        with self.assertRaisesRegex(ValueError, "revision changed"):
+        with self.assertRaisesRegex(ValueError, "main changed"):
             retirement.quiet(read, "b" * 40, 7)
 
     def test_owner_dispatch_confirmation_and_no_replay(self):
         env = {"GITHUB_REPOSITORY": retirement.REPOSITORY, "GITHUB_EVENT_NAME": "workflow_dispatch",
-               "GITHUB_REF": retirement.TEMP_REF, "GITHUB_ACTOR": retirement.OWNER, "GITHUB_ACTOR_ID": "16572400",
+               "GITHUB_REF": "refs/heads/main", "GITHUB_ACTOR": retirement.OWNER,
                "GHCR_TRIGGERING_ACTOR": retirement.OWNER, "GITHUB_SHA": self.revision,
                "GITHUB_RUN_ATTEMPT": "1", "GHCR_EXTERNAL_REFS_REVIEWED": "true",
                "GHCR_APPROVED_PLAN": "a" * 64}
-        self.assertEqual(retirement.owner_context(env), self.revision)
-        with self.assertRaisesRegex(ValueError, "preview ID"):
-            retirement.owner_context(env, True)
-        env["GHCR_PREVIEW_RUN"] = "7"
         self.assertEqual(retirement.owner_context(env, True), self.revision)
-        for field in ("GHCR_EXTERNAL_REFS_REVIEWED", "GHCR_APPROVED_PLAN", "GHCR_PREVIEW_RUN"):
-            with self.subTest(field=field), self.assertRaises(ValueError):
-                retirement.owner_context({**env, field: ""}, True)
         for field, value in (("GHCR_TRIGGERING_ACTOR", "other"), ("GITHUB_RUN_ATTEMPT", "2"),
-                             ("GITHUB_ACTOR_ID", "1"), ("GITHUB_ACTOR", "other"),
+                             ("GHCR_EXTERNAL_REFS_REVIEWED", "false"), ("GHCR_APPROVED_PLAN", ""),
                              ("GITHUB_REF", "refs/heads/other")):
             with self.subTest(field=field), self.assertRaises(ValueError):
-                retirement.owner_context({**env, field: value})
-
-    def test_scoped_temp_exception(self):
-        data = {}
-        actor = {"login": retirement.OWNER, "id": 16572400}
-        repo = {"full_name": retirement.REPOSITORY, "id": 1309214441}
-        for number, (workflow, path, event, branch, head, date) in retirement.ORPHANS.items():
-            key = f"repos/{retirement.REPOSITORY}/actions/runs/{number}"
-            data[key] = dict(id=number, workflow_id=workflow, path=path, event=event,
-                             head_branch=branch, head_sha=head, repository=repo, head_repository=repo,
-                             actor=actor, triggering_actor=actor, run_attempt=1, status="queued",
-                             conclusion=None, created_at=date, updated_at=date)
-            data[key + "/jobs"] = {"total_count": 0, "jobs": []}
-        for number, name in [(322975594, "publish-pr-candidate-amd64.yml"),
-                             (364977780, "publish-pr-candidate-worker-amd64.yml")]:
-            data[f"repos/{retirement.REPOSITORY}/actions/workflows/{number}"] = {
-                "id": number, "state": "deleted", "path": ".github/workflows/" + name}
-        with patch.object(retirement.time, "strftime", return_value="2026-12-28T08:00:00Z"):
-            retirement.check_orphans(lambda argv, *_: data[argv[-1]])
-            for entry, field, value in [(key, "run_attempt", 2), (key, "head_sha", "a" * 40),
-                                        (key, "status", "in_progress"), (key, "actor", {"id": 1}),
-                                        (key + "/jobs", "jobs", [{}]),
-                                        (f"repos/{retirement.REPOSITORY}/actions/workflows/364977780", "state", "active")]:
-                altered = {**data, entry: {**data[entry], field: value}}
-                with self.subTest(field=field), self.assertRaises(ValueError):
-                    retirement.check_orphans(lambda argv, *_: altered[argv[-1]])
-        with patch.object(retirement.time, "strftime", return_value=retirement.EXPIRES):
-            with self.assertRaisesRegex(ValueError, "expired"):
-                retirement.check_orphans(lambda argv, *_: data[argv[-1]])
+                retirement.owner_context({**env, field: value}, True)
 
     def test_completed_batch_preview_cannot_issue_new_approval(self):
         for vid, (d, _tag, _children) in self.identities.items():
@@ -315,13 +245,11 @@ class RetirementTests(unittest.TestCase):
 
     def test_preview_requires_successful_matching_owner_run(self):
         approved = "a" * 64
-        metadata = {"id": 7, "event": "workflow_dispatch", "head_branch": retirement.TEMP_REF.removeprefix("refs/heads/"),
-                    "workflow_id": 454747644, "repository": {"full_name": retirement.REPOSITORY},
-                    "head_repository": {"full_name": retirement.REPOSITORY},
+        metadata = {"id": 7, "event": "workflow_dispatch", "head_branch": "main",
                     "head_sha": self.revision, "path": ".github/workflows/ghcr-cleanup.yml",
                     "status": "completed", "conclusion": "success", "run_attempt": 1,
-                    "actor": {"login": retirement.OWNER, "id": 16572400},
-                    "triggering_actor": {"login": retirement.OWNER, "id": 16572400}}
+                    "actor": {"login": retirement.OWNER},
+                    "triggering_actor": {"login": retirement.OWNER}}
         jobs = {"total_count": 1, "jobs": [{"name": "package-access", "conclusion": "success",
                 "steps": [{"name": "Full read-only retirement preview", "conclusion": "success"}]}]}
         read = Mock(side_effect=lambda argv, *_: jobs if argv[-1].endswith("/jobs") else read.return_value,
@@ -339,8 +267,6 @@ class RetirementTests(unittest.TestCase):
                 [], 0, "package-access\tUNKNOWN STEP\t2026-12-18T10:00:00Z GHCR_PREVIEW_APPROVAL=" + approved, "")
             retirement.verify_preview(read, self.revision, approved, "7", "8")
             for field, value in (("conclusion", "failure"), ("head_sha", "b" * 40),
-                                 ("head_branch", "main"), ("workflow_id", 9),
-                                 ("repository", {}), ("head_repository", {}),
                                  ("run_attempt", 2), ("event", "push"),
                                  ("actor", {"login": "other"}), ("path", "other.yml")):
                 read.return_value = {**metadata, field: value}

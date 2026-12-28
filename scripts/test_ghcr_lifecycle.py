@@ -84,83 +84,6 @@ def by_digest(plan, pkg):
 
 
 class GhcrLifecycleTests(unittest.TestCase):
-    def test_planner_distinguishes_ordinary_evidence_and_annotation_orphans(self):
-        orphan = digest("orphan")
-        missing = digest("absent-subject")
-        doc = att_manifest(missing)
-        del doc["subject"]
-        doc["annotations"] = {"vnd.docker.reference.digest": missing}
-        inventory = {pkg: [[{"id": 1, "name": orphan, "metadata": {"container": {"tags": []}}}]]
-                     for pkg in planner.PACKAGES}
-        with (mock.patch.object(planner, "fetch_releases", return_value=[]),
-              mock.patch.object(planner, "fetch_edge_runs", return_value=[]),
-              mock.patch.object(planner, "latest_published_main", return_value=None),
-              mock.patch.object(planner, "fetch_open_prs", return_value={}),
-              mock.patch.object(planner, "inspect_package_manifests", return_value=({orphan: doc}, "auth")),
-              mock.patch.object(planner, "fetch_referrers_for_package", return_value={orphan: "api-empty"}),
-              mock.patch.object(planner.graph, "get", return_value=(404, {}, b"")) as get,
-              mock.patch.object(planner, "classify_lifecycle", return_value={}) as classify):
-            planner.run_lifecycle_plan(inventory)
-            self.assertIsNone(classify.call_args.kwargs["extraordinary"])
-            self.assertEqual(classify.call_args.kwargs["pins"], planner.PRESERVED_RUNTIME_PINS)
-            self.assertEqual(len(classify.call_args.kwargs["pins"]), 10)
-            planner.run_lifecycle_plan(inventory, extraordinary=True)
-            self.assertEqual(classify.call_args.kwargs["extraordinary"], retirement.MAIN_SHA)
-            self.assertEqual(classify.call_args.kwargs["pins"], planner.EXTRAORDINARY_RUNTIME_PINS)
-            self.assertEqual(len(classify.call_args.kwargs["pins"]), 2)
-            self.assertEqual(classify.call_args.kwargs["missing_subjects"],
-                             {pkg: {missing} for pkg in planner.PACKAGES})
-            self.assertTrue(all(call.args[0].endswith(missing) for call in get.call_args_list))
-            second = digest("another-attestation")
-            planner.inspect_package_manifests.return_value = ({orphan: doc, second: doc}, "auth")
-            get.reset_mock()
-            get.side_effect = ValueError("registry HTTP 503")
-            planner.run_lifecycle_plan(inventory, extraordinary=True)
-            self.assertEqual(get.call_count, len(planner.PACKAGES))
-            self.assertEqual(classify.call_args.kwargs["missing_subjects"],
-                             {pkg: set() for pkg in planner.PACKAGES})
-            get.side_effect = ValueError("registry auth HTTP 403")
-            with self.assertRaisesRegex(ValueError, "registry auth HTTP 403"):
-                planner.run_lifecycle_plan(inventory, extraordinary=True)
-
-    def test_expired_window_refuses_the_actual_write(self):
-        with (mock.patch.object(retirement.time, "strftime", return_value=retirement.EXPIRES),
-              mock.patch.object(planner.subprocess, "run") as request):
-            with self.assertRaisesRegex(ValueError, "expired"):
-                planner.lifecycle_request("DELETE", 123)
-            request.assert_not_called()
-
-    def test_extraordinary_preview_is_independent_of_the_normal_age_policy(self):
-        names = [digest(str(n)) for n in range(5)]
-        shas = [str(n) * 40 for n in range(4)]
-        runs = [dict(head_sha=sha, status="completed", conclusion="success",
-                     created_at=f"2026-12-2{n}T00:00:00Z") for n, sha in enumerate(shas)]
-        records = {d: make_rec(n + 1, d, [], "2026-12-23T11:59:59Z") for n, d in enumerate(names)}
-        for n in range(3):
-            records[names[n]]["tags"] = ("sha-" + shas[n],)
-        records[names[2]]["tags"] += ("sha-" + shas[3],)
-        docs = {d: img_manifest([]) for d in names}
-        missing = digest("missing")
-        docs[names[4]] = att_manifest(missing)
-        inv = {"remote-dev": records, "remote-dev-base": {}}
-        args = dict(edge_runs=runs, now=NOW, referrers={"remote-dev": dict.fromkeys(names, "api-and-fallback-unavailable")},
-                    pins={names[3]}, base_pins=set())
-        normal = lc.classify_lifecycle(inv, {"remote-dev": docs, "remote-dev-base": {}}, **args)
-        self.assertFalse(normal["candidates"])
-        args["extraordinary"] = "a" * 40
-        plan = lc.classify_lifecycle(inv, {"remote-dev": docs, "remote-dev-base": {}}, **args)
-        rows = by_digest(plan, "remote-dev")
-        self.assertEqual(rows[names[0]]["status"], lc.CANDIDATE)
-        self.assertEqual(rows[names[1]]["status"], lc.PROTECTED)
-        self.assertEqual(rows[names[2]]["status"], lc.PROTECTED)
-        self.assertEqual(rows[names[3]]["status"], lc.PROTECTED)
-        self.assertEqual(rows[names[4]]["status"], lc.HOLD)
-        self.assertIsNone(plan["retention_policy"]["minimum_age_days"])
-        self.assertNotEqual(plan["plan_sha256"], normal["plan_sha256"])
-        args["missing_subjects"] = {"remote-dev": {missing}}
-        plan = lc.classify_lifecycle(inv, {"remote-dev": docs, "remote-dev-base": {}}, **args)
-        self.assertEqual(by_digest(plan, "remote-dev")[names[4]]["status"], lc.CANDIDATE)
-
     def test_any_open_pr_tag_protects_the_version(self):
         d = digest("multiple-pr-tags")
         records = {d: make_rec(1, d, ["candidate-pr-1-aaaaaaaaaaaa", "candidate-pr-2-bbbbbbbbbbbb"])}
@@ -314,12 +237,10 @@ class GhcrLifecycleTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     planner.extra_pins()
         row = {'tags': ['candidate-pr-3-cccccccccccc']}
-        with mock.patch.object(planner, 'read_json', return_value={'number': 3, 'state': 'open'}):
+        with mock.patch.object(planner, 'read_json', return_value=[[{'number': 3, 'state': 'open'}]]):
             self.assertFalse(planner.current_pr_is_closed(row))
-        with mock.patch.object(planner, 'read_json', return_value={'number': 3, 'state': 'closed'}):
+        with mock.patch.object(planner, 'read_json', return_value=[[]]):
             self.assertTrue(planner.current_pr_is_closed(row))
-        with mock.patch.object(planner, 'read_json', return_value={'number': 4, 'state': 'closed'}):
-            self.assertFalse(planner.current_pr_is_closed(row))
         with mock.patch.object(planner, 'read_json', side_effect=ValueError('unavailable')):
             self.assertFalse(planner.current_pr_is_closed(row))
 
@@ -346,8 +267,7 @@ class GhcrLifecycleTests(unittest.TestCase):
         self.assertEqual(by_digest(after, 'remote-dev-base')[base]['reason'], 'required-base-image')
         self.assertEqual(after['base_runtime_policy'], 'all-survivors')
 
-    @mock.patch.object(retirement.time, "strftime", return_value="2026-12-28T12:00:00Z")
-    def test_subject_reference_does_not_create_retirement_cycle(self, _clock):
+    def test_subject_reference_does_not_create_retirement_cycle(self):
         subject, att = digest('candidate-subject'), digest('candidate-attestation')
         records = {subject: make_rec(1, subject, []), att: make_rec(2, att, [])}
         docs = {subject: img_manifest([digest('layer')]), att: att_manifest(subject)}
@@ -699,10 +619,8 @@ class GhcrLifecycleTests(unittest.TestCase):
     def test_inventory_drift_and_ghost_run_state_change_stop(self):
         orphan = 47900148398
         def fake_read_json(argv, timeout, label):
-            if argv[-1].endswith("git/ref/heads/main"):
-                return {"ref": "refs/heads/main", "object": {"sha": retirement.MAIN_SHA}}
-            if "git/ref/heads/maintenance" in argv[-1]:
-                return {"ref": retirement.TEMP_REF, "object": {"sha": "a" * 40}}
+            if "git/ref/heads/main" in argv[-1]:
+                return {"object": {"sha": "a" * 40}}
             if "status=queued" in argv[-1]:
                 return [{"total_count": 1, "workflow_runs": [{"id": orphan}]}]
             return [{"total_count": 0, "workflow_runs": []}]
@@ -722,7 +640,6 @@ class GhcrLifecycleTests(unittest.TestCase):
               mock.patch.object(planner, "inventory", side_effect=[pages, pages, pages2]),
               mock.patch.object(planner, "run_lifecycle_plan", return_value=(plan, {pkg: r1 for pkg in planner.PACKAGES}))):
             self.assertEqual(planner.main(), 1)
-            self.assertTrue(planner.run_lifecycle_plan.call_args.kwargs["extraordinary"])
 
     def test_determinism_csv_export_and_read_only_apply_block(self):
         d1 = digest("pr-old")
