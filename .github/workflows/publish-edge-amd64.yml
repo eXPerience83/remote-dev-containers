@@ -247,7 +247,7 @@ jobs:
           output: trivy-publish-base.json
           scanners: vuln
           vuln-type: os,library
-          severity: CRITICAL
+          severity: HIGH,CRITICAL
           exit-code: "0"
           skip-setup-trivy: true
           cache: false
@@ -260,7 +260,7 @@ jobs:
           output: trivy-publish-remote-dev.json
           scanners: vuln
           vuln-type: os,library
-          severity: CRITICAL
+          severity: HIGH,CRITICAL
           exit-code: "0"
           skip-setup-trivy: true
           cache: false
@@ -283,7 +283,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-      - name: Enforce no fixable critical vulnerabilities
+      - name: Enforce critical vulnerability admission before export
         env:
           BASE_DIGEST: ${{ steps.base.outputs.digest }}
           REMOTE_DEV_DIGEST: ${{ steps.runtime.outputs.digest }}
@@ -291,9 +291,9 @@ jobs:
         run: |
           set -euo pipefail
           python3 scripts/validate-trivy-image-report.py trivy-publish-base.json \
-            --expect-image remote-dev-base:local --expect-local-id "$BASE_DIGEST" --expect-ubuntu "$UBUNTU_VERSION"
+            --publication --expect-image remote-dev-base:local --expect-local-id "$BASE_DIGEST" --expect-ubuntu "$UBUNTU_VERSION"
           python3 scripts/validate-trivy-image-report.py trivy-publish-remote-dev.json \
-            --expect-image remote-dev:local --expect-local-id "$REMOTE_DEV_DIGEST" --expect-ubuntu "$UBUNTU_VERSION"
+            --publication --expect-image remote-dev:local --expect-local-id "$REMOTE_DEV_DIGEST" --expect-ubuntu "$UBUNTU_VERSION"
 
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:

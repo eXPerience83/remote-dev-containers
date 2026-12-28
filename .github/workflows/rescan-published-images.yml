@@ -13,14 +13,16 @@ concurrency:
 
 jobs:
   scan:
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: [edge-amd64, stable-amd64]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
       contents: read
       packages: read
-    outputs:
-      rendered: ${{ steps.render.outputs.rendered }}
 
     steps:
       - name: Checkout trusted main source
@@ -35,18 +37,19 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ github.token }}
 
-      - name: Resolve mutable edge tags to exact digests
+      - name: Resolve supported channel to exact digests
         id: resolve
+        env:
+          CHANNEL: ${{ matrix.channel }}
         shell: bash
         run: |
           set -euo pipefail
           base_ref="$(bash scripts/resolve-published-image-digest.sh \
-            ghcr.io/experience83/remote-dev-base edge-amd64)"
+            ghcr.io/experience83/remote-dev-base "$CHANNEL")"
           runtime_ref="$(bash scripts/resolve-published-image-digest.sh \
-            ghcr.io/experience83/remote-dev edge-amd64)"
+            ghcr.io/experience83/remote-dev "$CHANNEL")"
           printf 'base_ref=%s\n' "$base_ref" >> "$GITHUB_OUTPUT"
           printf 'runtime_ref=%s\n' "$runtime_ref" >> "$GITHUB_OUTPUT"
-          printf 'Resolved base: %s\n' "$base_ref"
           printf 'Resolved runtime: %s\n' "$runtime_ref"
 
       - name: Scan exact published base digest
@@ -57,7 +60,7 @@ jobs:
           output: trivy-published-base.json
           scanners: vuln
           vuln-type: os,library
-          severity: CRITICAL
+          severity: HIGH,CRITICAL
           exit-code: "0"
           cache: false
 
@@ -69,7 +72,7 @@ jobs:
           output: trivy-published-remote-dev.json
           scanners: vuln
           vuln-type: os,library
-          severity: CRITICAL
+          severity: HIGH,CRITICAL
           exit-code: "0"
           cache: false
           skip-setup-trivy: true
@@ -82,8 +85,23 @@ jobs:
           test -s trivy-version.txt
           cat trivy-version.txt
 
+      - name: Validate exact image coverage and load the advisory catalog
+        shell: bash
+        env:
+          BASE_REF: ${{ steps.resolve.outputs.base_ref }}
+          RUNTIME_REF: ${{ steps.resolve.outputs.runtime_ref }}
+        run: |
+          set -euo pipefail
+          source versions.env
+          python3 scripts/validate-trivy-image-report.py trivy-published-base.json \
+            --report-only --expect-image "$BASE_REF" --expect-ubuntu "$UBUNTU_VERSION"
+          python3 scripts/validate-trivy-image-report.py trivy-published-remote-dev.json \
+            --report-only --expect-image "$RUNTIME_REF" --expect-ubuntu "$UBUNTU_VERSION"
+          curl --disable --proto '=https' --fail --silent --show-error --max-time 30 --max-filesize 10485760 \
+            https://raw.githubusercontent.com/cisagov/kev-data/develop/known_exploited_vulnerabilities.json \
+            --output kev.json
+
       - name: Render bounded alert metadata
-        id: render
         shell: bash
         env:
           BASE_REF: ${{ steps.resolve.outputs.base_ref }}
@@ -92,6 +110,7 @@ jobs:
           set -euo pipefail
           run_url="https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
           python3 scripts/render-vulnerability-rescan-alert.py \
+            --kev kev.json \
             --base-report trivy-published-base.json \
             --runtime-report trivy-published-remote-dev.json \
             --base-ref "$BASE_REF" \
@@ -102,32 +121,29 @@ jobs:
             --state-output periodic-rescan-state.json
           jq -e '.schema_version == 1 and (.actionable | type == "boolean")' \
             periodic-rescan-state.json >/dev/null
-          echo 'rendered=true' >> "$GITHUB_OUTPUT"
 
       - name: Upload exact rescan evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: periodic-image-rescan-${{ github.run_id }}
+          name: periodic-image-rescan-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.channel }}
           path: |
             trivy-published-base.json
             trivy-published-remote-dev.json
             trivy-version.txt
+            kev.json
             periodic-rescan-alert.md
             periodic-rescan-state.json
           if-no-files-found: warn
           retention-days: 30
 
-      - name: Enforce the existing fixable-critical gate
-        shell: bash
-        run: |
-          bash scripts/enforce-trivy-gate.sh \
-            "published base:trivy-published-base.json" \
-            "published Remote Dev:trivy-published-remote-dev.json"
-
   reconcile-alert:
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: [edge-amd64, stable-amd64]
     needs: scan
-    if: ${{ always() && github.ref == 'refs/heads/main' && needs.scan.outputs.rendered == 'true' }}
+    if: ${{ github.ref == 'refs/heads/main' && needs.scan.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -143,7 +159,7 @@ jobs:
       - name: Download rescan evidence
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: periodic-image-rescan-${{ github.run_id }}
+          name: periodic-image-rescan-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.channel }}
           path: periodic-rescan-evidence
 
       - name: Revalidate evidence after crossing into write-capable job
@@ -161,6 +177,7 @@ jobs:
           runtime_ref="$(jq -er '.runtime_ref | strings' "$evidence/periodic-rescan-state.json")"
           run_url="https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
           python3 scripts/render-vulnerability-rescan-alert.py \
+            --kev "$evidence/kev.json" \
             --base-report "$evidence/trivy-published-base.json" \
             --runtime-report "$evidence/trivy-published-remote-dev.json" \
             --base-ref "$base_ref" \
@@ -176,11 +193,14 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ matrix.channel }}
         run: |
           set -euo pipefail
           evidence=periodic-rescan-evidence
           title='[security] published image vulnerability alert'
+          if [[ "$CHANNEL" == stable-amd64 ]]; then title="$title (Stable)"; fi
           marker='<!-- remote-dev-periodic-rescan-alert -->'
+          fingerprint="$(jq -er '.finding_fingerprint_sha256 | select(test("^[a-f0-9]{64}$"))' "$evidence/periodic-rescan-state.json")"
           actionable="$(jq -er '.actionable | tostring' "$evidence/periodic-rescan-state.json")"
 
           issues_json="$(
@@ -194,6 +214,7 @@ jobs:
                     | {
                         number,
                         title,
+                        author: .user.login,
                         state: (.state | ascii_upcase),
                         body: (.body // "")
                       }
@@ -203,7 +224,7 @@ jobs:
 
           exact_count="$(jq --arg title "$title" '[.[] | select(.title == $title)] | length' <<< "$issues_json")"
           unmanaged_count="$(jq --arg title "$title" --arg marker "$marker" \
-            '[.[] | select(.title == $title and (.body | contains($marker) | not))] | length' \
+            '[.[] | select(.title == $title and (.author != "github-actions[bot]" or (.body | contains($marker) | not)))] | length' \
             <<< "$issues_json")"
           managed_count="$(jq --arg title "$title" --arg marker "$marker" \
             '[.[] | select(.title == $title and (.body | contains($marker)))] | length' \
@@ -226,6 +247,14 @@ jobs:
             <<< "$issues_json")"
 
           if [[ "$actionable" == true ]]; then
+            if [[ "$issue_state" == OPEN ]] && jq -e --arg title "$title" --arg fingerprint "$fingerprint" \
+              'any(.[]; .title == $title and (.body | contains("<!-- review-fingerprint:" + $fingerprint + " -->")))' \
+              <<< "$issues_json" >/dev/null; then
+              echo 'Identical findings and digests already recorded.'
+              exit 0
+            fi
+            printf '\n@eXPerience83 Review the new or changed findings for %s.\n' "$CHANNEL" \
+              >> "$evidence/periodic-rescan-alert.md"
             if [[ -z "$issue_number" ]]; then
               gh issue create \
                 --repo "$GITHUB_REPOSITORY" \
@@ -238,6 +267,8 @@ jobs:
               gh issue edit "$issue_number" \
                 --repo "$GITHUB_REPOSITORY" \
                 --body-file "$evidence/periodic-rescan-alert.md"
+              gh issue comment "$issue_number" --repo "$GITHUB_REPOSITORY" \
+                --body "@eXPerience83 Findings changed for $CHANNEL. Review run $GITHUB_RUN_ID."
             fi
           elif [[ -n "$issue_number" && "$issue_state" == OPEN ]]; then
             gh issue edit "$issue_number" \
@@ -246,7 +277,7 @@ jobs:
             gh issue close "$issue_number" \
               --repo "$GITHUB_REPOSITORY" \
               --reason completed \
-              --comment 'The latest exact-digest periodic rescan found no fixable CRITICAL vulnerabilities. Closing the deduplicated alert; a later actionable rescan will reopen it.'
+              --comment 'The latest exact-digest periodic rescan found no HIGH or CRITICAL vulnerabilities. Closing the deduplicated alert; a later actionable rescan will reopen it.'
           else
-            echo 'No actionable vulnerability alert is open; nothing to change.'
+            echo 'No vulnerability alert is open; nothing to change.'
           fi

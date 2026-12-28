@@ -42,7 +42,8 @@ def ubuntu_package_version(package: dict) -> str:
 
 
 def validate(report: object, expected_image: str | None = None,
-             ubuntu: str | None = None, local_id: str | None = None) -> tuple[int, int]:
+             ubuntu: str | None = None, local_id: str | None = None, *,
+             include_high: bool = False) -> tuple[int, int]:
     require(isinstance(report, dict), "Trivy report is not a JSON object")
     require(report.get("SchemaVersion") == 2, "wrong Trivy schema version")
     require(report.get("ArtifactType") == "container_image", "not an image scan")
@@ -136,10 +137,9 @@ def validate(report: object, expected_image: str | None = None,
             if klass == "os-pkgs":
                 require((vuln["PkgName"], vuln["InstalledVersion"]) in ubuntu_inventory,
                         "Ubuntu finding is missing from its package inventory: " + vuln["PkgName"])
-            # Workflows request only CRITICAL. A report with HIGH and no CRITICAL
-            # must not be mistaken for a clean critical-only scan.
-            require(vuln["Severity"] == "CRITICAL",
-                    "Trivy report is not limited to CRITICAL severity")
+            severity = vuln["Severity"]
+            require(severity == "CRITICAL" or (include_high and severity == "HIGH"),
+                    "unexpected Trivy severity")
             fixed = vuln.get("FixedVersion", "")
             require(fixed is None or isinstance(fixed, str), "invalid FixedVersion")
             status = vuln.get("Status")
@@ -147,6 +147,8 @@ def validate(report: object, expected_image: str | None = None,
             require(status != "fixed" or
                     (isinstance(fixed, str) and bool(fixed.strip())),
                     "contradictory Trivy finding: fixed status without FixedVersion")
+            if severity == "HIGH":
+                continue
             if isinstance(fixed, str) and fixed.strip():
                 fixable += 1
                 print("FIXABLE CRITICAL: " + " | ".join(
@@ -179,14 +181,28 @@ def main() -> int:
     parser.add_argument("--expect-image")
     parser.add_argument("--expect-ubuntu")
     parser.add_argument("--expect-local-id")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--report-only", action="store_true", help="Validate and report the exact scan")
+    mode.add_argument("--publication", action="store_true", help="Require a clean critical scan before export")
     args = parser.parse_args()
+    if (args.report_only or args.publication) and not (args.expect_image and args.expect_ubuntu):
+        parser.error("an exact image and Ubuntu version are required")
     try:
         result = json.loads(args.report.read_text(encoding="utf-8"))
-        fixable, unfixed = validate(result, args.expect_image, args.expect_ubuntu, args.expect_local_id)
+        fixable, unfixed = validate(result, args.expect_image, args.expect_ubuntu, args.expect_local_id,
+                                    include_high=args.report_only or args.publication)
     except (OSError, ValueError, UnicodeError) as exc:
         print("ERROR: incomplete or invalid Trivy scan: " + str(exc))
         return 1
     print(f"Trivy report validated: fixable CRITICAL={fixable}; without fix={unfixed}")
+    if args.report_only or args.publication:
+        high = sum(v["Severity"] == "HIGH" for row in result["Results"] for v in row.get("Vulnerabilities", []))
+        if high or fixable or unfixed:
+            print(f"::warning::Image vulnerability review needed. HIGH={high}, CRITICAL={fixable + unfixed}, "
+                  f"fixable CRITICAL={fixable}. See the exact scan artifact.")
+        if args.report_only:
+            return 0
+        return int(bool(fixable or unfixed))
     return 1 if fixable else 0
 
 

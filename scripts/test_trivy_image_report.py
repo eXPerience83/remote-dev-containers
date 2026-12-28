@@ -178,6 +178,30 @@ def test_real_trivy_report_gate() -> None:
                                     capture_output=True, text=True, timeout=15)
             check((result.returncode == 0) == allowed, result.stdout + result.stderr)
 
+        report = reports[0]
+        command = [sys.executable, str(GATE.with_name("validate-trivy-image-report.py")),
+                   str(report), "--expect-image", roles[0], "--expect-local-id", ids[0],
+                   "--expect-ubuntu", "26.04"]
+        for finding in (vuln, {**vuln, "Status": "affected", "FixedVersion": ""},
+                        {**vuln, "Severity": "HIGH"}):
+            local = json.loads(report.read_text())
+            local["Results"][0]["Vulnerabilities"] = [finding]
+            report.write_text(json.dumps(local))
+            result = subprocess.run(command + ["--report-only"], capture_output=True, text=True, timeout=15)
+            check(result.returncode == 0 and "::warning::" in result.stdout, result.stdout + result.stderr)
+            result = subprocess.run(command + ["--publication"], capture_output=True, text=True, timeout=15)
+            check((result.returncode != 0) == (finding["Severity"] == "CRITICAL"), result.stdout)
+        for mode in ("--report-only", "--publication"):
+            result = subprocess.run(command + [mode, "--expect-local-id", ids[1]], capture_output=True,
+                                    text=True, timeout=15)
+            check(result.returncode != 0, "wrong local image ID accepted")
+            result = subprocess.run(command + [mode, "--expect-local-id", ids[0], "--expect-image", roles[1]],
+                                    capture_output=True, text=True, timeout=15)
+            check(result.returncode != 0, "wrong image accepted")
+        report.write_text("{}")
+        result = subprocess.run(command + ["--report-only"], capture_output=True, text=True, timeout=15)
+        check(result.returncode != 0, "incomplete scan treated as informational")
+
 
 if __name__ == "__main__":
     test_real_trivy_report_gate()

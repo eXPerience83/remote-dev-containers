@@ -62,7 +62,7 @@ def main() -> None:
     require(text.count("if: github.ref == 'refs/heads/main'") == 1, "scan main-branch guard")
     require_text(
         text,
-        "always() && github.ref == 'refs/heads/main' && needs.scan.outputs.rendered == 'true'",
+        "github.ref == 'refs/heads/main' && needs.scan.result == 'success'",
         "writer main-branch/output guard",
     )
 
@@ -76,7 +76,7 @@ def main() -> None:
     # Keep that auth confined to the main-only scan job, before digest resolution.
     scan_job = text.split("\n  reconcile-alert:", 1)[0]
     login_name = "      - name: Authenticate GHCR for read-only image rescans"
-    resolve_name = "      - name: Resolve mutable edge tags to exact digests"
+    resolve_name = "      - name: Resolve supported channel to exact digests"
     require(scan_job.count(login_name) == 1, "exactly one read-only GHCR login")
     require(scan_job.count(resolve_name) == 1, "exactly one digest resolve step")
     require(scan_job.index(login_name) < scan_job.index(resolve_name), "login must precede digest resolution")
@@ -115,12 +115,12 @@ def main() -> None:
 
     require_text(
         text,
-        "ghcr.io/experience83/remote-dev-base edge-amd64",
+        'ghcr.io/experience83/remote-dev-base "$CHANNEL"',
         "base edge digest resolution",
     )
     require_text(
         text,
-        "ghcr.io/experience83/remote-dev edge-amd64",
+        'ghcr.io/experience83/remote-dev "$CHANNEL"',
         "runtime edge digest resolution",
     )
     require_text(
@@ -136,7 +136,13 @@ def main() -> None:
     require(text.count("cache: false") == 2, "both Trivy scans must disable restored DB cache")
     require_text(text, "trivy --version > trivy-version.txt", "scanner/DB metadata capture")
     require_text(text, "retention-days: 30", "evidence retention")
-    require_text(text, "scripts/enforce-trivy-gate.sh", "existing project vulnerability gate")
+    require(text.count("channel: [edge-amd64, stable-amd64]") == 2, "supported channel coverage")
+    require(text.count("--report-only --expect-image") == 2 and "--publication" not in text,
+            "monitoring must validate both digests without deciding publication")
+    require(text.count("--kev ") == 2 and "kev.json" in text, "missing KEV revalidation")
+    require_text(text, "gh issue comment", "notification on a materially changed finding")
+    require_text(text, "review-fingerprint:", "deduplication of unchanged digests and findings")
+    require_text(text, "@eXPerience83", "owner mention")
 
     require_text(
         text,
@@ -174,7 +180,9 @@ def main() -> None:
         "buildx build --push",
         ":stable",
         ":latest",
-        "stable-amd64",
+        "release-stable-amd64.yml",
+        "gh workflow run",
+        "docker buildx imagetools create",
     ):
         require(forbidden not in lowered, f"forbidden publication surface in rescan workflow: {forbidden}")
 

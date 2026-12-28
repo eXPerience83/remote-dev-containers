@@ -53,16 +53,16 @@ These are risk dispositions, not a claim that the trigger types are harmless. No
 
 Once per week, and on explicit manual dispatch from trusted `main`, the scan job:
 
-1. pulls only the public `edge-amd64` tags for `remote-dev-base` and `remote-dev`;
+1. resolves the Edge and Stable AMD64 channels for both images in separate read-only jobs;
 2. resolves each mutable tag to exactly one canonical `name@sha256:<digest>` reference and rejects missing/ambiguous/noncanonical results;
 3. scans only those immutable digest references with Trivy using a fresh runner and with restored Trivy DB caching disabled;
-4. retains CRITICAL JSON reports plus `trivy --version` scanner/database metadata for 30 days;
-5. renders a bounded deterministic state/body offline;
-6. applies the same `scripts/enforce-trivy-gate.sh` policy used by normal image workflows: only `CRITICAL` findings with a known `FixedVersion` are actionable/failing, while unfixed critical findings remain visible evidence.
+4. keeps HIGH and CRITICAL JSON reports, scanner and database metadata and the CISA KEV snapshot for 30 days;
+5. correlates reported CVEs with the [CISA catalog](https://github.com/cisagov/kev-data) and renders the exact findings offline;
+6. validates coverage and the exact image identity. A failed scan stops reconciliation. Findings generate warnings and a separate channel alert.
 
 The scan job has only `contents: read` and `packages: read`. A separate writer job has only `contents: read` and `issues: write`; it cannot read/write packages. Before using its write permission, the writer downloads the scan artifact, re-runs the repository renderer from trusted `main` against the raw reports and exact refs, and requires byte-for-byte equality with the transferred state/body.
 
-At most one managed issue uses the exact title `[security] published image vulnerability alert` plus the hidden `remote-dev-periodic-rescan-alert` marker. An actionable scan creates, updates or reopens that issue. The first later clean scan records the clean exact-digest result and closes it. A clean scan with no open managed alert is a no-op. If an exact-title issue is not marked as automation-owned, or multiple managed candidates exist, the workflow fails closed instead of overwriting ambiguous human content.
+The Edge issue keeps the original title and marker. Stable uses a separate title. An exact bot-owned issue is created or reopened when findings are present. The owner is mentioned when the image, vulnerability, severity, known exploitation or available fix changes. Identical results do not trigger another message. Only a complete clean scan of that channel closes its issue.
 
 A registry-resolution, Trivy setup/database, scan, report-parse, render or writer-revalidation failure fails visibly and cannot close an existing alert. Reports must contain the reviewed Trivy schema and a present `Results` list; incomplete JSON is never interpreted as a clean result.
 
@@ -78,7 +78,7 @@ When the managed alert opens or reopens:
 6. after a reviewed image has been published, run or wait for a new periodic rescan and verify that it resolves/scans the new exact digest;
 7. let only a successful clean rescan update and close the managed alert. A failed scan is not evidence of remediation.
 
-For an unfixed `CRITICAL`, keep the report as evidence and review upstream status, but do not change the repository's gate semantics ad hoc. If project policy changes, update the shared Trivy gate and this monitoring workflow together in a focused review.
+Build AMD64 validates the complete report against the local image ID and reports HIGH and CRITICAL findings. The Edge and Stable publishers separately require the exact candidate ID and full coverage before registry login. A critical finding, including one without a patch, stops publication pending explicit review. CI success does not provide publication approval.
 
 This monitoring workflow reads published images and reports findings. When a moving Ubuntu package revision fixes an issue, review the scan and explicitly dispatch Edge from trusted main after CI. The weekly scan does not rebuild or publish.
 
@@ -96,8 +96,8 @@ The publisher's trust order is deliberately stricter than “build then tag”:
 4. bind both local image IDs to their BuildKit indexes and verify platform, source-revision/version/channel labels and the guide;
 5. run bundled-notice checks and the exact runtime candidate smoke, Context7 isolation, `noexec` staging, browser-agent authentication and cross-service isolation suites;
 6. generate explicit SPDX JSON SBOMs from the exact candidate digests;
-7. run Trivy CRITICAL scans on the same exact candidate digests;
-8. verify the AMD64 child, SPDX and SLSA attestations in the same temporary layer export. Require a matching public source archive and no fixable critical vulnerabilities;
+7. run Trivy HIGH and CRITICAL scans on the same exact candidate digests;
+8. verify the AMD64 child, SPDX and SLSA attestations in the same temporary layer export. Require a matching public source archive and no unresolved critical vulnerabilities, including those without a fix;
 9. only then push both complete indexes under the existing commit tags. Verify the exact indexes and AMD64 children in GHCR before promoting the mutable aliases and reading back all tags.
 
 Stable uses the same local gate with the existing version, tag and acceptance checks. Both complete indexes must be readable by digest in GHCR before writing either version tag. The two content aliases are references to the same indexes. If an initial push or readback fails, inspect the revision or release tags as well as the mutable aliases before retrying. A registry write may already have exposed an index by digest.
