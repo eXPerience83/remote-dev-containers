@@ -96,7 +96,13 @@ jobs:
         raise ContractError("historical publisher must remain an inert retired workflow")
 
     edge_trigger = active(bounded(edge, "on:\n", "\npermissions:", "edge trigger"))
-    if edge_trigger.strip() != "on:\n  workflow_dispatch:":
+    if edge_trigger.strip() != """on:
+  workflow_dispatch:
+    inputs:
+      critical_review_issue:
+        description: "Optional issue for a live owner decision on this exact build"
+        required: false
+        type: string""":
         raise ContractError("Edge must have only workflow_dispatch")
     edge_guard = active(
         bounded(
@@ -126,15 +132,15 @@ jobs:
         require(publication, required, channel + " local publication gate")
         if publication.count("--publication-index") != 2 or publication.count("--expect-local-id") != 2:
             raise ContractError("both image indexes must be validated before publication")
-        for image, variable in (("base", "BASE_DIGEST"), ("remote-dev", "REMOTE_DEV_DIGEST")):
-            local = "remote-dev-base" if image == "base" else image
-            command = (
-                f"python3 scripts/validate-trivy-image-report.py trivy-publish-{image}.json \\\n"
-                f'            --publication --expect-image {local}:local --expect-local-id "${variable}" '
-                '--expect-ubuntu "$UBUNTU_VERSION"\n'
-            )
-            if publication.count(command) != 1:
-                raise ContractError(f"missing strict publication scan for {local}")
+        command = (
+            'python3 scripts/validate-trivy-image-report.py trivy-publish-base.json \\\n'
+            '            --publication --expect-image remote-dev-base:local --expect-local-id "$BASE_DIGEST" '
+            '--expect-ubuntu "$UBUNTU_VERSION" \\\n'
+            '            --runtime trivy-publish-remote-dev.json "$REMOTE_DEV_DIGEST"'
+        )
+        if (publication.count(command + "\n") != 1 or publication.count(command + " --recheck\n") != 1
+                or publication.count("CRITICAL_REVIEW_ISSUE: ${{ inputs.critical_review_issue }}") != 2):
+            raise ContractError("both image identities require strict admission and a final recheck")
         if publication.count("severity: HIGH,CRITICAL") != 2:
             raise ContractError("both publication scans must include high and critical findings")
         gates = ("scripts/validate-edge-publication-candidate.sh", "--publication-index",
@@ -149,7 +155,9 @@ jobs:
     for workflow, gate in ((edge, "Promote one scanned"), (stable_publisher, "Guard stable promotion")):
         login = workflow.find("docker/login-action@")
         if (workflow.count("docker/login-action@") != 1 or
-                not workflow.rindex("scripts/validate-trivy-image-report.py") < login < workflow.index(gate)):
+                not workflow.index("scripts/validate-trivy-image-report.py") < login < workflow.index(gate)
+                or not workflow.rindex("scripts/validate-trivy-image-report.py")
+                < workflow.index("bash scripts/promote-publication-indexes.sh")):
             raise ContractError("publisher login must follow local validation and precede registry access")
     edge_reports = active(bounded(edge, "      - name: Upload exact publication evidence\n",
                                   "      - name: Enforce critical vulnerability admission before export\n",
@@ -240,6 +248,8 @@ jobs:
     if promotion.rstrip() != r'''      - name: Promote one scanned digest to canonical stable tags
         if: steps.promotion_guard.outputs.mode == 'fresh'
         env:
+          CRITICAL_REVIEW_ISSUE: ${{ inputs.critical_review_issue }}
+          UBUNTU_VERSION: ${{ steps.versions.outputs.ubuntu_version }}
           GH_TOKEN: ${{ github.token }}
           NAMESPACE: ${{ steps.registry.outputs.namespace }}
           BASE_DIGEST: ${{ steps.base.outputs.digest }}
@@ -247,6 +257,9 @@ jobs:
         run: |
           set -euo pipefail
           jq -e '.status == "matched"' ubuntu-source-archive-comparison.json >/dev/null
+          python3 scripts/validate-trivy-image-report.py trivy-publish-base.json \
+            --publication --expect-image remote-dev-base:local --expect-local-id "$BASE_DIGEST" --expect-ubuntu "$UBUNTU_VERSION" \
+            --runtime trivy-publish-remote-dev.json "$REMOTE_DEV_DIGEST" --recheck
           python3 scripts/stable-release-policy.py --mode require-tag
           bash scripts/promote-publication-indexes.sh stable \
             "ghcr.io/${NAMESPACE}/remote-dev-base@${BASE_DIGEST}" \

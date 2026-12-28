@@ -80,6 +80,8 @@ When the managed alert opens or reopens:
 
 Build AMD64 validates the complete report against the local image ID and reports HIGH and CRITICAL findings. The Edge and Stable publishers separately require the exact candidate ID and full coverage before registry login. A critical finding, including one without a patch, stops publication pending explicit review. CI success does not provide publication approval.
 
+An owner dispatch may name a review issue using `critical_review_issue`. If either image has a critical finding, review both reports from that run and use the exact fingerprint printed by the gate. Within five minutes the owner may post an original comment `Accept CRITICAL <fingerprint> until YYYY-MM-DDTHH:MM:SSZ because <justification>` on that issue. The fingerprint binds the source, workflow, first attempt, issue, both image digests and both report hashes. Keep private details out of the issue. The gate rechecks the original comment and expiry before promotion. Omitting the issue, changing the candidate or losing the evidence blocks the critical case. All other checks still apply.
+
 This monitoring workflow reads published images and reports findings. When a moving Ubuntu package revision fixes an issue, review the scan and explicitly dispatch Edge from trusted main after CI. The weekly scan does not rebuild or publish.
 
 ## Controlled Edge security rebuilds

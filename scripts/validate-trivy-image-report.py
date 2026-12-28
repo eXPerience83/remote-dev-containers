@@ -7,7 +7,9 @@ when its enclosing scan target has a real Trivy class, type and target.
 """
 from __future__ import annotations
 import argparse
+import hashlib
 import json
+import os
 import re
 from pathlib import Path, PurePosixPath
 
@@ -184,14 +186,42 @@ def main() -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--report-only", action="store_true", help="Validate and report the exact scan")
     mode.add_argument("--publication", action="store_true", help="Require a clean critical scan before export")
+    parser.add_argument("--runtime", nargs=2, metavar=("REPORT", "IMAGE_ID"),
+                        help="Check both images in one publication decision")
+    parser.add_argument("--recheck", action="store_true", help="Verify the original approval before promotion")
     args = parser.parse_args()
     if (args.report_only or args.publication) and not (args.expect_image and args.expect_ubuntu):
         parser.error("an exact image and Ubuntu version are required")
+    if args.runtime and not (args.publication and args.expect_image == "remote-dev-base:local"):
+        parser.error("paired admission requires the exact Base and Runtime images")
+    if args.recheck and not args.runtime:
+        parser.error("recheck requires the full pair")
     try:
-        result = json.loads(args.report.read_text(encoding="utf-8"))
+        raw = args.report.read_bytes()
+        result = json.loads(raw)
         fixable, unfixed = validate(result, args.expect_image, args.expect_ubuntu, args.expect_local_id,
                                     include_high=args.report_only or args.publication)
-    except (OSError, ValueError, UnicodeError) as exc:
+        if args.runtime:
+            peer = Path(args.runtime[0]).read_bytes()
+            peer_fixed, peer_unfixed = validate(json.loads(peer), "remote-dev:local",
+                                                 args.expect_ubuntu, args.runtime[1], include_high=True)
+            fixable += peer_fixed
+            unfixed += peer_unfixed
+            issue = os.environ.get("CRITICAL_REVIEW_ISSUE", "")
+            receipt_exists = args.recheck and (Path(os.environ["RUNNER_TEMP"]) / "critical-admission.json").exists()
+            if receipt_exists or (issue and (fixable or unfixed)):
+                if not re.fullmatch(r"[1-9][0-9]*", issue):
+                    raise ValueError("Invalid review issue")
+                from critical_admission import approve
+                images = {
+                    "base": [args.expect_local_id, hashlib.sha256(raw).hexdigest()],
+                    "runtime": [args.runtime[1], hashlib.sha256(peer).hexdigest()],
+                }
+                approve("eXPerience83/remote-dev-containers",
+                        ("publish-edge-amd64.yml", "release-stable-amd64.yml"),
+                        os.environ["GITHUB_SHA"], images, issue=issue, recheck=args.recheck)
+                return 0
+    except (OSError, ValueError, UnicodeError, KeyError, TypeError) as exc:
         print("ERROR: incomplete or invalid Trivy scan: " + str(exc))
         return 1
     print(f"Trivy report validated: fixable CRITICAL={fixable}; without fix={unfixed}")

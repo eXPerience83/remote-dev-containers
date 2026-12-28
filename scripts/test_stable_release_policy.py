@@ -79,10 +79,11 @@ class ContractTests(unittest.TestCase):
                              ("--publication --expect-image", "--report-only --expect-image"),
                              ("severity: HIGH,CRITICAL", "severity: HIGH"),
                              ('--expect-local-id "$BASE_DIGEST"', '--expect-local-id "$REMOTE_DEV_DIGEST"'),
+                             ("--recheck", "--skip-recheck"),
                              ("--expect-local-id", "--ignore-id"), ("--base-index", "--ignore-base"),
                              ("sbom: true", "sbom: false"), ("provenance: mode=max", "provenance: false"),
                              ('            "$PROJECT_VERSION"\n', '            "$PROJECT_VERSION" || true\n'),
-                             ('--expect-ubuntu "$UBUNTU_VERSION"\n', '--expect-ubuntu "$UBUNTU_VERSION" || true\n'),
+                             ('--expect-ubuntu "$UBUNTU_VERSION"', '--expect-ubuntu "$UBUNTU_VERSION" || true'),
                              ("ubuntu-source-archive-comparison.json >/dev/null\n",
                               "ubuntu-source-archive-comparison.json >/dev/null || true\n"),
                              ("          jq -e '.status == ", "          echo '.status == ")):

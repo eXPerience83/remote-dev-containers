@@ -203,6 +203,70 @@ def test_real_trivy_report_gate() -> None:
         check(result.returncode != 0, "incomplete scan treated as informational")
 
 
+def test_expiring_image_admission():
+    import os
+    from datetime import datetime, timedelta, timezone
+    from unittest.mock import patch
+
+    import critical_admission as gate
+
+    repo = "eXPerience83/fixture"
+    source = "a" * 40
+    workflow = f"{repo}/.github/workflows/publish.yml@refs/heads/main"
+    images = {"candidate": ["sha256:" + "b" * 64, "c" * 64]}
+    scope = {"repository": repo, "workflow": workflow, "policy": source, "source": source,
+             "run": "123", "attempt": 1, "issue": "9", "images": images}
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    expiry = (now + timedelta(minutes=5)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    digest = gate.fingerprint(scope)
+    comment = {
+        "id": 42, "user": {"id": gate.OWNER_ID, "login": gate.OWNER, "type": "User"},
+        "author_association": "OWNER", "issue_url": f"https://api.github.com/repos/{repo}/issues/9",
+        "body": f"Accept CRITICAL {digest} until {expiry} because synthetic test",
+        "created_at": now.isoformat(), "updated_at": now.isoformat(),
+    }
+
+    def run(candidate=images, *, recheck=True):
+        gate.approve(repo, ("publish.yml",), source, candidate, issue="9", recheck=recheck)
+
+    def rejected(call):
+        try:
+            call()
+        except ValueError:
+            return
+        raise AssertionError("Unexpected approval")
+
+    with tempfile.TemporaryDirectory() as directory:
+        env = {
+            "RUNNER_TEMP": directory, "GITHUB_REPOSITORY": repo, "GITHUB_WORKFLOW_REF": workflow,
+            "GITHUB_WORKFLOW_SHA": source, "GITHUB_SHA": source, "GITHUB_RUN_ID": "123",
+            "GITHUB_RUN_ATTEMPT": "1", "GITHUB_ACTOR": gate.OWNER, "GITHUB_ACTOR_ID": str(gate.OWNER_ID),
+            "GITHUB_TRIGGERING_ACTOR": gate.OWNER, "GITHUB_EVENT_NAME": "workflow_dispatch",
+            "GITHUB_REF": "refs/heads/main",
+        }
+        with patch.dict(os.environ, env, clear=True), patch.object(gate, "read_comments") as read:
+            read.return_value = [comment, comment]
+            rejected(lambda: run(recheck=False))
+            read.return_value = [comment]
+            run(recheck=False)
+            read.return_value = comment
+            run()
+            for changed in ({"candidate": ["sha256:" + "d" * 64, "c" * 64]},
+                            {"candidate": ["sha256:" + "b" * 64, "d" * 64]}):
+                rejected(lambda changed=changed: run(changed))
+            for key, value in (("GITHUB_RUN_ATTEMPT", "2"), ("GITHUB_RUN_ID", "124"),
+                               ("GITHUB_ACTOR_ID", "0"), ("GITHUB_REF", "refs/heads/other")):
+                with patch.dict(os.environ, {key: value}):
+                    rejected(run)
+            for changed in ({"user": {**comment["user"], "id": 0}}, {"updated_at": expiry},
+                            {"body": comment["body"] + "."}, {"issue_url": "other"}):
+                read.return_value = {**comment, **changed}
+                rejected(run)
+            rejected(lambda: gate.decision(comment, digest, datetime.fromisoformat(expiry)))
+            rejected(lambda: gate.decision({**comment, "body": comment["body"].split(" because")[0]}, digest, now))
+
+
 if __name__ == "__main__":
     test_real_trivy_report_gate()
+    test_expiring_image_admission()
     print("PASS: Trivy reports bind to the scanned image and enforce candidate coverage")

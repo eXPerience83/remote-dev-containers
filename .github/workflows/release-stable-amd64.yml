@@ -3,6 +3,10 @@ name: Release Stable AMD64
 on:
   workflow_dispatch:
     inputs:
+      critical_review_issue:
+        description: "Optional issue for a live owner decision on this exact build"
+        required: false
+        type: string
       release_ref:
         description: "Branch, tag, or full commit SHA resolving to current main. Leave empty for the current main commit."
         required: false
@@ -362,15 +366,15 @@ jobs:
 
       - name: Enforce critical vulnerability admission before export
         env:
+          CRITICAL_REVIEW_ISSUE: ${{ inputs.critical_review_issue }}
           BASE_DIGEST: ${{ steps.base.outputs.digest }}
           REMOTE_DEV_DIGEST: ${{ steps.runtime.outputs.digest }}
           UBUNTU_VERSION: ${{ steps.versions.outputs.ubuntu_version }}
         run: |
           set -euo pipefail
           python3 scripts/validate-trivy-image-report.py trivy-publish-base.json \
-            --publication --expect-image remote-dev-base:local --expect-local-id "$BASE_DIGEST" --expect-ubuntu "$UBUNTU_VERSION"
-          python3 scripts/validate-trivy-image-report.py trivy-publish-remote-dev.json \
-            --publication --expect-image remote-dev:local --expect-local-id "$REMOTE_DEV_DIGEST" --expect-ubuntu "$UBUNTU_VERSION"
+            --publication --expect-image remote-dev-base:local --expect-local-id "$BASE_DIGEST" --expect-ubuntu "$UBUNTU_VERSION" \
+            --runtime trivy-publish-remote-dev.json "$REMOTE_DEV_DIGEST"
 
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
@@ -395,6 +399,8 @@ jobs:
       - name: Promote one scanned digest to canonical stable tags
         if: steps.promotion_guard.outputs.mode == 'fresh'
         env:
+          CRITICAL_REVIEW_ISSUE: ${{ inputs.critical_review_issue }}
+          UBUNTU_VERSION: ${{ steps.versions.outputs.ubuntu_version }}
           GH_TOKEN: ${{ github.token }}
           NAMESPACE: ${{ steps.registry.outputs.namespace }}
           BASE_DIGEST: ${{ steps.base.outputs.digest }}
@@ -402,6 +408,9 @@ jobs:
         run: |
           set -euo pipefail
           jq -e '.status == "matched"' ubuntu-source-archive-comparison.json >/dev/null
+          python3 scripts/validate-trivy-image-report.py trivy-publish-base.json \
+            --publication --expect-image remote-dev-base:local --expect-local-id "$BASE_DIGEST" --expect-ubuntu "$UBUNTU_VERSION" \
+            --runtime trivy-publish-remote-dev.json "$REMOTE_DEV_DIGEST" --recheck
           python3 scripts/stable-release-policy.py --mode require-tag
           bash scripts/promote-publication-indexes.sh stable \
             "ghcr.io/${NAMESPACE}/remote-dev-base@${BASE_DIGEST}" \
