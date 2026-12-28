@@ -64,9 +64,12 @@ def validate(request, run, main, observed_images, observed_sha256, *, observed_p
             "Stale publication")
     require(re.fullmatch("[a-f0-9]{40}", request.revision)
             and request.revision == run["head_sha"] == main, "Main changed")
-    require(len(request.images) == (2 if request.consumer == "Remote" else 1)
+    # Historical Remote requests bind Base and Runtime, current ones Runtime only.
+    require(isinstance(request.images, tuple)
+            and len(request.images) in ((1, 2) if request.consumer == "Remote" else (1,))
             and observed_images == request.images and all(
-                re.fullmatch("sha256:[a-f0-9]{64}", digest) for digest in request.images),
+                isinstance(digest, str) and re.fullmatch("sha256:[a-f0-9]{64}", digest)
+                for digest in request.images),
             "Candidate changed")
     require(re.fullmatch("[a-f0-9]{64}", request.policy_sha256) and request.policy_sha256 == observed_policy
             and re.fullmatch("[a-f0-9]{64}", request.candidate_sha256)

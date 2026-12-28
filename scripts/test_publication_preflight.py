@@ -116,6 +116,16 @@ class Preflight(TestCase):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 self.assess(run={**self.run_data, key: val})
 
+    def test_single_runtime_binds_the_entire_request(self):
+        req = replace(self.request, images=self.request.images[-1:])
+        self.assertEqual(self.assess(request=req, images=req.images, catalog=self.approved)[0],
+                         "revalidate-all-publication-gates")
+        for images in ((), self.request.images, self.request.images[:1], ("invalid",)):
+            with self.assertRaises(ValueError):
+                self.assess(request=req, images=images)
+        with self.assertRaises(ValueError):
+            self.assess(request=req, images=req.images, outstanding=self.pending)
+
     def test_remote_stable_requires_accepted_edge(self):
         req = replace(self.request, channel="stable")
         run = {**self.run_data, "path": ".github/workflows/release-stable-amd64.yml",
