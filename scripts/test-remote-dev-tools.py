@@ -26,6 +26,7 @@ class Tools(unittest.TestCase):
         self.root = self.state / "remote-dev-go"
         self.config = SCRIPT.resolve().parents[1] / "config/toolchains/go"
         env = patch.dict(os.environ, {"REMOTE_DEV_ROLE": "codex",
+                                      "TMPDIR": str(self.scratch),
                                       "REMOTE_DEV_ENABLE_EXPERIMENTAL_ANTIGRAVITY": "1"})
         env.start()
         self.addCleanup(env.stop)
@@ -227,6 +228,7 @@ class Tools(unittest.TestCase):
                 self.command("go", "version")
                 self.assertEqual(run.call_args.kwargs["env"]["GOWORK"], str(project / "go.work"))
                 self.assertEqual(run.call_args.kwargs["env"]["GOTOOLCHAIN"], "local")
+                self.assertEqual(run.call_args.kwargs["env"]["TMPDIR"], str(self.scratch))
             (nested / ".go-version").write_text("1.27.5\n")
             with self.assertRaisesRegex(ValueError, "Conflicting"):
                 tools.project_version(nested, "1.27.5")
