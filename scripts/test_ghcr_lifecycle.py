@@ -815,6 +815,27 @@ class GhcrLifecycleTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             lc.parse_inventory_details([[{"id": i, "name": digest(str(i)), "metadata": {"container": {"tags": []}}} for i in range(1, 102)]])
 
+    def test_manual_plan_is_bound_to_both_revisions_and_does_not_expand_base(self):
+        manual = "a" * 40
+        rows = [{"package": "remote-dev-base", "version_id": 1, "digest": digest("base")},
+                {"package": "remote-dev", "version_id": 2, "digest": digest("runtime")}]
+        plan = dict(simulation_only=True, revision=manual, base_retirement_scope=[],
+                    retention_policy={"grace_hours": None, "edge_count": 2}, candidates=rows,
+                    hypothetical_external_confirmation=False, summary={pkg: {"graph_complete": True}
+                                                                          for pkg in planner.PACKAGES})
+        with mock.patch.object(planner, "run_lifecycle_plan",
+                               side_effect=lambda *a, **k: (dict(plan, retention_policy=plan["retention_policy"].copy()),
+                                                            {}, {}, {}, {})):
+            approved, *_ = planner.maintenance_plan({}, manual)
+            self.assertEqual(approved["retention_policy"]["main"], retirement.MAIN_SHA)
+            self.assertEqual(approved["base_retirement_scope"], [{"version_id": 1, "digest": digest("base")}])
+            self.assertNotIn("plan_sha256", plan)
+            with self.assertRaises(ValueError):
+                planner.maintenance_plan({}, "b" * 40)
+            plan["retention_policy"]["grace_hours"] = 720
+            with self.assertRaises(ValueError):
+                planner.maintenance_plan({}, manual)
+
     def test_inventory_drift_and_ghost_run_state_change_stop(self):
         orphan = 47900148398
         def fake_read_json(argv, timeout, label):
@@ -837,7 +858,7 @@ class GhcrLifecycleTests(unittest.TestCase):
               mock.patch.object(planner, "owner_context", return_value="a" * 40),
               mock.patch.object(planner, "quiet"),
               mock.patch.object(planner, "inventory", side_effect=[pages, pages, pages2]),
-              mock.patch.object(planner, "run_lifecycle_plan", return_value=(plan, {pkg: r1 for pkg in planner.PACKAGES}))):
+              mock.patch.object(planner, "maintenance_plan", return_value=(plan, {pkg: r1 for pkg in planner.PACKAGES}))):
             self.assertEqual(planner.main(), 1)
 
     def test_determinism_csv_export_and_read_only_apply_block(self):

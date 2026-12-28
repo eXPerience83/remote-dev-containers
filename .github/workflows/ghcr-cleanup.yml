@@ -1,6 +1,6 @@
 name: GHCR cleanup
 
-# Manual preview by default. Apply is owner-dispatched and processes Runtime before recalculating Base.
+# One-off owner maintenance. The default preview is read-only.
 on:
   workflow_dispatch:
     inputs:
@@ -9,7 +9,7 @@ on:
         type: boolean
         default: true
       retirement_mode:
-        description: Preview, diagnostic, or authorized lifecycle retirement
+        description: Preview, diagnostic or separately approved one-off retirement
         type: choice
         options:
           - preview
@@ -17,15 +17,15 @@ on:
           - apply
         default: preview
       preview_run:
-        description: Successful owner preview run ID for this exact main revision
+        description: Successful preview of this maintenance revision
         type: string
         default: ''
       approved_plan:
-        description: Exact SHA-256 from the successful preview
+        description: Reviewed plan SHA-256
         type: string
         default: ''
       external_refs_reviewed:
-        description: I confirmed external references, pins, legal evidence and paused publishers
+        description: "I reviewed the exact channel plan and confirmed exclusive maintenance"
         type: boolean
         default: false
 
@@ -37,7 +37,7 @@ concurrency:
 
 jobs:
   package-access:
-    if: github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    if: github.ref == 'refs/heads/maintenance/ghcr-channels-20261228' && github.actor_id == '16572400' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
@@ -96,8 +96,7 @@ jobs:
           fi
           echo "Package read access OK; write/admin access and retirement remain unverified."
 
-      - name: Checkout trusted main source
-        if: inputs.retirement_mode != 'apply'
+      - name: Checkout exact read-only maintenance revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -143,7 +142,7 @@ jobs:
 
   retirement-apply:
     needs: package-access
-    if: github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && github.run_attempt == 1 && inputs.retirement_mode == 'apply' && inputs.external_refs_reviewed && inputs.runtime_reference_review
+    if: github.ref == 'refs/heads/maintenance/ghcr-channels-20261228' && github.actor_id == '16572400' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && github.run_attempt == 1 && inputs.retirement_mode == 'apply' && inputs.external_refs_reviewed && inputs.runtime_reference_review
     runs-on: ubuntu-latest
     timeout-minutes: 360
     permissions:
@@ -151,7 +150,7 @@ jobs:
       actions: read
       packages: write
     steps:
-      - name: Checkout trusted main source
+      - name: Checkout exact maintenance revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
