@@ -277,7 +277,7 @@ def update_all(root, role, active, *, apply):
                else "/usr/local/bin/remote-dev-antigravity")
     status = subprocess.run([manager, "status", "--menu"], capture_output=True, text=True, timeout=30)
     prefix = "Codex runtime: " if role == "codex" else "Antigravity: "
-    installed = re.fullmatch(re.escape(prefix) + r"\d+\.\d+\.\d+ \(.*\)", status.stdout.strip())
+    installed = re.fullmatch(re.escape(prefix) + r"(\d+\.\d+\.\d+) \(.*\)", status.stdout.strip())
     absent = status.stdout.startswith("Codex: bundled ") if role == "codex" else (
         status.stdout.strip() == "Antigravity: not installed")
     inactive = role == "codex" and re.fullmatch(
@@ -287,7 +287,7 @@ def update_all(root, role, active, *, apply):
     if failed:
         print(f"{role}: unavailable or damaged; inspect before retrying")
     elif installed:
-        print(f"{role}: check for a compatible update through the existing manager")
+        print(f"{role}: {installed.group(1)} active; check for a compatible update through the existing manager")
     elif inactive:
         print("Codex: bundled version active; optional runtime skipped")
     else:
@@ -297,7 +297,7 @@ def update_all(root, role, active, *, apply):
     if active and active != LATEST:
         print(f"Go: {active} -> {LATEST}")
     else:
-        print("Go: already current" if active else "Go: not installed; skipped")
+        print(f"Go: {active} already current" if active else "Go: not installed; skipped")
     if not apply:
         return int(failed)
     if active and active != LATEST:
@@ -307,7 +307,11 @@ def update_all(root, role, active, *, apply):
             print(f"Go update failed: {error}", file=sys.stderr)
             failed = True
     if installed and not status.returncode:
-        result = subprocess.run([manager, "update", "--yes"], check=False)
+        try:
+            result = subprocess.run([manager, "update", "--yes"], check=False)
+        except OSError as error:
+            print(f"{role}: update failed: {error}", file=sys.stderr)
+            return 1
         if result.returncode in (130, -2):
             return 130
         print(f"{role}: {'failed' if result.returncode else 'completed'}")
