@@ -126,6 +126,17 @@ jobs:
         require(publication, required, channel + " local publication gate")
         if publication.count("--publication-index") != 2 or publication.count("--expect-local-id") != 2:
             raise ContractError("both image indexes must be validated before publication")
+        for image, variable in (("base", "BASE_DIGEST"), ("remote-dev", "REMOTE_DEV_DIGEST")):
+            local = "remote-dev-base" if image == "base" else image
+            command = (
+                f"python3 scripts/validate-trivy-image-report.py trivy-publish-{image}.json \\\n"
+                f'            --publication --expect-image {local}:local --expect-local-id "${variable}" '
+                '--expect-ubuntu "$UBUNTU_VERSION"\n'
+            )
+            if publication.count(command) != 1:
+                raise ContractError(f"missing strict publication scan for {local}")
+        if publication.count("severity: HIGH,CRITICAL") != 2:
+            raise ContractError("both publication scans must include high and critical findings")
         gates = ("scripts/validate-edge-publication-candidate.sh", "--publication-index",
                  "scripts/check-ubuntu-source-archive.py", "scripts/validate-trivy-image-report.py",
                  "ubuntu-source-archive-comparison.json >/dev/null")
@@ -141,7 +152,7 @@ jobs:
                 not workflow.rindex("scripts/validate-trivy-image-report.py") < login < workflow.index(gate)):
             raise ContractError("publisher login must follow local validation and precede registry access")
     edge_reports = active(bounded(edge, "      - name: Upload exact publication evidence\n",
-                                  "      - name: Enforce no fixable critical vulnerabilities\n",
+                                  "      - name: Enforce critical vulnerability admission before export\n",
                                   "edge reports"))
     require(edge_reports, ("          name: edge-publication-reports-${{ github.run_attempt }}\n",),
             "attempt-specific Edge reports")

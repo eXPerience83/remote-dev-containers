@@ -76,6 +76,9 @@ class ContractTests(unittest.TestCase):
             path = ".github/workflows/" + name
             workflow = (root / path).read_text(encoding="utf-8")
             for old, new in (("push=false", "push=true"), ("--publication-index", "--ignore-index"),
+                             ("--publication --expect-image", "--report-only --expect-image"),
+                             ("severity: HIGH,CRITICAL", "severity: HIGH"),
+                             ('--expect-local-id "$BASE_DIGEST"', '--expect-local-id "$REMOTE_DEV_DIGEST"'),
                              ("--expect-local-id", "--ignore-id"), ("--base-index", "--ignore-base"),
                              ("sbom: true", "sbom: false"), ("provenance: mode=max", "provenance: false"),
                              ('            "$PROJECT_VERSION"\n', '            "$PROJECT_VERSION" || true\n'),
