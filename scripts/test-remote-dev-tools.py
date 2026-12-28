@@ -105,6 +105,27 @@ class Tools(unittest.TestCase):
         self.assertIn("active: 1.27.5", self.command("status"))
         self.assertEqual(damaged.read_text(), "changed")
 
+    def test_single_version_repair_is_explicit_and_preserves_damaged_bytes(self):
+        with patch.object(tools.subprocess, "run", self.fixture):
+            self.command("install", "1.27.5")
+        binary = self.root / "1.27.5/go/bin/go"
+        binary.write_text("changed")
+        with patch.object(tools.subprocess, "run", side_effect=AssertionError):
+            with self.assertRaisesRegex(ValueError, "previous"):
+                self.command("recover")
+        with patch.object(tools.subprocess, "run", side_effect=OSError("offline")):
+            with self.assertRaisesRegex(OSError, "offline"):
+                self.command("recover", "--reinstall")
+        self.assertEqual(binary.read_text(), "changed")
+        self.assertFalse(list(self.root.glob(".quarantine-*")))
+        with patch.object(tools.subprocess, "run", self.fixture):
+            self.command("recover", "--reinstall")
+        saved, = self.root.glob(".quarantine-*/1.27.5/go/bin/go")
+        self.assertEqual(saved.read_text(), "changed")
+        self.assertIn("active: 1.27.5", self.command("status"))
+        with self.assertRaisesRegex(ValueError, "already verified"):
+            self.command("recover", "--reinstall")
+
     def test_batch_does_not_report_damaged_go_as_current(self):
         with patch.object(tools.subprocess, "run", self.fixture):
             self.command("install", "1.27.5")

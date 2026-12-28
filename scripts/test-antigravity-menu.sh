@@ -344,14 +344,14 @@ cat >"$bin_dir/remote-dev-tools" <<'TOOLS'
 printf 'tools %s\n' "$*"
 TOOLS
 chmod 0755 "$bin_dir/remote-dev-tools"
-printf '5\n5\n1\n\n9\nn\n0\n0\n0\n' | env -u REMOTE_DEV_ANTIGRAVITY_APPROVAL_MODE \
+printf '5\n5\n1\n\n9\nn\n10\nn\n0\n0\n0\n' | env -u REMOTE_DEV_ANTIGRAVITY_APPROVAL_MODE \
   PATH="$bin_dir:$PATH" WORKSPACE="$workdir/workspace" \
   REMOTE_DEV_MENU_INVOCATIONS="$invocations" REMOTE_DEV_MENU_PRESET_STATE="$preset_state" \
   REMOTE_DEV_MENU_HARDENING_CALLS="$hardening_calls" \
   timeout --foreground 30s "$fixture_menu" >"$output" 2>&1
 grep -Fxq 'tools status' "$output"
 grep -Fxq 'tools plan' "$output"
-if grep -Fq 'tools update-all' "$output"; then exit 1; fi
+if grep -Eq '^tools (update-all|recover)' "$output"; then exit 1; fi
 [[ "$(wc -l <"$hardening_calls")" == 1 ]]
 rm -f "$hardening_calls"
 

@@ -994,6 +994,7 @@ Remote Dev — ${role} — Optional tools
 7) Remove a Go version
 8) Clean Go cache and staging
 9) Update eligible installed tools...
+10) Reinstall damaged Go without a previous version (network)
 0) Back
 MENU
     read -r -p "> " choice || return 0
@@ -1012,6 +1013,7 @@ MENU
       5) action=rollback ;;
       6) action=recover ;;
       8) action=clean ;;
+      10) action=recover; args=(--reinstall) ;;
       9)
         if ! /usr/local/bin/remote-dev-tools plan; then
           pause_for_menu "Press Enter to return to Optional tools..."

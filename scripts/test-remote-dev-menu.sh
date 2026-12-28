@@ -503,10 +503,10 @@ cat >"$bin_dir/remote-dev-tools" <<'TOOLS'
 printf 'tools %s\n' "$*"
 TOOLS
 chmod 0755 "$bin_dir/remote-dev-tools"
-run_menu __unset__ $'5\n5\n1\n\n3\n1.27.5\nn\n9\nn\n0\n0\n0\n' "$output"
+run_menu __unset__ $'5\n5\n1\n\n3\n1.27.5\nn\n9\nn\n10\nn\n0\n0\n0\n' "$output"
 grep -Fxq 'tools status' "$output"
 grep -Fxq 'tools plan' "$output"
-if grep -Eq '^tools (update-all|install)' "$output"; then exit 1; fi
+if grep -Eq '^tools (update-all|install|recover)' "$output"; then exit 1; fi
 run_menu __unset__ $'5\n0\n0\n' "$output"
 assert_file_lines "$runtime_invocations" 'cancelled manage menu'
 assert_hardening_count 0

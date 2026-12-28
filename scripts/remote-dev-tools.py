@@ -106,10 +106,19 @@ def raise_io(error):
     raise error
 
 
-def install(root, version):
+def quarantine(root, version):
+    damaged = root / version
+    directory(damaged)
+    target = Path(tempfile.mkdtemp(prefix=".quarantine-", dir=root))
+    damaged.rename(target / version)
+    print(f"Damaged Go {version} isolated at {target}")
+
+
+def install(root, version, *, repair=False):
     name, checksum = locked_release(version)
     destination = root / version
-    require(not destination.exists() and not destination.is_symlink(), "Version already present")
+    if not repair:
+        require(not destination.exists() and not destination.is_symlink(), "Version already present")
     with tempfile.TemporaryDirectory(prefix=".install-", dir=root) as temp:
         stage = Path(temp)
         (stage / ".remote-dev-stage").write_text("go\n")
@@ -133,6 +142,9 @@ def install(root, version):
         bundle.mkdir(mode=0o700)
         tool.rename(bundle / "go")
         (stage / "receipt.json").rename(bundle / "receipt.json")
+        # A failed download or verification must leave the original intact.
+        if repair and (destination.exists() or destination.is_symlink()):
+            quarantine(root, version)
         bundle.rename(destination)
 
 
@@ -283,7 +295,7 @@ def update_all(root, role, active, *, apply):
     return int(failed)
 
 
-def operate(root, role, action, version, args):
+def operate(root, role, action, version, args, *, reinstall=False):
     active, previous = selection(root, role)
     if action == "status":
         print(f"Go | image: absent | active: {active or 'none'} | previous: {previous or 'none'}")
@@ -302,8 +314,8 @@ def operate(root, role, action, version, args):
             print(f"Go cache: {int(size)} allocated bytes at {cache}")
         if any(root.glob(".install-*")):
             print("Incomplete staging detected; inspect before explicit cleanup")
-        for quarantine in sorted(root.glob(".quarantine-*")):
-            print(f"Quarantined Go files: {quarantine}")
+        for path in sorted(root.glob(".quarantine-*")):
+            print(f"Quarantined Go files: {path}")
         return 0
     if action == "go":
         status = run_go(root, active, args)
@@ -323,6 +335,18 @@ def operate(root, role, action, version, args):
         if not (root / version).exists():
             install(root, version)
         activate(root, role, version, active)
+    elif action == "recover" and reinstall:
+        require(active and not previous, "Use offline recovery when a previous version exists")
+        if (root / active).exists() or (root / active).is_symlink():
+            directory(root / active)
+            try:
+                verify(root, active)
+            except (ValueError, KeyError, TypeError, OSError):
+                pass
+            else:
+                raise ValueError("The active version is already verified")
+        install(root, active, repair=True)
+        verify(root, active)
     elif action in ("rollback", "recover"):
         require(previous, "No previous version")
         if action == "rollback":
@@ -335,9 +359,7 @@ def operate(root, role, action, version, args):
             try:
                 verify(root, active)
             except (ValueError, KeyError, TypeError, OSError):
-                quarantine = Path(tempfile.mkdtemp(prefix=".quarantine-", dir=root))
-                (root / active).rename(quarantine / active)
-                print(f"Damaged Go {active} isolated at {quarantine}")
+                quarantine(root, active)
         activate(root, role, previous, active if action == "rollback" else None)
     elif action == "remove":
         verify(root, version)
@@ -366,8 +388,10 @@ def operate(root, role, action, version, args):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
-    for action in ("status", "available", "update", "rollback", "recover", "clean", "plan"):
+    for action in ("status", "available", "update", "rollback", "clean", "plan"):
         commands.add_parser(action)
+    commands.add_parser("recover").add_argument("--reinstall", action="store_true",
+                                                help="Download the active lock again when no previous version exists")
     commands.add_parser("update-all").add_argument("--yes", action="store_true", required=True)
     for action in ("install", "remove"):
         commands.add_parser(action).add_argument("version", choices=VERSIONS)
@@ -400,7 +424,8 @@ def main(argv=None):
         fcntl.flock(fd, mode | fcntl.LOCK_NB)
         if opts.action == "go":
             require(opts.args, "Specify a Go command")
-        return operate(root, role, opts.action, getattr(opts, "version", None), getattr(opts, "args", []))
+        return operate(root, role, opts.action, getattr(opts, "version", None), getattr(opts, "args", []),
+                       reinstall=getattr(opts, "reinstall", False))
     finally:
         os.close(fd)
 
