@@ -29,7 +29,7 @@ class Tools(unittest.TestCase):
                                       "REMOTE_DEV_ENABLE_EXPERIMENTAL_ANTIGRAVITY": "1"})
         env.start()
         self.addCleanup(env.stop)
-        constants = patch.multiple(tools, STATE=self.state, LOCKS=self.config)
+        constants = patch.multiple(tools, STATE_ROOT=self.scratch, STATE=self.state, LOCKS=self.config)
         constants.start()
         self.addCleanup(constants.stop)
         self.addCleanup(os.umask, os.umask(0o077))
@@ -51,6 +51,12 @@ class Tools(unittest.TestCase):
         (path / "VERSION").write_text("go" + version + "\n")
         (path / "bin/go").write_text("fixture")
         (path / "bin/go").chmod(0o700)
+
+    def test_reject_symlinked_state_ancestor(self):
+        self.state.rename(self.scratch / "real")
+        self.state.symlink_to(self.scratch / "real")
+        with self.assertRaisesRegex(ValueError, "directory"):
+            tools.main(["status"])
 
     def test_passive_and_role_isolation(self):
         with patch.object(tools.urllib.request, "urlopen", side_effect=AssertionError):

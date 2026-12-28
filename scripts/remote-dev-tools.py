@@ -16,7 +16,8 @@ import tempfile
 import tomllib
 import urllib.request
 
-STATE = Path("/root/.local/state/mise")
+STATE_ROOT = Path("/root")
+STATE = STATE_ROOT / ".local/state/mise"
 LOCKS = Path("/usr/share/remote-dev/toolchains/go")
 MISE = Path("/usr/local/bin/mise")
 VERSIONS = ("1.27.4", "1.27.5")
@@ -335,7 +336,12 @@ def main(argv=None):
         available()
         return 0
     os.umask(0o077)
-    for parent in (*reversed(STATE.parents), STATE):
+    # Validate the role-owned tree. System ancestors above the role root
+    # can be owned by a different account on a non-root CI test runner.
+    parent = STATE_ROOT
+    directory(parent)
+    for part in STATE.relative_to(STATE_ROOT).parts:
+        parent /= part
         directory(parent)
     root = STATE / "remote-dev-go"
     if opts.action in ("plan", "update-all") and not root.exists() and not root.is_symlink():
