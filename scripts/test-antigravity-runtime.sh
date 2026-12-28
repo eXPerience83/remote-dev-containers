@@ -80,6 +80,10 @@ while (( $# )); do
     *) shift ;;
   esac
 done
+if [[ -z "$output" && -n "${REMOTE_DEV_TEST_METADATA:-}" ]]; then
+  cat "$REMOTE_DEV_TEST_METADATA"
+  exit 0
+fi
 [[ -n "$output" ]] || { echo 'fixture curl received no output path' >&2; exit 2; }
 [[ -z "${REMOTE_DEV_TEST_CURL_MARKER:-}" ]] || : >"$REMOTE_DEV_TEST_CURL_MARKER"
 cp -- "${REMOTE_DEV_TEST_INSTALLER_FIXTURE:?fixture installer is required}" "$output"
@@ -292,6 +296,14 @@ vendor_invocation_log="$temporary/vendor-invocations.log"
 make_payload "$payload_v1" '1.0.0'
 make_installer "$installer_v1" "$payload_v1"
 write_evidence "$installer_v1" "$payload_v1" '1.0.0'
+
+export REMOTE_DEV_TEST_METADATA="$temporary/metadata.json"
+jq -n '{version:"1.2.3",url:"https://storage.googleapis.com/antigravity-public/antigravity-cli/1.2.3-1/linux-x64/cli_linux_x64.tar.gz",sha512:("a"*128)}' >"$REMOTE_DEV_TEST_METADATA"
+[[ "$(bash "$MANAGER" available)" == 'Antigravity candidate: 1.2.3 (Linux AMD64, provider metadata only)' ]]
+[[ ! -e "$BINARY" && ! -e "$MANIFEST" ]]
+echo '{"version":"1.2.3"}' >"$REMOTE_DEV_TEST_METADATA"
+expect_failure bash "$MANAGER" available
+unset REMOTE_DEV_TEST_METADATA
 
 test "$(bash "$MANAGER" verify)" = \
   'Antigravity runtime full integrity: not applicable (not installed)' \
