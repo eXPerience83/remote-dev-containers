@@ -1,5 +1,9 @@
 # GHCR lifecycle review
 
+The weekly diagnostic uses read-only permissions and the effective policy. It
+reports Runtime totals, without publishing private evidence or approval markers.
+It cannot replace the independent owner preview or the manual authorization.
+
 The owner-only workflow produces a read-only lifecycle review. Its public artifact
 contains aggregate counts and the plan hash only; the full JSON and CSV contain
 private Base metadata and belong in owner-restricted storage. The hash identifies
