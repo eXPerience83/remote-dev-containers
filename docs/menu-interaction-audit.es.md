@@ -19,6 +19,7 @@ Seguimiento: issue #357. Motivación: en TrueNAS Edge la **misma opción 2 Test 
 | 5 Manage → 1 | Actualizar Codex oficial | Instalar AGY solo si ausente | Gestores oficiales, confirmación propia y controles de integridad |
 | 5 → 2 | Eliminar actualización Codex / fallback | Actualizar AGY instalado o dañado | `y/N` de backend; estado desconocido bloquea |
 | 5 → 3 | Login Codex por código | Información del login nativo AGY | Diferencia justificada; AGY no inicia sesión desde el menú |
+| 5 → 6 | Consultar metadatos de la versión oficial | Consultar el manifiesto Linux AMD64 de Google | Red a petición, sin instalación |
 | 5 → 0 Back | Sin cambios | Igual | Principal |
 | 6 MCP → 1 Context7 | Gestor de Codex | Gestor de AGY | Opciones 1–5 y 0 compartidas; credenciales privadas de cada agente |
 | Context7 → 1 Estado/diagnóstico | Status y plan offline | Igual | Sin red ni modificación; Enter para volver |

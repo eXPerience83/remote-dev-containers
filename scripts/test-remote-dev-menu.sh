@@ -197,7 +197,7 @@ case "${1:-}" in
     [[ "${2:-}" == --menu ]] || exit 2
     printf '%s\n' 'Codex: bundled 0.147.0'
     ;;
-  update|remove)
+  update|remove|available)
     printf '%s\n' "$1" >> "$REMOTE_DEV_MENU_RUNTIME_INVOCATIONS"
     ;;
   *) exit 2 ;;
@@ -268,6 +268,7 @@ cat > "$bin_dir/remote-dev-version" <<'VERSION'
 #!/usr/bin/env bash
 set -euo pipefail
 case "${1:-}" in
+  --tools) echo "Offline tools for $REMOTE_DEV_ROLE" ;;
   --check) exit 0 ;;
   --menu)
     printf '%s\n' \
@@ -391,6 +392,7 @@ sed \
   -e "s|/usr/local/bin/remote-dev-context7|$context7_manager|g" \
   -e "s|/usr/local/bin/secure-persistent-state|$secure_state|g" \
   -e "s|/usr/local/bin/remote-dev-doctor|$bin_dir/remote-dev-doctor|g" \
+  -e "s|/usr/local/bin/remote-dev-version|$bin_dir/remote-dev-version|g" \
   -e "s|bash --login|$bin_dir/login-shell|g" \
   "$menu_source" > "$fixture_menu"
 chmod 0755 "$fixture_menu"
@@ -515,6 +517,14 @@ run_menu __unset__ $'5\n0\n0\n' "$output"
 assert_file_lines "$runtime_invocations" 'cancelled manage menu'
 assert_hardening_count 0
 echo 'Codex Manage Back is nonmutating: OK'
+run_menu __unset__ $'5\n4\n\n0\n0\n' "$output"
+grep -Fxq 'Offline tools for codex' "$output"
+assert_file_lines "$runtime_invocations" 'offline inventory'
+assert_hardening_count 0
+
+run_menu __unset__ $'5\n6\n\n0\n0\n' "$output"
+assert_file_lines "$runtime_invocations" 'read-only Codex version check' available
+assert_hardening_count 0
 
 # Projects now shows the shared 0 Back, but accepts the historical 4 as an alias.
 run_menu __unset__ $'3\n0\n0\n' "$output"

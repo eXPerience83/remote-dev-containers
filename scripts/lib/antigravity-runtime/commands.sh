@@ -112,6 +112,23 @@ install_or_update() {
   echo "Automatic CLI updates remain disabled during Remote Dev launches."
 }
 
+available_command() {
+  # Informational only. The installer remains responsible for payload admission.
+  local url='https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_amd64.json'
+  local version
+  [[ "$(uname -m)" == x86_64 ]] || fail "No supported Antigravity platform"
+  version="$(curl --disable --proto '=https' --tlsv1.2 --fail --silent --show-error \
+    --location --max-redirs 0 --connect-timeout 10 --max-time 20 --max-filesize 65536 "$url" |
+    jq -ers 'select(length == 1) | .[0] |
+      select(keys == ["sha512", "url", "version"]) |
+      select(.version | test("^[0-9]+[.][0-9]+[.][0-9]+$")) |
+      select(.sha512 | test("^[a-fA-F0-9]{128}$")) |
+      select(.url | startswith("https://storage.googleapis.com/antigravity-public/antigravity-cli/")) |
+      .version')" || fail "Unable to verify Antigravity release metadata"
+  [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Invalid candidate version"
+  printf 'Antigravity candidate: %s (Linux AMD64, provider metadata only)\n' "$version"
+}
+
 status_command() {
   local menu="$1"
   require_tools
