@@ -40,7 +40,6 @@ def require(ok, message):
 
 
 def owner_context(env, apply=False):
-    require(not apply, "temporary workflow is read-only")
     require(env.get("GITHUB_REPOSITORY") == REPOSITORY
             and env.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
             and env.get("GITHUB_REF") == TEMP_REF
@@ -51,6 +50,11 @@ def owner_context(env, apply=False):
             "trusted first owner dispatch on the maintenance branch required")
     sha = env.get("GITHUB_SHA", "")
     require(re.fullmatch(r"[0-9a-f]{40}", sha), "invalid dispatch revision")
+    if apply:
+        require(env.get("GHCR_EXTERNAL_REFS_REVIEWED") == "true"
+                and HEX.fullmatch(env.get("GHCR_APPROVED_PLAN", ""))
+                and re.fullmatch(r"[1-9][0-9]*", env.get("GHCR_PREVIEW_RUN", "")),
+                "owner confirmation, preview ID and reviewed plan required")
     return sha
 
 
@@ -125,6 +129,15 @@ def quiet(read_json, revision, run_id):
     check_main()
 
 
+def check_window(read_json):
+    """Recheck the recorded publisher states during the one-off maintenance window."""
+    for path in ("publish-edge-amd64.yml", "release-stable-amd64.yml", "publish-amd64.yml"):
+        info = read_json(["gh", "api", "--method", "GET",
+                          f"repos/{REPOSITORY}/actions/workflows/{path}"], 30, "publisher GET")
+        require(info["path"] == ".github/workflows/" + path
+                and info["state"] == "disabled_manually", "publisher is not paused")
+
+
 def protected_roots(records, pins):
     tags = {tag: digest for digest, (_, names) in records.items() for tag in names}
     require(CHANNELS <= tags.keys(), "required protected channel missing")
@@ -193,11 +206,16 @@ def verify_preview(read_json, revision, approved, preview_id, current_id, *, lif
     run = read_json(["gh", "api", "--method", "GET",
                      f"repos/{REPOSITORY}/actions/runs/{preview_id}"], 30, "preview run GET")
     require(run.get("id") == int(preview_id) and run.get("event") == "workflow_dispatch"
-            and run.get("head_branch") == "main" and run.get("head_sha") == revision
+            and run.get("head_branch") == TEMP_REF.removeprefix("refs/heads/")
+            and run.get("head_sha") == revision and run.get("workflow_id") == 454747644
+            and (run.get("repository") or {}).get("full_name") == REPOSITORY
+            and (run.get("head_repository") or {}).get("full_name") == REPOSITORY
             and run.get("path") == ".github/workflows/ghcr-cleanup.yml"
             and run.get("status") == "completed" and run.get("conclusion") == "success"
             and run.get("run_attempt") == 1
             and (run.get("actor") or {}).get("login") == OWNER
+            and (run.get("actor") or {}).get("id") == 16572400
+            and (run.get("triggering_actor") or {}).get("id") == 16572400
             and (run.get("triggering_actor") or {}).get("login") == OWNER,
             "preview run provenance or conclusion invalid")
     jobs = read_json(["gh", "api", "--method", "GET",

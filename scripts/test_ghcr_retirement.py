@@ -188,6 +188,15 @@ class RetirementTests(unittest.TestCase):
         self.assertEqual([x.args for x in self.request.call_args_list],
                          [("DELETE", self.ids[0]), ("GET", self.ids[0])])
 
+    def test_window_rejects_reenabled_or_misidentified_publisher(self):
+        def read(argv, *_):
+            return {"path": ".github/workflows/" + argv[-1].split("/")[-1],
+                    "state": "disabled_manually"}
+        retirement.check_window(read)
+        for field, value in (("state", "active"), ("path", "other.yml")):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                retirement.check_window(lambda argv, *args: {**read(argv), field: value})
+
     def test_quiet_checks_main_and_active_runs(self):
         def read(argv, *_):
             if argv[-1].endswith("/git/ref/heads/main"):
@@ -222,8 +231,13 @@ class RetirementTests(unittest.TestCase):
                "GITHUB_RUN_ATTEMPT": "1", "GHCR_EXTERNAL_REFS_REVIEWED": "true",
                "GHCR_APPROVED_PLAN": "a" * 64}
         self.assertEqual(retirement.owner_context(env), self.revision)
-        with self.assertRaisesRegex(ValueError, "read-only"):
+        with self.assertRaisesRegex(ValueError, "preview ID"):
             retirement.owner_context(env, True)
+        env["GHCR_PREVIEW_RUN"] = "7"
+        self.assertEqual(retirement.owner_context(env, True), self.revision)
+        for field in ("GHCR_EXTERNAL_REFS_REVIEWED", "GHCR_APPROVED_PLAN", "GHCR_PREVIEW_RUN"):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                retirement.owner_context({**env, field: ""}, True)
         for field, value in (("GHCR_TRIGGERING_ACTOR", "other"), ("GITHUB_RUN_ATTEMPT", "2"),
                              ("GITHUB_ACTOR_ID", "1"), ("GITHUB_ACTOR", "other"),
                              ("GITHUB_REF", "refs/heads/other")):
@@ -284,11 +298,13 @@ class RetirementTests(unittest.TestCase):
 
     def test_preview_requires_successful_matching_owner_run(self):
         approved = "a" * 64
-        metadata = {"id": 7, "event": "workflow_dispatch", "head_branch": "main",
+        metadata = {"id": 7, "event": "workflow_dispatch", "head_branch": retirement.TEMP_REF.removeprefix("refs/heads/"),
+                    "workflow_id": 454747644, "repository": {"full_name": retirement.REPOSITORY},
+                    "head_repository": {"full_name": retirement.REPOSITORY},
                     "head_sha": self.revision, "path": ".github/workflows/ghcr-cleanup.yml",
                     "status": "completed", "conclusion": "success", "run_attempt": 1,
-                    "actor": {"login": retirement.OWNER},
-                    "triggering_actor": {"login": retirement.OWNER}}
+                    "actor": {"login": retirement.OWNER, "id": 16572400},
+                    "triggering_actor": {"login": retirement.OWNER, "id": 16572400}}
         jobs = {"total_count": 1, "jobs": [{"name": "package-access", "conclusion": "success",
                 "steps": [{"name": "Full read-only retirement preview", "conclusion": "success"}]}]}
         read = Mock(side_effect=lambda argv, *_: jobs if argv[-1].endswith("/jobs") else read.return_value,
@@ -306,6 +322,8 @@ class RetirementTests(unittest.TestCase):
                 [], 0, "package-access\tUNKNOWN STEP\t2026-12-18T10:00:00Z GHCR_PREVIEW_APPROVAL=" + approved, "")
             retirement.verify_preview(read, self.revision, approved, "7", "8")
             for field, value in (("conclusion", "failure"), ("head_sha", "b" * 40),
+                                 ("head_branch", "main"), ("workflow_id", 9),
+                                 ("repository", {}), ("head_repository", {}),
                                  ("run_attempt", 2), ("event", "push"),
                                  ("actor", {"login": "other"}), ("path", "other.yml")):
                 read.return_value = {**metadata, field: value}

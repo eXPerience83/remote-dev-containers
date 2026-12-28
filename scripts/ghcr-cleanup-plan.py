@@ -19,7 +19,7 @@ from ghcr_lifecycle import (
     write_plan_artifacts,
 )
 from ghcr_retirement import (
-    MAIN_SHA,
+    MAIN_SHA, check_window,
     apply_lifecycle_batch, owner_context, quiet, verify_preview, verify_protected, wait_for_request_budget,
 )
 import ghcr_runtime_graph as graph
@@ -500,6 +500,7 @@ def main():
                     raise ValueError("invalid run identity")
                 quiet(read_json, revision, int(run_id))
             if args.retirement_apply:
+                check_window(read_json)
                 plan, inventories, manifests, referrers, tags = run_lifecycle_plan(
                     pages_by_pkg, revision=revision, include_evidence=True)
                 verify_preview(read_json, revision, os.environ["GHCR_APPROVED_PLAN"],
@@ -514,33 +515,34 @@ def main():
                 cutoff = plan["generated_at"]
                 extra = extra_pins()
                 fresh = lambda: {pkg: parse_inventory_details(inventory(pkg))[0] for pkg in PACKAGES}
-                check_quiet = lambda: quiet(read_json, revision, int(run_id))
+                def check_quiet():
+                    quiet(read_json, revision, int(run_id))
+                    check_window(read_json)
                 runtime_auth = graph.pull_token()
                 runtime_pins = PRESERVED_RUNTIME_PINS | extra["remote-dev"]
                 base_repo = "experience83/remote-dev-base"
-                base_auth = graph.pull_token(repo=base_repo) if extra["remote-dev-base"] else None
+                base_auth = graph.pull_token(repo=base_repo)
                 pinned_rows = {(row["package"], row["digest"]) for row in plan["protected"]}
                 if any((pkg, digest) not in pinned_rows for pkg in PACKAGES for digest in extra[pkg]):
                     raise ValueError("extra pins changed during planning")
                 protected_runtime = runtime_pins | {
                     digest for pkg, digest in pinned_rows if pkg == "remote-dev"
                 }
+                protected_base = {digest for pkg, digest in pinned_rows if pkg == "remote-dev-base"}
 
                 def check_pins():
                     if extra_pins() != extra:
                         raise ValueError("extra pins changed during retirement")
                     verify_protected(protected_runtime, lambda digest: graph.fetch_manifest(digest, runtime_auth))
-                    if base_auth:
-                        verify_protected(extra["remote-dev-base"],
-                            lambda digest: graph.fetch_manifest(digest, base_auth, repo=base_repo))
+                    verify_protected(protected_base,
+                        lambda digest: graph.fetch_manifest(digest, base_auth, repo=base_repo))
                 if not runtime_pins <= inventories["remote-dev"].keys():
                     raise ValueError("recorded Runtime pin missing")
                 def wait_budget(current):
                     nonlocal runtime_auth, base_auth, auth
                     if wait_for_request_budget(read_json, current):
                         runtime_auth = graph.pull_token()
-                        if extra["remote-dev-base"]:
-                            base_auth = graph.pull_token(repo=base_repo)
+                        base_auth = graph.pull_token(repo=base_repo)
                         auth = graph.pull_token(repo=repo)
                 for package in ("remote-dev", "remote-dev-base"):
                     if package == "remote-dev-base":
@@ -550,6 +552,8 @@ def main():
                         plan, inventories, manifests, referrers, tags = run_lifecycle_plan(
                             pages_by_pkg, revision=revision, now=cutoff, include_evidence=True,
                             all_runtime_retained=True)
+                        protected_base.update(row["digest"] for row in plan["protected"]
+                                              if row["package"] == "remote-dev-base")
                     pkg_graph = _inspect_package_manifests(inventories[package], manifests[package])
                     selected = select_lifecycle_candidates(plan, package, approved_base)
                     repo = f"experience83/{package}"
