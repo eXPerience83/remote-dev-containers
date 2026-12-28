@@ -32,7 +32,10 @@ def assess(armed, observed, phase):
         getattr(armed, key) and getattr(armed, key) == getattr(observed, key) for key in identity
     ):
         return "blocked"
-    if not observed.fresh or not observed.exclusive or observed.approval or observed.busy or observed.cancelled:
+    if any(not state.fresh or not state.exclusive or state.approval or state.busy or state.cancelled
+           for state in (armed, observed)):
+        return "blocked"
+    if armed.footer != "paused" or armed.composer:
         return "blocked"
     if phase == "initial" and observed.footer == "active" and not observed.composer:
         return "already-active"
@@ -62,6 +65,9 @@ class GoalResumeFixtures(unittest.TestCase):
         for change in (dict(footer="unknown"), dict(fresh=False), dict(busy=True), dict(approval=True),
                        dict(composer="pending"), dict(exclusive=False), dict(cancelled=True)):
             self.assertEqual(assess(armed, replace(armed, **change), "initial"), "blocked")
+            self.assertEqual(assess(replace(armed, **change), armed, "initial"), "blocked")
+            self.assertEqual(assess(replace(armed, **change), replace(armed, composer="/goal resume"),
+                                    "staged"), "blocked")
 
     def test_identity_change_and_ambiguous_staging(self):
         armed = Snapshot()
