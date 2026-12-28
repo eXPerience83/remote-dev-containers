@@ -990,6 +990,7 @@ ${manage_details}
 1) ${manage_choice1}
 2) ${manage_choice2}
 3) ${manage_choice3}
+4) Tool inventory (offline)
 0) Back
 MENU
 }
@@ -1043,6 +1044,11 @@ show_agent_manage_menu() {
     read -r -p "> " choice || return 0
     case "$choice" in
       1|2|3) dispatch_agent_manage_choice "$choice" ;;
+      4)
+        clear
+        /usr/local/bin/remote-dev-version --tools || echo 'Tool inventory incomplete.'
+        pause_for_menu "Press Enter to return to Manage..."
+        ;;
       0) return 0 ;;
       *) sleep 1 ;;
     esac
