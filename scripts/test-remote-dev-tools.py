@@ -295,6 +295,10 @@ class Tools(unittest.TestCase):
                 for key in ("GOPRIVATE", "GONOPROXY", "GONOSUMDB"):
                     self.assertEqual(env[key], "private.invalid")
                 self.assertNotIn("GH_TOKEN", env)
+                self.assertEqual(env["HOME"], str(self.scratch))
+                self.assertEqual(env["GIT_CONFIG_GLOBAL"], str(self.scratch / ".config/git/config"))
+                self.assertEqual(env["GH_CONFIG_DIR"], str(self.scratch / ".config/gh"))
+                self.assertIn("/usr/local/bin", env["PATH"].split(":"))
                 self.assertNotIn("GOFLAGS", env)
                 self.assertEqual(env["GOTOOLCHAIN"], "local")
                 self.assertEqual(env["GOENV"], "off")

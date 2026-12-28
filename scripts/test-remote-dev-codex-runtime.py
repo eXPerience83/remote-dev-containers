@@ -876,10 +876,19 @@ class CodexRuntimeTests(unittest.TestCase):
             with mock.patch.object(self.m, "target", return_value=asset["target"]):
                 self.m.publish(self.package(root), asset, asset["url"])
                 before = bundled.read_bytes()
-                self.m.remove_runtime(yes=True)
-                with mock.patch.object(self.m, "bundled_version", return_value="0.147.0"), \
-                        self.assertRaisesRegex(self.m.ManagerError, "changed during update"):
-                    self.m.publish(self.package(root), asset, asset["url"], installed_only=True)
+                with mock.patch.object(self.m, "bundled_version", return_value="0.147.0"):
+                    initial = self.m.state(full_hash=True)
+                    self.m.remove_runtime(yes=True)
+                    with self.assertRaisesRegex(self.m.ManagerError, "changed during update"):
+                        self.m.publish(self.package(root), asset, asset["url"], expected_runtime=initial)
+                    self.m.publish(self.package(root), asset, asset["url"])
+                    replaced = self.m.state(full_hash=True)
+                    self.assertNotEqual(initial["binary"], replaced["binary"])
+                    for expected in (initial, replaced):
+                        with self.assertRaisesRegex(self.m.ManagerError, "changed during update"):
+                            self.m.publish(self.package(root), asset, asset["url"], expected_runtime=expected)
+                        self.assertEqual(self.m.state(full_hash=True), replaced)
+                    self.m.remove_runtime(yes=True)
             self.assertEqual(bundled.read_bytes(), before)
             self.assertFalse((self.m.ROOT / "current").exists())
             self.assertEqual(list((self.m.ROOT / "releases").iterdir()), [])

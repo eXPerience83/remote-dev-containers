@@ -306,7 +306,11 @@ def run_go(root, active, args):
     env = {**module_routing(), "GOTOOLCHAIN": "local", "GOENV": "off", "GOROOT": str(tool),
            "GOWORK": workspace,
            "GOPATH": str(gopath), "GOCACHE": str(cache / "build"), "GOMODCACHE": str(cache / "modules"),
-           "PATH": f"{tool}/bin:/usr/bin:/bin", "TMPDIR": os.environ["TMPDIR"]}
+           "HOME": str(STATE_ROOT), "GH_CONFIG_DIR": str(STATE_ROOT / ".config/gh"),
+           "GIT_CONFIG_GLOBAL": str(STATE_ROOT / ".config/git/config"),
+           "PATH": f"{tool}/bin:/usr/local/bin:/usr/bin:/bin", "TMPDIR": os.environ["TMPDIR"]}
+    if "GIT_CEILING_DIRECTORIES" in os.environ:
+        env["GIT_CEILING_DIRECTORIES"] = os.environ["GIT_CEILING_DIRECTORIES"]
     return subprocess.run([tool / "bin/go", *args], env=env, check=False).returncode
 
 

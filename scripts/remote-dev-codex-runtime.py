@@ -970,14 +970,18 @@ def read_previous_name() -> str | None:
     return name if CURRENT_RE.fullmatch(name) else None
 
 
-def publish(package: Path, asset: dict[str, Any], final_url: str, *, installed_only: bool = False) -> None:
+def publish(package: Path, asset: dict[str, Any], final_url: str, *,
+            expected_runtime: dict[str, Any] | None = None) -> None:
     expected_records = records(package)
     release_name = (
         f"{asset['version']}-{asset['sha256'][:16]}-{uuid.uuid4().hex[:8]}"
     )
     with runtime_lock():
-        if installed_only and state(full_hash=True)["kind"] != "runtime":
-            fail("Optional Codex runtime changed during update; no installation performed")
+        if expected_runtime is not None:
+            current = state(full_hash=True)
+            if (current != expected_runtime or current["kind"] != "runtime"
+                    or version_tuple(asset["version"]) <= version_tuple(current["runtime"])):
+                fail("Optional Codex runtime changed during update; no installation performed")
         staging: Path | None = None
         try:
             releases = ROOT / "releases"
@@ -1325,7 +1329,7 @@ def update_runtime(*, yes: bool, installed_only: bool = False) -> None:
         package_metadata(package, asset)
         home, cwd = prepare_candidate_directories(temp)
         validate_candidate(package, asset["version"], home=home, cwd=cwd)
-        publish(package, asset, final_url, installed_only=installed_only)
+        publish(package, asset, final_url, expected_runtime=current if installed_only else None)
     print(
         f"Installed Codex runtime {asset['version']} "
         "(official source; Remote Dev review pending)."
