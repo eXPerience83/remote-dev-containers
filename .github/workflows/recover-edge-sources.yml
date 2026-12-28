@@ -7,8 +7,6 @@ on:
     workflows: ["Publish edge AMD64"]
     types: [completed]
     branches: [main]
-  schedule:
-    - cron: "23,53 * * * *"
   workflow_dispatch: # Owner-only App verification; never publishes.
 
 permissions: {}
@@ -22,13 +20,12 @@ jobs:
     if: >-
       github.ref == 'refs/heads/main' && github.run_attempt == '1' &&
       github.repository == 'eXPerience83/remote-dev-containers' &&
-      (github.event_name == 'schedule' ||
-       (github.event_name == 'workflow_run' &&
-        github.event.workflow_run.event == 'workflow_dispatch' &&
-        github.event.workflow_run.actor.id == 16572400 &&
-        github.event.workflow_run.run_attempt == 1 &&
-        github.event.workflow_run.conclusion == 'failure' &&
-        github.event.workflow_run.head_repository.full_name == github.repository))
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.event == 'workflow_dispatch' &&
+      github.event.workflow_run.actor.id == 16572400 &&
+      github.event.workflow_run.run_attempt == 1 &&
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -122,7 +119,7 @@ jobs:
               "$workflow/dispatches" --input - | jq -er '.workflow_run_id | select(type == "number" and . > 0)')"
           [[ "$run_id" =~ ^[1-9][0-9]*$ ]]
           echo "Source archive run: https://github.com/eXPerience83/third-party-sources/actions/runs/$run_id"
-          # Bound API polling, no further dispatch; cron remains a fallback.
+          # Poll only the exact Sources run. Never dispatch it twice.
           deadline=$((SECONDS + 2880))
           errors=0
           sleep 5
@@ -154,7 +151,7 @@ jobs:
             fi
             sleep 20
           done
-          echo "::error::Timed out waiting for the exact archive run; cron remains the fallback."
+          echo "::error::Timed out. Check the linked Sources run and catalog before a fresh manual Edge dispatch."
           exit 1
 
   after_archive:
