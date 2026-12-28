@@ -130,6 +130,12 @@ class GhcrLifecycleTests(unittest.TestCase):
             lc.classify_lifecycle(**{**args, "edge_runs": runs[:2]}, policy=lc.CHANNEL_REVIEW)
         with self.assertRaises(ValueError):
             lc.classify_lifecycle(**args, policy=lc.CHANNEL_REVIEW, pins={digest("old")})
+        incomplete = dict(records)
+        incomplete[digest("previous")] = make_rec(5, digest("previous"), [])
+        for policy in (lc.REMOTE_PROPOSAL, lc.CHANNEL_REVIEW):
+            with self.assertRaisesRegex(ValueError, "Unresolved recent successful Edge"):
+                lc.classify_lifecycle(**{**args, "inventories": {pkg: incomplete for pkg in lc.PACKAGES}},
+                                      policy=policy)
 
     def test_weekly_simulation_checks_only_unlisted_subjects_and_rejects_auth_failures(self):
         absent, present = digest("absent"), digest("present")
