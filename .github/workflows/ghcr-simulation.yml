@@ -30,18 +30,10 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          output="$(mktemp -d "$RUNNER_TEMP/ghcr.XXXXXXXX")"
+          log="$(mktemp "$RUNNER_TEMP/ghcr.XXXXXXXX")"
           if ! python3 scripts/ghcr-cleanup-plan.py --runtime-reference-review \
-            --evidence-revision "$GITHUB_SHA" --output-dir "$output" >"$output/log" 2>&1; then
+            --evidence-revision "$GITHUB_SHA" --weekly-simulation >"$log" 2>&1; then
             echo 'Read-only inventory failed. Investigate privately.'
             exit 1
           fi
-          python3 - "$output/public-summary.json" <<'PY'
-          import json, sys
-          from pathlib import Path
-          summary = json.loads(Path(sys.argv[1]).read_text())["summary"]
-          result = summary["remote-dev"]
-          print("Runtime", {k: result[k] for k in ("versions", "protected", "candidate", "hold")})
-          if not all(item["graph_complete"] for item in summary.values()):
-              raise SystemExit("Incomplete graph. Investigate privately.")
-          PY
+          grep -Ex "Runtime [{]'versions': [0-9]+, 'protected': [0-9]+, 'candidate': [0-9]+, 'hold': [0-9]+[}]" "$log"

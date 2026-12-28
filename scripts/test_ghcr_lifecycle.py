@@ -84,6 +84,57 @@ def by_digest(plan, pkg):
 
 
 class GhcrLifecycleTests(unittest.TestCase):
+    def test_weekly_simulation_checks_only_unlisted_subjects_and_rejects_auth_failures(self):
+        absent, present = digest("absent"), digest("present")
+        docs = {digest("a"): att_manifest(absent), digest("b"): att_manifest(absent),
+                digest("c"): att_manifest(present)}
+        args = ("remote-dev", {present: {}}, docs, "fixture")
+        with mock.patch.object(planner.graph, "get", return_value=(404, {}, b"")) as lookup:
+            self.assertEqual(planner.confirmed_missing_subjects(*args), {absent})
+            lookup.assert_called_once_with("/v2/experience83/remote-dev/manifests/" + absent,
+                                           "fixture", planner.graph.ACCEPT, repo="experience83/remote-dev")
+        with mock.patch.object(planner.graph, "get", side_effect=ValueError("registry HTTP 503")):
+            self.assertEqual(planner.confirmed_missing_subjects(*args), set())
+        with mock.patch.object(planner.graph, "get", side_effect=ValueError("registry auth HTTP 403")):
+            with self.assertRaisesRegex(ValueError, "403"):
+                planner.confirmed_missing_subjects(*args)
+
+    def test_weekly_simulation_cannot_issue_approval_or_use_a_changed_inventory(self):
+        revision = "f" * 40
+        runtime = "remote-dev"
+        base = "remote-dev-base"
+        pin = digest("pin")
+        pages = {runtime: [[{"id": 1, "name": pin, "metadata": {"container": {"tags": ["stable"]}},
+                             "created_at": "2026-01-01T00:00:00Z"}]],
+                 base: [[{"id": 2, "name": digest("base"), "metadata": {"container": {"tags": ["stable"]}},
+                          "created_at": "2026-01-01T00:00:00Z"}]]}
+        args = ["ghcr-cleanup-plan.py", "--runtime-reference-review", "--weekly-simulation",
+                "--evidence-revision", revision]
+        with (mock.patch.object(planner, "PRESERVED_RUNTIME_PINS", {pin}),
+              mock.patch.object(planner, "inventory", side_effect=lambda pkg: pages[pkg]),
+              mock.patch.object(planner, "fetch_open_prs", return_value={}),
+              mock.patch.object(planner, "fetch_releases", return_value=[]),
+              mock.patch.object(planner, "fetch_edge_runs", return_value=[]),
+              mock.patch.object(planner, "inspect_package_manifests",
+                                side_effect=lambda pkg, ids: ({d: img_manifest([]) for d in ids}, "fixture")),
+              mock.patch.object(planner, "fetch_referrers_for_package", return_value={}),
+              mock.patch.object(planner.subprocess, "run", return_value=mock.Mock(stdout=revision)),
+              mock.patch.object(planner, "write_plan_artifacts") as export,
+              mock.patch.object(planner, "lifecycle_request") as write,
+              mock.patch("builtins.print") as output,
+              mock.patch.object(sys, "argv", args)):
+            self.assertEqual(planner.main(), 0)
+            self.assertIn("Runtime", str(output.call_args))
+            self.assertNotIn("SHA256", str(output.call_args_list))
+            changed = [[dict(pages[runtime][0][0], id=3)]]
+            with mock.patch.object(planner, "inventory", side_effect=[pages[base], pages[runtime], pages[base], changed]):
+                self.assertEqual(planner.main(), 1)
+            for mode in ("--retirement-preview", "--retirement-apply"):
+                with mock.patch.object(sys, "argv", args + [mode]), self.assertRaises(SystemExit):
+                    planner.main()
+            export.assert_not_called()
+            write.assert_not_called()
+
     def test_simulation_cannot_authorize_current_policy(self):
         packages = {key: {} for key in lc.PACKAGES}
         self.assertEqual(lc.REMOTE_PROPOSAL.grace, timedelta(days=30))

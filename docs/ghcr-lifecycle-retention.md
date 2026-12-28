@@ -1,7 +1,11 @@
 # GHCR lifecycle review
 
-The weekly diagnostic uses read-only permissions and the effective policy. It
-reports Runtime totals, without publishing private evidence or approval markers.
+The weekly diagnostic uses read-only permissions and the 30-day simulation.
+It rechecks both inventories and reports Runtime totals without publishing
+private evidence or approval markers. It retains all Runtime dependencies in
+Base and puts unresolved referrers on hold without current owner confirmation.
+An absent subject requires an explicit manifest 404. A missing fixed Runtime
+pin stops the review until the recorded references are reconciled.
 It cannot replace the independent owner preview or the manual authorization.
 The single-package and two-package simulations use the same 30-day window.
 Both preserve the two most recent distinct Edge digests. They have no approval

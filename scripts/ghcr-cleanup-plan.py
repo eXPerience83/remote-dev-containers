@@ -13,6 +13,8 @@ import sys
 
 from ghcr_lifecycle import (
     classify_lifecycle,
+    CURRENT,
+    REMOTE_PROPOSAL,
     parse_inventory_details,
     PR_CANDIDATE_TAG_RE,
     _inspect_package_manifests,
@@ -370,8 +372,26 @@ def latest_published_main(tags_by_pkg):
     raise ValueError("main build history truncated before a published image was found")
 
 
+def confirmed_missing_subjects(package, records, docs, auth):
+    """Only a direct manifest 404 proves that a subject outside the inventory is absent."""
+    repo = "experience83/" + package
+    subjects = {graph.manifest_details(doc)["subject"] for doc in docs.values() if "__error__" not in doc}
+    absent = set()
+    for subject in sorted(subjects - records.keys() - {None}):
+        require(graph.is_digest(subject), "invalid subject")
+        try:
+            status, _, _ = graph.get(f"/v2/{repo}/manifests/{subject}", auth, graph.ACCEPT, repo=repo)
+        except ValueError as exc:
+            if str(exc).startswith("registry auth HTTP"):
+                raise
+            continue
+        if status == 404:
+            absent.add(subject)
+    return absent
+
+
 def run_lifecycle_plan(pages_by_pkg, revision="", now=None, include_evidence=False,
-                       all_runtime_retained=False):
+                       all_runtime_retained=False, simulation=False):
     inventories = {}
     tags_by_pkg = {}
     for package in PACKAGES:
@@ -379,6 +399,9 @@ def run_lifecycle_plan(pages_by_pkg, revision="", now=None, include_evidence=Fal
         inventories[package] = records
         tags_by_pkg[package] = tags
 
+    if simulation:
+        require(PRESERVED_RUNTIME_PINS <= inventories["remote-dev"].keys(),
+                "recorded Runtime pin missing; reconcile references before planning")
     releases = fetch_releases()
     edge_runs = fetch_edge_runs()
     latest_main_sha = latest_published_main(tags_by_pkg)
@@ -387,6 +410,7 @@ def run_lifecycle_plan(pages_by_pkg, revision="", now=None, include_evidence=Fal
     manifests = {}
     referrers = {}
     graph_complete = {}
+    missing_subjects = {}
     for package in PACKAGES:
         pkg_manifests, auth = inspect_package_manifests(package, inventories[package].keys())
         manifests[package] = pkg_manifests
@@ -396,6 +420,9 @@ def run_lifecycle_plan(pages_by_pkg, revision="", now=None, include_evidence=Fal
         referrers[package] = fetch_referrers_for_package(
             package, inventories[package].keys(), tags_by_pkg[package], auth
         )
+        if simulation:
+            missing_subjects[package] = confirmed_missing_subjects(
+                package, inventories[package], pkg_manifests, auth)
 
     additional_pins = extra_pins()
     for package in PACKAGES:
@@ -415,6 +442,8 @@ def run_lifecycle_plan(pages_by_pkg, revision="", now=None, include_evidence=Fal
         latest_main_sha=latest_main_sha,
         now=now or datetime.now(timezone.utc),
         revision=revision,
+        policy=REMOTE_PROPOSAL if simulation else CURRENT,
+        missing_subjects=missing_subjects,
     )
     if include_evidence:
         return plan, inventories, manifests, referrers, tags_by_pkg
@@ -448,10 +477,13 @@ def main():
     parser.add_argument("--output-dir", default="",
                         help="optional directory to write retirement-plan.json and CSV exports")
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--weekly-simulation", action="store_true")
     mode.add_argument("--retirement-preview", action="store_true")
     mode.add_argument("--retirement-apply", action="store_true")
     args = parser.parse_args()
     retirement = args.retirement_preview or args.retirement_apply
+    if args.weekly_simulation and not (args.runtime_reference_review and args.evidence_revision):
+        parser.error("weekly simulation requires a full review and an exact local revision")
     revision = ""
     if args.evidence_revision:
         if retirement or not re.fullmatch(r"[0-9a-f]{40}", args.evidence_revision):
@@ -568,6 +600,18 @@ def main():
                                           check_candidate=current_pr_is_closed,
                                           wait_budget=wait_budget, report=report)
                     print(f"{package}: retired={result['deleted']} skipped={result['skipped']}", flush=True)
+                return 0
+            if args.weekly_simulation:
+                plan, inventories = run_lifecycle_plan(pages_by_pkg, revision=revision,
+                                                      simulation=True, all_runtime_retained=True)
+                require(plan["simulation_only"] and "plan_sha256" not in plan
+                        and not plan["base_retirement_scope"], "unexpected retirement scope")
+                for package in PACKAGES:
+                    fresh_records, _ = parse_inventory_details(inventory(package))
+                    require(fresh_records == inventories[package], "inventory changed during simulation")
+                    require(plan["summary"][package]["graph_complete"], "incomplete graph")
+                runtime = plan["summary"]["remote-dev"]
+                print("Runtime", {k: runtime[k] for k in ("versions", "protected", "candidate", "hold")})
                 return 0
             plan, inventories = run_lifecycle_plan(pages_by_pkg, revision=revision)
             if args.output_dir:
