@@ -24,7 +24,7 @@ VERSION_TAG = re.compile(r"v?[0-9]+\.[0-9]+\.[0-9]+(?:[-.][A-Za-z0-9.-]+)?")
 HEX = re.compile(r"[0-9a-f]{64}")
 ACTIVE = ("queued", "in_progress", "requested", "waiting", "pending")
 TEMP_REF = "refs/heads/maintenance/ghcr-cleanup-temporary"
-MAIN_SHA = "8461518737dc136f41e34fdc613274aa5bbf870e"
+MAIN_SHA = "c33d2c82c48a7efe39a2f4de2fb5e97aa6988b76"
 EXPIRES = "2026-12-29T08:00:00Z"
 ORPHANS = {
     47900148398: (431908137, "dynamic/github-code-scanning/codeql", "dynamic",
