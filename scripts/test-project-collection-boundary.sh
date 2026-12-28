@@ -161,6 +161,15 @@ expected_total="$(LC_ALL=C numfmt --to=iec-i --suffix=B "${expected_total%%$'\t'
 [[ "$usage" == *"Filesystem available:"* ]] || fail "usage omitted free space"
 [[ -f "$usage_workspace/alpha/.cache/payload" && -L "$usage_workspace/beta/link" ]] || fail "usage mutated project"
 (
+  limited="$root/limited"
+  mkdir -p "$limited"
+  for ((i=1; i<=38; i++)); do
+    mkdir "$limited/project$i"
+  done
+  ulimit -Sn 32
+  assert_fails_with 1 "descriptor limit" remote_dev_project_disk_usage "$limited" "$mountinfo"
+)
+(
   exec {other_fd}< "$usage_workspace/alpha/."
   assert_fails_with 2 "descriptor does not match" remote_dev_list_projects "$usage_workspace" "/proc/self/fd/$other_fd/."
 )
@@ -211,6 +220,13 @@ expected_total="$(LC_ALL=C numfmt --to=iec-i --suffix=B "${expected_total%%$'\t'
   assert_fails_with 130 "Ctrl+C to cancel" remote_dev_project_disk_usage "$usage_workspace" "$mountinfo"
 )
 escaped_usage="${usage_workspace// /\\040}"
+printf '1 0 0:42 / / rw - tmpfs tmpfs rw\n2 1 0:42 / %s rw - tmpfs tmpfs rw\n' \
+  "$escaped_usage" >"$mountinfo"
+usage="$(remote_dev_project_disk_usage "$usage_workspace" "$mountinfo")"
+[[ "$usage" == *"Total project usage: $expected_total"* ]] || fail "usage rejected the workspace mount itself"
+printf '1 0 0:42 / / rw - tmpfs tmpfs rw\n2 1 0:42 / %s rw - tmpfs tmpfs rw\n' \
+  "$escaped_usage/.reserved/bind" >"$mountinfo"
+assert_fails_with 1 "nested mount" remote_dev_project_disk_usage "$usage_workspace" "$mountinfo"
 printf '1 0 0:42 / / rw - tmpfs tmpfs rw\n2 1 0:42 / %s rw - tmpfs tmpfs rw\n' \
   "$escaped_usage/alpha/.cache" >"$mountinfo"
 assert_fails_with 1 "Total project usage: unknown" remote_dev_project_disk_usage "$usage_workspace" "$mountinfo"

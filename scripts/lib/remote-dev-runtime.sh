@@ -557,7 +557,9 @@ remote_dev_assert_no_project_mounts() {
     target="${target//\\011/$'\t'}"
     target="${target//\\012/$'\n'}"
     target="${target//\\134/\\}"
-    if [[ "$target" == "$project" || "$target" == "$project/"* ]]; then
+    # Inventory permits its own workspace bind, but no mounts below it.
+    # Delete always includes the project root in this check.
+    if [[ "$target" == "$project/"* || ( "$target" == "$project" && "${3:-}" != --descendants-only ) ]]; then
       remote_dev_runtime_error "project contains mountpoint; deletion blocked: $target"
       return 2
     fi
@@ -576,7 +578,8 @@ remote_dev_project_disk_usage() (
   local listing="" name="" project="" identity="" report="" status=0
   local bytes="" path="" total="" available="" sorted="" human=""
   local workspace_fd project_fd workspace_ref handle workspace_identity
-  local -a projects=() paths=() skipped=() rows=()
+  local descriptor_limit
+  local -a projects=() paths=() skipped=() rows=() open_descriptors=()
   local -A identities=() sizes=() project_paths=()
 
   workspace="$(remote_dev_validate_workspace_root "$workspace")" || return $?
@@ -598,19 +601,43 @@ remote_dev_project_disk_usage() (
     mapfile -t projects <<<"$listing"
   fi
 
+  # Reserve room for Bash, the measurement pipeline and directory traversal.
+  # Respect the inherited limit and keep the error at collection level.
+  descriptor_limit="$(ulimit -Sn)" || return 1
+  open_descriptors=(/proc/self/fd/[0-9]*)
+  if (( ${#projects[@]} > 0 )) && [[ "$descriptor_limit" != unlimited ]] \
+      && (( ${#projects[@]} + ${#open_descriptors[@]} + 12 > descriptor_limit )); then
+    remote_dev_runtime_error "Open descriptor limit is too low for this collection; disk usage is incomplete."
+    return 1
+  fi
+
   printf 'Checking boundaries for %d project(s)...\n' "${#projects[@]}"
+  # A movable directory can carry a same-device mount between projects.
+  # Do not traverse any project if the workspace has nested mounts.
+  if ! remote_dev_assert_no_project_mounts "$workspace" "$mountinfo" --descendants-only 2>/dev/null; then
+    remote_dev_runtime_error "Cannot exclude a nested mount in the collection; disk usage is incomplete."
+    skipped=("${projects[@]}")
+    status=1
+  fi
   for name in "${projects[@]}"; do
+    if (( status != 0 )); then
+      break
+    fi
     if project="$(remote_dev_project_path "$workspace" "$name" 2>/dev/null)" \
       && identity="$(stat -c '%d:%i' -- "$project" 2>/dev/null)" \
       && remote_dev_assert_no_project_mounts "$project" "$mountinfo" 2>/dev/null \
-      && exec {project_fd}< "$workspace_ref/$name/." \
-      && [[ -d "$project" && ! -L "$project" ]] \
-      && [[ "$(stat -Lc '%d:%i' -- "/proc/self/fd/$project_fd/." 2>/dev/null)" == "$identity" ]] \
-      && [[ "$(stat -c '%d:%i' -- "$project" 2>/dev/null)" == "$identity" ]]; then
-      handle="/proc/self/fd/$project_fd/."
-      paths+=("$handle")
-      project_paths["$handle"]="$project"
-      identities["$handle"]="$identity"
+      && exec {project_fd}< "$workspace_ref/$name/."; then
+      if [[ -d "$project" && ! -L "$project" ]] \
+        && [[ "$(stat -Lc '%d:%i' -- "/proc/self/fd/$project_fd/." 2>/dev/null)" == "$identity" ]] \
+        && [[ "$(stat -c '%d:%i' -- "$project" 2>/dev/null)" == "$identity" ]]; then
+        handle="/proc/self/fd/$project_fd/."
+        paths+=("$handle")
+        project_paths["$handle"]="$project"
+        identities["$handle"]="$identity"
+      else
+        exec {project_fd}<&-
+        skipped+=("$name")
+      fi
     else
       skipped+=("$name")
     fi
@@ -626,6 +653,7 @@ remote_dev_project_disk_usage() (
       return 130
     fi
     if (( status == 0 )); then
+      remote_dev_assert_no_project_mounts "$workspace" "$mountinfo" --descendants-only 2>/dev/null || status=1
       for handle in "${paths[@]}"; do
         project="${project_paths[$handle]}"
         if [[ ! -d "$project" || -L "$project" ]] \
@@ -670,7 +698,7 @@ remote_dev_project_disk_usage() (
       sizes=()
       total=""
     fi
-  else
+  elif (( status == 0 )); then
     total=0
   fi
 
@@ -688,11 +716,11 @@ remote_dev_project_disk_usage() (
   for name in "${skipped[@]}"; do
     printf '%-12s %s\n' 'Unknown' "$name"
   done
-  if (( ${#projects[@]} == 0 )); then
+  if (( ${#projects[@]} == 0 && status == 0 )); then
     echo 'No projects available.'
   fi
 
-  if (( ${#skipped[@]} == 0 )); then
+  if (( ${#skipped[@]} == 0 && status == 0 )); then
     human="$(LC_ALL=C numfmt --to=iec-i --suffix=B "$total")" || return $?
     printf '\nTotal project usage: %s\n' "$human"
   else
