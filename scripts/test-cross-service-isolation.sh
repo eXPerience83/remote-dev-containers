@@ -367,6 +367,8 @@ prepare_synthetic_codex_runtime_source() {
       --pids-limit 16 \
       --security-opt no-new-privileges:true \
       --mount "type=bind,src=$runtime_source,dst=/runtime" \
+      --mount "type=bind,src=$test_root/state/codex/mise,dst=/codex-mise" \
+      --mount "type=bind,src=$test_root/state/antigravity/mise,dst=/agy-mise" \
       --entrypoint /bin/bash \
       "$image_id" -c '
         set -euo pipefail
@@ -385,6 +387,13 @@ prepare_synthetic_codex_runtime_source() {
           printf "ERROR: stage=chown failed\\n" >&2
           exit 1
         fi
+        # Prepare only the two disposable private binds, with the same
+        # ownership contract as the existing synthetic runtime source.
+        for mount in /codex-mise /agy-mise; do
+          test -d "$mount" && test ! -L "$mount" || exit 1
+          chown 0:0 "$mount"
+          chmod 0700 "$mount"
+        done
         printf "stage=chmod\\n" >&2
         if ! chmod 0700 /runtime; then
           printf "ERROR: stage=chmod failed\\n" >&2
@@ -1853,7 +1862,10 @@ for role in codex antigravity; do
       --tmpfs /tmp:rw,noexec,nosuid,nodev,size=512m,mode=1777 \
       --env "REMOTE_DEV_ROLE=$role" --env REMOTE_DEV_ENABLE_EXPERIMENTAL_ANTIGRAVITY=1 \
       --mount "type=bind,src=$test_root/state/$role/mise,dst=/root/.local/state/mise" \
-      --entrypoint /usr/local/bin/remote-dev-tools "$image_id" "${args[@]}"
+      --entrypoint /bin/bash "$image_id" -ec '
+        stat -c "%n: %u:%g %a" /root /root/.local /root/.local/state /root/.local/state/mise
+        exec /usr/local/bin/remote-dev-tools "$@"
+      ' go-probe "${args[@]}"
   done
 done
 ci_phase_checkpoint "fixture-preparation"
