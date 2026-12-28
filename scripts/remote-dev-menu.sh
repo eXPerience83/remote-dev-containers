@@ -1068,7 +1068,9 @@ ${manage_details}
 1) ${manage_choice1}
 2) ${manage_choice2}
 3) ${manage_choice3}
+4) Tool inventory (offline)
 5) Optional tools...
+6) Check available agent version (network)
 0) Back
 MENU
 }
@@ -1086,6 +1088,10 @@ dispatch_agent_manage_choice() {
     codex:3)
       if run_interactive_and_harden "Codex login" run_credential_command codex login --device-auth; then :; fi
       ;;
+    codex:6)
+      /usr/local/bin/remote-dev-codex-runtime available || report_action_failure "Codex version query" "$?"
+      pause_for_menu "Press Enter to return to Manage..."
+      ;;
     antigravity:1)
       if [[ "$manage_state" == absent ]]; then
         if run_interactive_and_harden "Antigravity installation" /usr/local/bin/remote-dev-install-antigravity; then :; fi
@@ -1102,6 +1108,10 @@ dispatch_agent_manage_choice() {
       ;;
     antigravity:3)
       show_unavailable_action "Antigravity sign-in is handled by Google's CLI during launch, not by Remote Dev. Start Antigravity to sign in. Use /resume inside Antigravity to browse older conversations."
+      ;;
+    antigravity:6)
+      /usr/local/bin/remote-dev-antigravity available || report_action_failure "Antigravity version query" "$?"
+      pause_for_menu "Press Enter to return to Manage..."
       ;;
     *)
       echo "ERROR: unsupported management action for role $role" >&2
@@ -1121,7 +1131,12 @@ show_agent_manage_menu() {
     print_agent_manage_menu "$role_name"
     read -r -p "> " choice || return 0
     case "$choice" in
-      1|2|3) dispatch_agent_manage_choice "$choice" ;;
+      1|2|3|6) dispatch_agent_manage_choice "$choice" ;;
+      4)
+        clear
+        /usr/local/bin/remote-dev-version --tools || echo 'Tool inventory incomplete.'
+        pause_for_menu "Press Enter to return to Manage..."
+        ;;
       5) show_toolchains_menu ;;
       0) return 0 ;;
       *) sleep 1 ;;
@@ -1311,6 +1326,7 @@ Remote Dev — ${role} — Playwright / Chromium
 ===========================================
 1) Verify current browser (offline)
 2) Install reviewed browser into dedicated storage
+3) Show bundle and installed browser (offline)
 0) Back
 
 Installation is explicit; no download occurs at agent startup.
@@ -1331,6 +1347,10 @@ MENU
           echo 'Chromium installation cancelled; no download requested.'
           pause_for_menu "Press Enter to return to the browser menu..."
         fi
+        ;;
+      3)
+        if run_interactive_and_harden_to "Press Enter to return to the browser menu..." \
+          "Chromium status" run_browser_action --status; then :; fi
         ;;
       0) return 0 ;;
       *)

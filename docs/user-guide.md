@@ -55,6 +55,12 @@ Codex and Antigravity now use the same compact navigation. The menu is in Englis
 
 **Complete menu-tree audit (#357):** see the [full navigation, actions, and consent matrix](menu-interaction-audit.md). Context7 `6 → 1 → 2` now asks `y/N` in both agents; accepting invokes the hosted MCP probe for public Requests documentation and declining makes no network call. Context7 initial registration requires the same y/N consent in both agents (Codex then shows its native authentication choices). Context7 selective repair/removal require the exact words `REINSTALL`/`REMOVE`, respectively. Persistent Antigravity Guarded preset changes also ask `y/N`. The emergency Shell menu shows `0 Exit` but accepts its former `4` alias. The nested Codex Context7 authentication wizard and official CLI version picker now also show `0 Cancel` (the old 5 / 3 aliases are still accepted). Provider-native install/auth flows remain distinct and credential-isolated.
 
+In either agent, **Manage → 4** or `remote-dev-version --tools` reports the image commands resolved by the shell, bundled versions, agent status, role-private Go state and compatible Chromium version offline. A mise shim may resolve before a project selects its version. Use the MCP menu to verify Chromium. Context7 is remote. The command leaves upstream versions unknown and respects project locks.
+
+Use **MCP integrations → Playwright / Chromium → 3** for offline bundle and browser status. The compatible Chromium revision comes from the immutable receipt. An absent installation is reported separately from an integrity error. Use the existing install action for the exact revision. Earlier browser revisions remain separate. In Codex, `remote-dev-codex-runtime available` reads official release metadata on request and shows the candidate and GitHub asset digest without installing it.
+
+Use **Manage → 6** for an explicit provider version check. In Antigravity, `remote-dev-antigravity available` reports the Linux AMD64 version from Google's manifest. The query leaves the agent installation untouched. Run the existing update action separately to apply its normal compatibility and integrity checks.
+
 ### Optional Go toolchain
 
 Use **Manage → 5 → Optional tools** or the CLI in either agent role. The existing private mise mount holds installations, receipts and caches. A clean v0.4.3 state needs no conversion. Each role installs its own copy. Startup stays offline and the service PATH stays independent.
