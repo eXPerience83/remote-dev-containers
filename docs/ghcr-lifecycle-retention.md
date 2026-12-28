@@ -17,6 +17,21 @@ verified roots and no incoming retained references. Uncertain items stay on hold
 Neither diagnostic supplies a deletion hash or Base retirement scope. The one-off
 selection cannot be used by the scheduled workflow.
 
+To review the exact manual preview privately, use a clean checkout of the
+maintenance revision with authenticated package read access. Choose a new
+directory outside the repository. Never upload the full plan or the CSV files.
+
+```bash
+python3 scripts/ghcr-cleanup-plan.py --runtime-reference-review --maintenance-evidence \
+  --evidence-revision "$(git rev-parse HEAD)" --output-dir "$HOME/ghcr-private-preview"
+```
+
+Compare the revision and `plan_sha256` in the local summary with the official
+preview artifact and inspect all versions in `retirement-plan.json`. A mismatch
+requires a fresh preview. The local command only reads live data. Authorization
+and apply still require the official workflow. The executor checks protected
+manifests after every confirmed deletion, including within a batch.
+
 The owner-only workflow produces a read-only lifecycle review. Its public artifact
 contains aggregate counts and the plan hash only; the full JSON and CSV contain
 private Base metadata and belong in owner-restricted storage. The hash identifies

@@ -518,10 +518,19 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--weekly-simulation", action="store_true")
     mode.add_argument("--channel-review", action="store_true", help="One-off read-only channel selection")
+    mode.add_argument("--maintenance-evidence", action="store_true",
+                      help="Privately reproduce the exact manual preview, read-only")
     mode.add_argument("--retirement-preview", action="store_true")
     mode.add_argument("--retirement-apply", action="store_true")
     args = parser.parse_args()
     retirement = args.retirement_preview or args.retirement_apply
+    if args.maintenance_evidence:
+        if not (args.runtime_reference_review and args.evidence_revision and args.output_dir):
+            parser.error("maintenance evidence requires full review, exact revision and private output")
+        os.umask(0o077)
+        out = Path(args.output_dir)
+        if out.exists() or out.is_symlink():
+            parser.error("use a new private output directory")
     if (args.weekly_simulation or args.channel_review) and not (args.runtime_reference_review and args.evidence_revision):
         parser.error("read-only simulation requires a full review and an exact local revision")
     revision = ""
@@ -558,7 +567,9 @@ def main():
 
     if args.runtime_reference_review:
         try:
-            if retirement:
+            if args.maintenance_evidence:
+                quiet(read_json, revision, 0)
+            elif retirement:
                 run_id = os.environ.get("GITHUB_RUN_ID", "")
                 if not run_id.isdigit():
                     raise ValueError("invalid run identity")
@@ -667,7 +678,7 @@ def main():
                     write_plan_artifacts(plan, args.output_dir)
                 print("Runtime", {k: runtime[k] for k in ("versions", "protected", "candidate", "hold")})
                 return 0
-            if args.retirement_preview:
+            if args.retirement_preview or args.maintenance_evidence:
                 plan, inventories, *_ = maintenance_plan(pages_by_pkg, revision)
             else:
                 plan, inventories = run_lifecycle_plan(pages_by_pkg, revision=revision)
@@ -681,13 +692,12 @@ def main():
             for package in PACKAGES:
                 print(f"{package}: {json.dumps(plan['summary'][package], sort_keys=True)}", flush=True)
             print("GHCR_LIFECYCLE_PLAN_SHA256=" + plan["plan_sha256"], flush=True)
-            if args.retirement_preview:
+            if args.retirement_preview or args.maintenance_evidence:
                 for package in PACKAGES:
                     fresh_records, _ = parse_inventory_details(inventory(package))
                     if fresh_records != inventories[package]:
                         raise ValueError("inventory changed during preview; stop")
-                run_id = os.environ.get("GITHUB_RUN_ID", "")
-                quiet(read_json, revision, int(run_id))
+                quiet(read_json, revision, 0 if args.maintenance_evidence else int(run_id))
                 print("Preview hash is evidence only; separate owner authorization is required.", flush=True)
                 print("Preview only: owner must review the exact channels, candidates, holds and writer exclusion.", flush=True)
         except ValueError as exc:

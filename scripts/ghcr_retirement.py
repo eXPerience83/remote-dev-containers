@@ -510,6 +510,8 @@ def apply_lifecycle_batch(plan, approved, selection, inventories, runtime_graph,
             if pending == batch_size:
                 reconcile()
                 pending = 0
+            else:
+                check_pins()
         check_quiet()
         if pending:
             reconcile()

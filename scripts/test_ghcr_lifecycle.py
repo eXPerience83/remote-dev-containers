@@ -130,6 +130,19 @@ class GhcrLifecycleTests(unittest.TestCase):
             lc.classify_lifecycle(**{**args, "edge_runs": runs[:2]}, policy=lc.CHANNEL_REVIEW)
         with self.assertRaises(ValueError):
             lc.classify_lifecycle(**args, policy=lc.CHANNEL_REVIEW, pins={digest("old")})
+        records[digest("old-pr")] = make_rec(8, digest("old-pr"), ["candidate-pr-3-aaaaaaaaaaaa"],
+                                              "2026-12-21T00:00:00Z")
+        records[digest("new-pr")] = make_rec(9, digest("new-pr"), ["candidate-pr-3-bbbbbbbbbbbb"],
+                                              "2026-12-22T00:00:00Z")
+        for key in ("old-pr", "new-pr"):
+            docs[digest(key)] = img_manifest([digest("layer:" + key)])
+            for pkg in lc.PACKAGES:
+                refs[pkg][digest(key)] = "api-and-fallback-unavailable"
+        pending = {3: {"state": "open", "head": {"sha": "b" * 40}}}
+        plan = lc.classify_lifecycle(**args, policy=lc.CHANNEL_REVIEW, prs=pending)
+        rows = by_digest(plan, "remote-dev")
+        self.assertEqual(rows[digest("old-pr")]["status"], lc.HOLD)
+        self.assertEqual(rows[digest("new-pr")]["status"], lc.PROTECTED)
         incomplete = dict(records)
         incomplete[digest("previous")] = make_rec(5, digest("previous"), [])
         for policy in (lc.REMOTE_PROPOSAL, lc.CHANNEL_REVIEW):
@@ -186,6 +199,35 @@ class GhcrLifecycleTests(unittest.TestCase):
                 with mock.patch.object(sys, "argv", args + [mode]), self.assertRaises(SystemExit):
                     planner.main()
             export.assert_not_called()
+            write.assert_not_called()
+
+    def test_private_maintenance_evidence_uses_the_preview_plan_and_cannot_apply(self):
+        revision = "f" * 40
+        pages = {pkg: [[{"id": 1, "name": digest(pkg), "metadata": {"container": {"tags": []}}}]]
+                 for pkg in planner.PACKAGES}
+        inventories = {pkg: lc.parse_inventory_details(data)[0] for pkg, data in pages.items()}
+        plan = dict(revision=revision, plan_sha256="a" * 64, summary=dict.fromkeys(pages, {}),
+                    candidates=[], protected=[], hold=[])
+        with (tempfile.TemporaryDirectory() as temp,
+              mock.patch.object(planner.subprocess, "run", return_value=mock.Mock(stdout=revision)),
+              mock.patch.object(planner, "inventory", side_effect=pages.get),
+              mock.patch.object(planner, "quiet") as quiet,
+              mock.patch.object(planner, "maintenance_plan", return_value=(plan, inventories)) as preview,
+              mock.patch.object(planner, "lifecycle_request") as write,
+              mock.patch.object(planner.os, "umask"),
+              mock.patch("builtins.print")):
+            out = Path(temp, "review")
+            args = ["ghcr-cleanup-plan.py", "--runtime-reference-review", "--maintenance-evidence",
+                    "--evidence-revision", revision, "--output-dir", str(out)]
+            with mock.patch.object(sys, "argv", args):
+                self.assertEqual(planner.main(), 0)
+                self.assertEqual(json.loads((out / "retirement-plan.json").read_text()), plan)
+                with self.assertRaises(SystemExit):
+                    planner.main()
+            preview.assert_called_once_with(pages, revision)
+            self.assertEqual(quiet.call_args_list, [mock.call(planner.read_json, revision, 0)] * 2)
+            with mock.patch.object(sys, "argv", args + ["--retirement-apply"]), self.assertRaises(SystemExit):
+                planner.main()
             write.assert_not_called()
 
     def test_simulation_cannot_authorize_current_policy(self):
@@ -472,6 +514,7 @@ class GhcrLifecycleTests(unittest.TestCase):
         self.assertEqual(by_digest(after, 'remote-dev-base')[base]['reason'], 'required-base-image')
         self.assertEqual(after['base_runtime_policy'], 'all-survivors')
 
+    @mock.patch.object(retirement, "check_deadline", new=lambda: None)
     def test_subject_reference_does_not_create_retirement_cycle(self):
         subject, att = digest('candidate-subject'), digest('candidate-attestation')
         records = {subject: make_rec(1, subject, []), att: make_rec(2, att, [])}

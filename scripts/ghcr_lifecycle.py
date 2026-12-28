@@ -440,6 +440,8 @@ def _classify_tagged_roots(
                         continue
                     if f"candidate-pr-{pr_num}-{pr['head']['sha'][:12]}" not in tags:
                         if parse_iso_datetime(rec["created_at"]) < newest_pr[pr_num]:
+                            if policy == CHANNEL_REVIEW:
+                                _set_hold(classifications, digest, "open-pr", pr_number=pr_num)
                             continue
                         _set_hold(classifications, digest, "unverified-pr-head", pr_number=pr_num)
                         continue

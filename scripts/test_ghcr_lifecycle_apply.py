@@ -100,6 +100,12 @@ class LifecycleApplyTests(unittest.TestCase):
         self.assertEqual(calls, [])
 
     def test_changed_revision_or_new_run_stops_the_next_write_inside_a_batch(self):
+        self.assert_batch_stops_after_first_write("revision changed")
+
+    def test_unavailable_survivor_stops_the_next_write_inside_a_batch(self):
+        self.assert_batch_stops_after_first_write("protected manifest unavailable")
+
+    def assert_batch_stops_after_first_write(self, failure):
         plan, inventory, graph, root = fixture()
         second = digest("second")
         row = dict(plan["candidates"][0], version_id=124, digest=second, deletion_order=2)
@@ -120,22 +126,30 @@ class LifecycleApplyTests(unittest.TestCase):
             return 404
 
         def quiet():
-            if writes:
+            if writes and failure == "revision changed":
                 raise ValueError("revision changed")
 
         reconciled = []
+        def verify_survivors():
+            reconciled.append(set(actual["remote-dev"]))
+            if len(reconciled) == 2 and failure == "protected manifest unavailable":
+                raise ValueError(failure)
+
         budgets = []
-        with self.assertRaisesRegex(ValueError, "revision changed"):
+        with self.assertRaisesRegex(ValueError, failure):
             retirement.apply_lifecycle_batch(plan, plan["plan_sha256"], [123, 124], inventory, graph,
-                lambda: copy.deepcopy(actual), quiet, lambda: reconciled.append(set(actual["remote-dev"])),
+                lambda: copy.deepcopy(actual), quiet, verify_survivors,
                 lambda _: True, request, lambda _: True, batch_size=10,
                 wait_budget=lambda current: budgets.append(set(current["remote-dev"])),
                 check_identity=lambda vid: next(
                     (d, rec) for d, rec in actual["remote-dev"].items() if rec["version_id"] == vid))
         self.assertEqual(writes, [123])
         self.assertIn(second, actual["remote-dev"])
-        self.assertEqual(reconciled, [{root, second}, {second}])
-        self.assertEqual(budgets, [{root, second}, {root, second}, {second}])
+        self.assertEqual(reconciled, [{root, second}, {second}, {second}])
+        expected_budgets = [{root, second}, {root, second}]
+        if failure == "revision changed":
+            expected_budgets.append({second})
+        self.assertEqual(budgets, expected_budgets)
 
     def test_pr_reopened_during_writer_check_skips_the_write(self):
         plan, inventory, graph, root = fixture()
