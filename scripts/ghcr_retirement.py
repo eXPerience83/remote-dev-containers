@@ -363,7 +363,7 @@ def apply_lifecycle_batch(plan, approved, selection, inventories, runtime_graph,
                           fresh, check_quiet, check_pins, check_referrers,
                           request, registry_absent, package=PACKAGE,
                           check_candidate=lambda row: True, wait_budget=lambda inventories: None,
-                          report=lambda phase, row: None):
+                          report=lambda phase, row: None, check_identity=None, batch_size=1):
     """Apply one package's ordered candidates against a freshly checked snapshot.
 
     The caller must enforce a maintenance window, verify external references and
@@ -372,6 +372,8 @@ def apply_lifecycle_batch(plan, approved, selection, inventories, runtime_graph,
     from copy import deepcopy
 
     require(package in {"remote-dev", "remote-dev-base"}, "invalid package")
+    require(type(batch_size) is int and 1 <= batch_size <= 10, "invalid batch size")
+    require(batch_size == 1 or check_identity is not None, "batched retirement needs identity readback")
     require(isinstance(plan, dict) and isinstance(approved, str) and HEX.fullmatch(approved),
             "invalid lifecycle plan hash")
     payload = {key: value for key, value in plan.items() if key not in {"generated_at", "plan_sha256"}}
@@ -410,6 +412,7 @@ def apply_lifecycle_batch(plan, approved, selection, inventories, runtime_graph,
     check_quiet()
     require(fresh() == expected, "inventory changed before retirement")
     check_pins()
+    pending = 0
     for row in batch:
         digest = row.get("digest")
         require(row.get("status") == "CANDIDATE" and graph.is_digest(digest), "invalid candidate")
@@ -427,14 +430,18 @@ def apply_lifecycle_batch(plan, approved, selection, inventories, runtime_graph,
         subject = runtime_graph["subject_of"].get(digest)
         if subject and subject not in removed and subject in inventories[package]:
             continue
-        # A single version is a dependency-safe batch. Refresh the complete
-        # inventory before and after each batch, and wait without reapproval.
-        wait_budget(expected)
-        check_quiet()
-        require(fresh() == expected, "inventory changed before retirement")
+        # Reconcile the complete inventory at each bounded batch boundary.
+        # Each individual write still requires identity, referrer and absence checks.
+        if not pending:
+            wait_budget(expected)
+            check_quiet()
+            require(fresh() == expected, "inventory changed before retirement")
         require(check_referrers(digest), "referrer evidence changed")
-        check_quiet()
-        require(fresh() == expected, "inventory changed before retirement")
+        if check_identity is None:
+            check_quiet()
+            require(fresh() == expected, "inventory changed before retirement")
+        else:
+            require(check_identity(row["version_id"]) == (digest, record), "selection identity changed")
         if not check_candidate(row):
             continue
         require(request("DELETE", row["version_id"]) == 204, "retirement not confirmed; stop")
@@ -450,9 +457,14 @@ def apply_lifecycle_batch(plan, approved, selection, inventories, runtime_graph,
                 break
         else:
             raise ValueError("retired identity still accessible; stop without retry")
-        require(fresh() == expected, "inventory changed after retirement")
-        check_pins()
         report("verified absent", row)
+        pending += 1
+        if pending == batch_size:
+            require(fresh() == expected, "inventory changed after retirement")
+            check_pins()
+            pending = 0
     check_quiet()
     require(fresh() == expected, "inventory changed after retirement")
+    if pending:
+        check_pins()
     return {"deleted": len(removed), "skipped": len(batch) - len(removed)}

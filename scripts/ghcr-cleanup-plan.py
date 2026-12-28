@@ -19,7 +19,7 @@ from ghcr_lifecycle import (
     write_plan_artifacts,
 )
 from ghcr_retirement import (
-    MAIN_SHA, check_window,
+    MAIN_SHA, check_orphans, check_window,
     apply_lifecycle_batch, owner_context, quiet, verify_preview, verify_protected, wait_for_request_budget,
 )
 import ghcr_runtime_graph as graph
@@ -563,6 +563,15 @@ def main():
                         state = graph.referrer_state(digest, tags[package], auth, repo=repo)
                         return state == referrers[package].get(digest)
 
+                    def check_identity(vid):
+                        check_orphans(read_json)
+                        check_window(read_json)
+                        version = read_json(["gh", "api", "--method", "GET",
+                                             f"users/eXPerience83/packages/container/{package}/versions/{vid}"],
+                                            30, "version identity GET")
+                        records, _ = parse_inventory_details([[version]])
+                        return version["name"], records[version["name"]]
+
                     def report(phase, row):
                         if package == "remote-dev-base":
                             position = approved_base_receipts[(row["version_id"], row["digest"])]
@@ -578,8 +587,16 @@ def main():
                                               f"/v2/{repo}/manifests/{digest}", auth, graph.ACCEPT,
                                               repo=repo)[0] == 404, package=package,
                                           check_candidate=current_pr_is_closed,
-                                          wait_budget=wait_budget, report=report)
+                                          wait_budget=wait_budget, report=report,
+                                          check_identity=check_identity, batch_size=10)
                     print(f"{package}: retired={result['deleted']} skipped={result['skipped']}", flush=True)
+                check_quiet()
+                final = {pkg: inventory(pkg) for pkg in PACKAGES}
+                verified, _ = run_lifecycle_plan(final, revision=revision, all_runtime_retained=True)
+                require(all(s["graph_complete"] for s in verified["summary"].values()), "incomplete final graph")
+                check_pins()
+                check_quiet()
+                print("Verified final inventory: " + json.dumps(verified["summary"]), flush=True)
                 return 0
             plan, inventories = run_lifecycle_plan(pages_by_pkg, revision=revision)
             if args.output_dir:

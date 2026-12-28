@@ -82,6 +82,18 @@ class LifecycleApplyTests(unittest.TestCase):
         self.assertEqual(phases, [('DELETE HTTP 204', 123), ('verified absent', 123)])
         self.assertEqual(actual['remote-dev-base'], original['remote-dev-base'])
 
+    def test_batched_readback_rejects_identity_change_and_requires_a_bound(self):
+        plan, inventory, graph, root = fixture()
+        calls = []
+        for size, identity in ((11, lambda vid: None), (2, None),
+                               (2, lambda vid: (digest("changed"), inventory["remote-dev"][root]))):
+            with self.subTest(size=size), self.assertRaises(ValueError):
+                retirement.apply_lifecycle_batch(plan, plan["plan_sha256"], [123], inventory, graph,
+                    lambda: copy.deepcopy(inventory), lambda: None, lambda: None,
+                    lambda _: True, lambda *args: calls.append(args), lambda _: True,
+                    batch_size=size, check_identity=identity)
+        self.assertEqual(calls, [])
+
     def test_base_parent_and_child_are_retired_in_dependency_order(self):
         parent, child = digest('base-parent'), digest('base-child')
         rows = [dict(package='remote-dev-base', version_id=version_id, digest=d,
@@ -107,7 +119,9 @@ class LifecycleApplyTests(unittest.TestCase):
             return 404
         retirement.apply_lifecycle_batch(plan, plan['plan_sha256'], [201, 200], inventory,
             dependencies, lambda: copy.deepcopy(actual), lambda: None, lambda: None,
-            lambda _: True, request, lambda _: True, package='remote-dev-base')
+            lambda _: True, request, lambda _: True, package='remote-dev-base',
+            batch_size=10, check_identity=lambda vid: next(
+                (d, rec) for d, rec in actual['remote-dev-base'].items() if rec['version_id'] == vid))
         self.assertEqual(calls, [('DELETE', 200), ('GET', 200), ('DELETE', 201), ('GET', 201)])
 
     def test_reopened_pr_and_its_child_are_skipped_independently(self):

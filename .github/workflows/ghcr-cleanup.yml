@@ -1,6 +1,6 @@
 name: GHCR cleanup
 
-# Manual read-only lifecycle review; no package deletion or layer downloads.
+# One-off owner maintenance. The default preview is read-only.
 on:
   workflow_dispatch:
     inputs:
@@ -9,7 +9,7 @@ on:
         type: boolean
         default: true
       retirement_mode:
-        description: Preview or diagnostic-only review
+        description: Preview, diagnostic or separately approved one-off retirement
         type: choice
         options:
           - preview
@@ -102,6 +102,7 @@ jobs:
           persist-credentials: false
 
       - name: Authenticate GHCR for read-only manifest inspection
+        if: inputs.retirement_mode != 'apply'
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           registry: ghcr.io
@@ -109,7 +110,7 @@ jobs:
           password: ${{ github.token }}
 
       - name: Summarize lightweight inventory
-        if: ${{ !inputs.runtime_reference_review }}
+        if: inputs.retirement_mode != 'apply' && !inputs.runtime_reference_review
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
