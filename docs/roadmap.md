@@ -18,7 +18,7 @@ This document is the high-level plan. Per-feature issues own design and acceptan
 - Public repository, experimental GHCR package and pull-request workflow established.
 - Apache-2.0 project licensing, third-party inventory/notices, SBOM generation and vulnerability scanning established.
 - Immutable pins/provenance checks and bounded update ownership established.
-- `dev -> edge -> stable = latest` release-channel contract implemented; `latest` is stable-only.
+- `edge -> stable = latest` release-channel contract. The former `dev` channel is historical.
 - Stable `v0.2.0` was followed by published and operator-accepted `v0.3.0` on 2026-11-22; every stable update has an independent exact-tag candidate build, smoke, notices, SPDX, vulnerability gate and digest verification. See #346.
 
 ### Codex AMD64 and outer-container isolation

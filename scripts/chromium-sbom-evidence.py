@@ -239,13 +239,68 @@ def validate_saved_image(archive: Path, layers: list[str]) -> int:
         return len(paths)
 
 
-def verify_layers(evidence: dict) -> int:
+def verify_publication_index(archive: Path, index: str, image: str, base_index: str | None,
+                             layers: list[str], revision: str) -> dict:
+    """Bind the existing temporary layer export to the BuildKit index and its attestations."""
+    with tarfile.open(archive, "r:") as outer:
+        def blob(digest: str) -> dict:
+            demand(re.fullmatch(r"sha256:[0-9a-f]{64}", digest) is not None, "invalid OCI digest")
+            raw = outer.extractfile("blobs/sha256/" + digest[7:]).read()
+            demand("sha256:" + hashlib.sha256(raw).hexdigest() == digest, "OCI blob digest mismatch")
+            return json.loads(raw)
+
+        roots = json.load(outer.extractfile("index.json"))["manifests"]
+        demand([item["digest"] for item in roots] == [index], "saved publication index differs")
+        root = blob(index)
+        demand(root["mediaType"] == "application/vnd.oci.image.index.v1+json",
+               "expected a local OCI index")
+        title = "Remote Dev Base" if image == "remote-dev-base:local" else "Remote Dev"
+        guide = ("https://github.com/eXPerience83/remote-dev-containers/blob/"
+                 f"{revision}/third_party/README.md#obtaining-third-party-source-files")
+        demand(root["annotations"]["org.opencontainers.image.description"] ==
+               f"{title} - sources and notices: {guide}", "publication source guide mismatch")
+        entries = root["manifests"]
+        demand(len(entries) == 2, "expected one runnable image and one attestation")
+        child, = (item for item in entries if item["platform"] == {"os": "linux", "architecture": "amd64"})
+        attestation, = (item for item in entries if item != child)
+        annotations = attestation["annotations"]
+        demand(attestation["platform"] == {"os": "unknown", "architecture": "unknown"} and
+               annotations["vnd.docker.reference.type"] == "attestation-manifest" and
+               annotations["vnd.docker.reference.digest"] == child["digest"],
+               "attestation is not linked to the AMD64 manifest")
+        manifest = blob(child["digest"])
+        config = blob(manifest["config"]["digest"])
+        demand(config["rootfs"]["diff_ids"] == layers and config["architecture"] == "amd64"
+               and config["os"] == "linux", "local OCI configuration differs from the scanned image")
+        predicates = set()
+        for item in blob(attestation["digest"])["layers"]:
+            statement = blob(item["digest"])
+            demand(any(subject["digest"].get("sha256") == child["digest"][7:]
+                       for subject in statement["subject"]), "attestation subject mismatch")
+            kind = statement["predicateType"]
+            demand(kind not in predicates, "duplicate attestation predicate")
+            predicates.add(kind)
+            if kind == "https://slsa.dev/provenance/v1" and base_index:
+                dependencies = statement["predicate"]["buildDefinition"]["resolvedDependencies"]
+                demand(any(dep.get("digest", {}).get("sha256") == base_index[7:] for dep in dependencies),
+                       "Runtime provenance does not identify the Base index")
+                print("Runtime resolvedDependencies matched Base index", base_index)
+        demand(predicates == {"https://slsa.dev/provenance/v1", "https://spdx.dev/Document"},
+               "missing or unexpected OCI attestations")
+        return {"index": index, "amd64": child["digest"], "attestation": attestation["digest"]}
+
+
+def verify_layers(evidence: dict, publication: dict | None = None) -> int:
     # Docker's own save format supplies the exact local image and all layers.
     # No layer paths are extracted to the host. Temporary archive is removed.
     with tempfile.TemporaryDirectory(prefix="remote-dev-browser-layers-") as directory:
         archive = Path(directory) / "image.tar"
         subprocess.run(["docker", "image", "save", "--output", str(archive), evidence["image_id"]],
                        check=True, timeout=600)
+        if publication is not None:
+            publication["oci"] = verify_publication_index(
+                archive, evidence["image_id"], publication["image"], publication["base_index"],
+                evidence["layers"], publication["source_revision"])
         return validate_saved_image(archive, evidence["layers"])
 
 
@@ -254,12 +309,26 @@ def main() -> None:
     parser.add_argument("--image", required=True)
     parser.add_argument("--spdx", type=Path, required=True)
     parser.add_argument("--evidence", type=Path, required=True)
+    parser.add_argument("--publication-index")
+    parser.add_argument("--base-index")
     args = parser.parse_args()
+    if args.publication_index:
+        demand(args.image in ("remote-dev-base:local", "remote-dev:local") and
+               (args.base_index is None or re.fullmatch(r"sha256:[0-9a-f]{64}", args.base_index)) and
+               bool(args.base_index) == (args.image == "remote-dev:local"),
+               "publication requires the local image and its exact Base index for Runtime")
+    elif args.base_index:
+        parser.error("--base-index requires --publication-index")
     pinned = json.loads(MANIFEST.read_text(encoding="utf-8"))
     evidence = inspect_image(args.image)
     result = validate_optional_evidence(
         json.loads(args.spdx.read_text(encoding="utf-8")), evidence, pinned, args.image)
-    result["layers_checked"] = verify_layers(evidence)
+    if args.publication_index:
+        demand(evidence["image_id"] == args.publication_index, "BuildKit index differs from local ID")
+        result["base_index"] = args.base_index
+        result["source_revision"] = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], text=True).strip()
+    result["layers_checked"] = verify_layers(evidence, result if args.publication_index else None)
     args.evidence.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     print("Browser-free layers and optional Chromium receipt: PASS",
           args.image, result["layers_checked"])

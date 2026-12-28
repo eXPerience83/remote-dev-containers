@@ -70,6 +70,43 @@ class ContractTests(unittest.TestCase):
             with self.assertRaises(contract.ContractError):
                 contract.require_job_gate(invalid, gate, "job")
 
+    def test_publication_requires_local_gates_before_first_push(self):
+        root = Path(__file__).resolve().parents[1]
+        for name in ("publish-edge-amd64.yml", "release-stable-amd64.yml"):
+            path = ".github/workflows/" + name
+            workflow = (root / path).read_text(encoding="utf-8")
+            for old, new in (("push=false", "push=true"), ("--publication-index", "--ignore-index"),
+                             ("--expect-local-id", "--ignore-id"), ("--base-index", "--ignore-base"),
+                             ("sbom: true", "sbom: false"), ("provenance: mode=max", "provenance: false"),
+                             ('            "$PROJECT_VERSION"\n', '            "$PROJECT_VERSION" || true\n'),
+                             ('--expect-ubuntu "$UBUNTU_VERSION"\n', '--expect-ubuntu "$UBUNTU_VERSION" || true\n'),
+                             ("ubuntu-source-archive-comparison.json >/dev/null\n",
+                              "ubuntu-source-archive-comparison.json >/dev/null || true\n"),
+                             ("          jq -e '.status == ", "          echo '.status == ")):
+                with self.subTest(name=name, old=old):
+                    self.assertIn(old, workflow)
+                    with patch.object(contract, "read", side_effect=lambda r, p:
+                                      workflow.replace(old, new, 1) if p == path else (r / p).read_text()):
+                        with self.assertRaises(contract.ContractError):
+                            contract.validate_other_channels(root)
+
+    def test_edge_rejects_reruns_and_premature_login(self):
+        root = Path(__file__).resolve().parents[1]
+        path = ".github/workflows/publish-edge-amd64.yml"
+        edge = (root / path).read_text(encoding="utf-8")
+        login = edge[edge.index("      - uses: docker/login-action"):edge.index("      - name: Promote one scanned")]
+        for invalid in (
+            edge.replace('"$GITHUB_RUN_ATTEMPT" != 1', 'false'),
+            edge.replace("      - name: Promote one scanned and smoke-tested digest to canonical edge tags",
+                         "      - name: Promote one scanned and smoke-tested digest to canonical edge tags\n        if: true"),
+            edge.replace(login, "").replace("      - name: Resolve image metadata",
+                                             login + "      - name: Resolve image metadata"),
+        ):
+            with patch.object(contract, "read", side_effect=lambda r, p:
+                              invalid if p == path else (r / p).read_text()):
+                with self.assertRaises(contract.ContractError):
+                    contract.validate_other_channels(root)
+
     def test_stable_contract_rejects_unsafe_mutations(self):
         root = Path(__file__).resolve().parents[1]
         path = ".github/workflows/release-stable-amd64.yml"
@@ -225,6 +262,15 @@ class WorkflowTests(unittest.TestCase):
             with self.subTest(key=key):
                 runs = self.fixtures()
                 runs[0][key] = value
+                with self.assertRaises(policy.ReleasePolicyError):
+                    policy.validate_runs([{"workflow_runs": runs}], SHA)
+
+    def test_stable_requires_manual_edge(self):
+        for event in ("push", "schedule"):
+            with self.subTest(event=event):
+                runs = self.fixtures()
+                edge = next(run for run in runs if run["workflow_id"] == policy.EDGE_WORKFLOW)
+                edge["event"] = event
                 with self.assertRaises(policy.ReleasePolicyError):
                     policy.validate_runs([{"workflow_runs": runs}], SHA)
 

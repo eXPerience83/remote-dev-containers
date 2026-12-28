@@ -1,0 +1,8 @@
+{
+  "containerimage.descriptor": {
+    "mediaType": "application/vnd.oci.image.index.v1+json",
+    "digest": "sha256:ac8bd4c5b3e7e981a594d92bb89e1ec8f88345327e57b9cbd55e3a7bf0226481",
+    "size": 857
+  },
+  "image.name": "ghcr.io/experience83/remote-dev-base"
+}

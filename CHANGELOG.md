@@ -6,9 +6,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Notices
+
+- Extend the offline third-party notices with AMD64 Go and Rust dependency texts, source directions for identified MPL-covered code, and npm attributions (#53). Check supplemental notices against the exact release assets before inventory updates and verify npm tarball integrity before installation.
+
 ### Automated upstream refreshes
 
 <!-- remote-dev-upstream-refreshes -->
+
+- 2026-12-19 — Codex CLI 0.178.0 → 0.179.0; mise 2026.12.10 → 2026.12.13; Playwright MCP 0.0.87 → 0.0.88; uv 0.13.17 → 0.14.0; Ruff 0.17.7 → 0.17.8; Context7 CLI (transient) 0.13.5 → 0.13.6.
+
+- 2026-12-17 — GitHub CLI 2.107.0 → 2.108.0; mise 2026.12.9 → 2026.12.10; uv 0.13.16 → 0.13.17; Context7 CLI (transient) 0.13.4 → 0.13.5.
+
+- 2026-12-16 — Codex CLI 0.177.4 → 0.178.0; mise 2026.12.8 → 2026.12.9; uv 0.13.15 → 0.13.16; Context7 CLI (transient) 0.13.3 → 0.13.4.
+
+- 2026-12-14 — mise 2026.12.7 → 2026.12.8.
+
+- 2026-12-13 — Codex CLI 0.177.1 → 0.177.4; mise 2026.12.6 → 2026.12.7; uv 0.13.14 → 0.13.15; yq 4.54.3 → 4.55.1.
+
+- 2026-12-11 — Codex CLI 0.175.0 → 0.177.1; GitHub CLI 2.106.1 → 2.107.0; Playwright MCP 0.0.86 → 0.0.87; uv 0.13.13 → 0.13.14; Ruff 0.17.6 → 0.17.7.
 
 - 2026-12-09 — Codex CLI 0.174.0 → 0.175.0; mise 2026.12.5 → 2026.12.6; Python 3.14.10 → 3.14.11; Python 3.15 3.15.2 → 3.15.3; Node.js 24.23.0 → 24.24.0; Context7 CLI (transient) 0.13.2 → 0.13.3.
 

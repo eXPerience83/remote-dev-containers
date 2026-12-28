@@ -1,0 +1,1807 @@
+{
+  "schema_version": 1,
+  "image": "ghcr.io/experience83/remote-dev@sha256:0aa40ccce2d0f1cafdb99775ce42f3822413cc38b3510a037db0553923a47b66",
+  "spdx_sha256": "797e4c2fee788ea05c95638deee8659224a5310d7402a25d9e04c7141d9f917e",
+  "ubuntu_binary_records": 341,
+  "source_access_verified": false,
+  "dpkg_source_records_verified": true,
+  "sources": [
+    {
+      "name": "acl",
+      "version": "2.3.2-2",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/acl/2.3.2-2",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-890b8c41b57bbc6e"
+      ]
+    },
+    {
+      "name": "adduser",
+      "version": "3.153ubuntu1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/adduser/3.153ubuntu1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-8e1b6e13e64e6101"
+      ]
+    },
+    {
+      "name": "alsa-lib",
+      "version": "1.2.15.3-1ubuntu1.3",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/alsa-lib/1.2.15.3-1ubuntu1.3",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-2a6f74e5e1737111",
+        "SPDXRef-Package-cd8b7525d61cf60d"
+      ]
+    },
+    {
+      "name": "apt",
+      "version": "3.2.1ubuntu0.1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/apt/3.2.1ubuntu0.1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-1b790bfd8734f519",
+        "SPDXRef-Package-78e455d3e2f583eb"
+      ]
+    },
+    {
+      "name": "at-spi2-core",
+      "version": "2.60.4-0ubuntu0.1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/at-spi2-core/2.60.4-0ubuntu0.1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-33b2619e91338e75",
+        "SPDXRef-Package-5b9aa8ef59ead3b3",
+        "SPDXRef-Package-82156b7fb71dc99d",
+        "SPDXRef-Package-f269123a11ec092d"
+      ]
+    },
+    {
+      "name": "attr",
+      "version": "1:2.5.2-4ubuntu0.1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/attr/1%3A2.5.2-4ubuntu0.1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-ee6be5e5c311d6f8"
+      ]
+    },
+    {
+      "name": "audit",
+      "version": "1:4.1.2-1ubuntu0.1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/audit/1%3A4.1.2-1ubuntu0.1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-8921bac21cb71941",
+        "SPDXRef-Package-c0cc767e429ec455"
+      ]
+    },
+    {
+      "name": "avahi",
+      "version": "0.8-18ubuntu1.1.26.04.1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/avahi/0.8-18ubuntu1.1.26.04.1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-20eaef6499d1be44",
+        "SPDXRef-Package-88863a5fdc185368",
+        "SPDXRef-Package-e24db7a4fddb38ff"
+      ]
+    },
+    {
+      "name": "base-files",
+      "version": "14ubuntu6.3",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/base-files/14ubuntu6.3",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-79fd23b5a5acf7d3"
+      ]
+    },
+    {
+      "name": "base-passwd",
+      "version": "3.6.8",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/base-passwd/3.6.8",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-56082a0a9a42ac19"
+      ]
+    },
+    {
+      "name": "bash",
+      "version": "5.3-2ubuntu1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/bash/5.3-2ubuntu1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-9c48c0e110987baa"
+      ]
+    },
+    {
+      "name": "bind9",
+      "version": "1:9.20.24-1ubuntu0.5",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/bind9/1%3A9.20.24-1ubuntu0.5",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-60347f0a81493e89",
+        "SPDXRef-Package-960caf21c75014f0",
+        "SPDXRef-Package-f2335ea92c9d84c8"
+      ]
+    },
+    {
+      "name": "binutils",
+      "version": "2.46-3ubuntu2.2",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/binutils/2.46-3ubuntu2.2",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-1b9e573032f8cd16",
+        "SPDXRef-Package-5282cf84e300d100",
+        "SPDXRef-Package-5a521a12223f3bd0",
+        "SPDXRef-Package-98111f7f41e8d591",
+        "SPDXRef-Package-c1c3e30c236e38b6",
+        "SPDXRef-Package-d4911a8f3943976e",
+        "SPDXRef-Package-dad4e70abfae144d",
+        "SPDXRef-Package-dd437e83a13e5895"
+      ]
+    },
+    {
+      "name": "brotli",
+      "version": "1.2.0-3ubuntu0.1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/brotli/1.2.0-3ubuntu0.1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-7ccbc2a17d4ff7be"
+      ]
+    },
+    {
+      "name": "build-essential",
+      "version": "12.12ubuntu2.26.04.2",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/build-essential/12.12ubuntu2.26.04.2",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-397aad47e6f966e2"
+      ]
+    },
+    {
+      "name": "bzip2",
+      "version": "1.0.8-6ubuntu0.1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/bzip2/1.0.8-6ubuntu0.1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-2567b3c78a39a097",
+        "SPDXRef-Package-64ca44d3139ef39d",
+        "SPDXRef-Package-9d64c69f6b1fbf6c"
+      ]
+    },
+    {
+      "name": "ca-certificates",
+      "version": "20261130ubuntu0.26.04.1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/ca-certificates/20261130ubuntu0.26.04.1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-a3b6bf7c68fda1eb"
+      ]
+    },
+    {
+      "name": "cairo",
+      "version": "1.18.4-3",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/cairo/1.18.4-3",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-66e0ec81535654ef"
+      ]
+    },
+    {
+      "name": "cdebconf",
+      "version": "0.280ubuntu1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/cdebconf/0.280ubuntu1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-fb354f5295c923f0"
+      ]
+    },
+    {
+      "name": "coreutils",
+      "version": "9.7-3ubuntu2.1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/coreutils/9.7-3ubuntu2.1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-529eae20f1f8c39e"
+      ]
+    },
+    {
+      "name": "coreutils-from",
+      "version": "0.0.0~ubuntu25",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/coreutils-from/0.0.0~ubuntu25",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-618f307e11be618e",
+        "SPDXRef-Package-b4efe1b24d0a6a77"
+      ]
+    },
+    {
+      "name": "cups",
+      "version": "2.4.16-1ubuntu1.6",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/cups/2.4.16-1ubuntu1.6",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-24507da0f5702503"
+      ]
+    },
+    {
+      "name": "curl",
+      "version": "8.18.0-1ubuntu2.9",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/curl/8.18.0-1ubuntu2.9",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-13e2d0a134fa3554",
+        "SPDXRef-Package-6bd328cf5303add",
+        "SPDXRef-Package-e7f972c80448769b"
+      ]
+    },
+    {
+      "name": "cyrus-sasl2",
+      "version": "2.1.28+dfsg1-9ubuntu3.1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/cyrus-sasl2/2.1.28%2Bdfsg1-9ubuntu3.1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-4db004376090cc29",
+        "SPDXRef-Package-8957ef1bc06719be"
+      ]
+    },
+    {
+      "name": "dash",
+      "version": "0.5.12-12ubuntu3",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/dash/0.5.12-12ubuntu3",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-3d43ef289227d03f"
+      ]
+    },
+    {
+      "name": "db5.3",
+      "version": "5.3.28+dfsg2-10ubuntu1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/db5.3/5.3.28%2Bdfsg2-10ubuntu1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-b456a3e8126eb95e"
+      ]
+    },
+    {
+      "name": "dbus",
+      "version": "1.16.2-2ubuntu4.1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/dbus/1.16.2-2ubuntu4.1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-27e773aacaa7631e"
+      ]
+    },
+    {
+      "name": "debconf",
+      "version": "1.5.92",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/debconf/1.5.92",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-8111b9565fdf37c9"
+      ]
+    },
+    {
+      "name": "debianutils",
+      "version": "5.23.2build1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/debianutils/5.23.2build1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-3907bd5289d0d98f"
+      ]
+    },
+    {
+      "name": "diffutils",
+      "version": "1:3.12-1ubuntu0.1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/diffutils/1%3A3.12-1ubuntu0.1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-87a3adeb1599a735"
+      ]
+    },
+    {
+      "name": "dpkg",
+      "version": "1.23.7ubuntu1.1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/dpkg/1.23.7ubuntu1.1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-13f6a3a61ac3d23f",
+        "SPDXRef-Package-302c34f6fadd65c",
+        "SPDXRef-Package-ad959e419ccdeca1"
+      ]
+    },
+    {
+      "name": "e2fsprogs",
+      "version": "1.47.2-3ubuntu4",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/e2fsprogs/1.47.2-3ubuntu4",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-64ec7608bf8464e9",
+        "SPDXRef-Package-a8e31f1e0ce37b17",
+        "SPDXRef-Package-b2f5ddec7576cf68",
+        "SPDXRef-Package-bd16b1ab787bbad3",
+        "SPDXRef-Package-bde7cfad77910bca"
+      ]
+    },
+    {
+      "name": "elfutils",
+      "version": "0.194-4",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/elfutils/0.194-4",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-679afcd474c341f"
+      ]
+    },
+    {
+      "name": "expat",
+      "version": "2.7.4-1ubuntu0.5",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/expat/2.7.4-1ubuntu0.5",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-4b2047853a23420d"
+      ]
+    },
+    {
+      "name": "file",
+      "version": "1:5.46-5build2",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/file/1%3A5.46-5build2",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-99537c8e182860f1",
+        "SPDXRef-Package-bcc8b76d4cf51fb",
+        "SPDXRef-Package-c79050ebd032c00b"
+      ]
+    },
+    {
+      "name": "findutils",
+      "version": "4.10.0-3build2",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/findutils/4.10.0-3build2",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-af50de0cf077f98"
+      ]
+    },
+    {
+      "name": "fontconfig",
+      "version": "2.17.1-3ubuntu1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/fontconfig/2.17.1-3ubuntu1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-4fa7764a1edac191",
+        "SPDXRef-Package-f7d44486d296f9c2",
+        "SPDXRef-Package-fdd614da58619808"
+      ]
+    },
+    {
+      "name": "fonts-freefont",
+      "version": "20211204+svn4273-4build1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/fonts-freefont/20211204%2Bsvn4273-4build1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-2dbd38f1857c4ee6"
+      ]
+    },
+    {
+      "name": "fonts-ipafont",
+      "version": "00303-23ubuntu1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/fonts-ipafont/00303-23ubuntu1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-83bb37ffcdebef7c"
+      ]
+    },
+    {
+      "name": "fonts-liberation",
+      "version": "1:2.1.5-3build1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/fonts-liberation/1%3A2.1.5-3build1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-92699678be3acc19"
+      ]
+    },
+    {
+      "name": "fonts-noto-color-emoji",
+      "version": "2.051-1build1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/fonts-noto-color-emoji/2.051-1build1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-5b98e9197c8d8b0b"
+      ]
+    },
+    {
+      "name": "fonts-tlwg",
+      "version": "1:0.7.3-1build1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/fonts-tlwg/1%3A0.7.3-1build1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-a0f6b8f9b953ec76"
+      ]
+    },
+    {
+      "name": "fonts-wqy-zenhei",
+      "version": "0.9.45-8build1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/fonts-wqy-zenhei/0.9.45-8build1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-45803d860caa5c08"
+      ]
+    },
+    {
+      "name": "freetype",
+      "version": "2.14.2+dfsg-1ubuntu0.2",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/freetype/2.14.2%2Bdfsg-1ubuntu0.2",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-d2791d25b3c329c0"
+      ]
+    },
+    {
+      "name": "fribidi",
+      "version": "1.0.16-5",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/fribidi/1.0.16-5",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-76702eaa0cb4d549"
+      ]
+    },
+    {
+      "name": "fzf",
+      "version": "0.67.0-1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/fzf/0.67.0-1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-e51809cd72de3994"
+      ]
+    },
+    {
+      "name": "gcc-15",
+      "version": "15.2.0-16ubuntu1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/gcc-15/15.2.0-16ubuntu1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-2aaec6a7d84d3e19",
+        "SPDXRef-Package-3df4e76536cbae5c",
+        "SPDXRef-Package-4ab8d5d2ccdf2744",
+        "SPDXRef-Package-4ae244589bc84fb2",
+        "SPDXRef-Package-524fc1e15c03a0b5",
+        "SPDXRef-Package-64df313eed90d8ff",
+        "SPDXRef-Package-91099f46cf9c2f11",
+        "SPDXRef-Package-935e96f73f0fa083",
+        "SPDXRef-Package-cc51070f90c616c8"
+      ]
+    },
+    {
+      "name": "gcc-16",
+      "version": "16-20260322-1ubuntu1.1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/gcc-16/16-20260322-1ubuntu1.1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-1f1a5c47a2b32781",
+        "SPDXRef-Package-260379c1496f7c01",
+        "SPDXRef-Package-3a9926045484ddb1",
+        "SPDXRef-Package-43b8dcf375d4e7aa",
+        "SPDXRef-Package-6583e7a16f2c3d96",
+        "SPDXRef-Package-7d2716af678856f5",
+        "SPDXRef-Package-87891e48a46160c7",
+        "SPDXRef-Package-9b9c36b6e63a6b11",
+        "SPDXRef-Package-a17a3db49bd90592",
+        "SPDXRef-Package-a7827e6048a83ee8",
+        "SPDXRef-Package-c758adbf21238405",
+        "SPDXRef-Package-e9ebd6ad23760134",
+        "SPDXRef-Package-f2a7001eec4fa9c9"
+      ]
+    },
+    {
+      "name": "gcc-defaults",
+      "version": "1.230ubuntu1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/gcc-defaults/1.230ubuntu1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-161bce3e2b6f539d",
+        "SPDXRef-Package-3fa941986dfa2210",
+        "SPDXRef-Package-51c7ea4e316dddfe",
+        "SPDXRef-Package-6ad50e8e01d5c745",
+        "SPDXRef-Package-7b634b645fb7cd5e",
+        "SPDXRef-Package-b309344ed0238ad6"
+      ]
+    },
+    {
+      "name": "gdbm",
+      "version": "1.26-1build1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/gdbm/1.26-1build1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-5032a8a16e02ebbd",
+        "SPDXRef-Package-bd9427512d27b82a"
+      ]
+    },
+    {
+      "name": "gettext",
+      "version": "0.23.2-1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/gettext/0.23.2-1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-a39505c48909aa28"
+      ]
+    },
+    {
+      "name": "git",
+      "version": "1:2.53.0-1ubuntu1.2",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/git/1%3A2.53.0-1ubuntu1.2",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-76d534f38d25318c",
+        "SPDXRef-Package-9af32f4d61487ba"
+      ]
+    },
+    {
+      "name": "git-lfs",
+      "version": "3.7.1-1ubuntu0.1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/git-lfs/3.7.1-1ubuntu0.1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-92780663fb9b4bd"
+      ]
+    },
+    {
+      "name": "glib2.0",
+      "version": "2.88.0-1ubuntu0.1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/glib2.0/2.88.0-1ubuntu0.1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-87028127d9068644"
+      ]
+    },
+    {
+      "name": "glibc",
+      "version": "2.43-2ubuntu2.9",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/glibc/2.43-2ubuntu2.9",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-482260e2c6d58265",
+        "SPDXRef-Package-4955059599e73b1f",
+        "SPDXRef-Package-669a6570655c4b5b",
+        "SPDXRef-Package-da27d9c60e86be1",
+        "SPDXRef-Package-f5313329d2c164c9"
+      ]
+    },
+    {
+      "name": "gmp",
+      "version": "2:6.3.0+dfsg-5ubuntu2",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/gmp/2%3A6.3.0%2Bdfsg-5ubuntu2",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-b2a1031b9363ad4a"
+      ]
+    },
+    {
+      "name": "gnupg2",
+      "version": "2.4.8-4ubuntu3.1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/gnupg2/2.4.8-4ubuntu3.1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-887d0388e1897172"
+      ]
+    },
+    {
+      "name": "gnutls28",
+      "version": "3.8.12-2ubuntu1.1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/gnutls28/3.8.12-2ubuntu1.1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-bd2f2fceb2c2d5a3"
+      ]
+    },
+    {
+      "name": "graphite2",
+      "version": "1.3.14-11ubuntu1.1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/graphite2/1.3.14-11ubuntu1.1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-bef6ccfc31b1c3d"
+      ]
+    },
+    {
+      "name": "grep",
+      "version": "3.12-1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/grep/3.12-1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-e48d0d33a51b0f7a"
+      ]
+    },
+    {
+      "name": "gzip",
+      "version": "1.14-1~exp2ubuntu1.1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/gzip/1.14-1~exp2ubuntu1.1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-5b51f07a31be599e"
+      ]
+    },
+    {
+      "name": "harfbuzz",
+      "version": "12.3.2-2",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/harfbuzz/12.3.2-2",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-65b0b11352aa495c"
+      ]
+    },
+    {
+      "name": "hostname",
+      "version": "3.25build1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/hostname/3.25build1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-baa45a5bef5bc3e7"
+      ]
+    },
+    {
+      "name": "init-system-helpers",
+      "version": "1.69",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/init-system-helpers/1.69",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-e3bdc34e0b92ba14"
+      ]
+    },
+    {
+      "name": "iproute2",
+      "version": "6.19.0-1ubuntu1.1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/iproute2/6.19.0-1ubuntu1.1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-4d4748b9b5a81d7b"
+      ]
+    },
+    {
+      "name": "iptables",
+      "version": "1.8.11-2ubuntu3",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/iptables/1.8.11-2ubuntu3",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-ad8590740a7469cb"
+      ]
+    },
+    {
+      "name": "isl",
+      "version": "0.27-1build1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/isl/0.27-1build1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-4365f426b80a7fa3"
+      ]
+    },
+    {
+      "name": "jansson",
+      "version": "2.14-2build4",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/jansson/2.14-2build4",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-da7216605ae5ae3b"
+      ]
+    },
+    {
+      "name": "jemalloc",
+      "version": "5.3.0-4",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/jemalloc/5.3.0-4",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-efc95584e98da201"
+      ]
+    },
+    {
+      "name": "jq",
+      "version": "1.8.1-4ubuntu2.2",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/jq/1.8.1-4ubuntu2.2",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-c8e4c06421dce28c",
+        "SPDXRef-Package-d6cd9d847468a580"
+      ]
+    },
+    {
+      "name": "json-c",
+      "version": "0.18+ds-3",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/json-c/0.18%2Bds-3",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-16f007da7a64dbf2"
+      ]
+    },
+    {
+      "name": "keyutils",
+      "version": "1.6.3-6ubuntu3",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/keyutils/1.6.3-6ubuntu3",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-bbd572a66733ca43"
+      ]
+    },
+    {
+      "name": "krb5",
+      "version": "1.22.1-2ubuntu4.4",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/krb5/1.22.1-2ubuntu4.4",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-432867a5fde79cbe",
+        "SPDXRef-Package-bf42842faabceb7a",
+        "SPDXRef-Package-c0af3aaddbb5b6b4",
+        "SPDXRef-Package-d79edbe60013830"
+      ]
+    },
+    {
+      "name": "less",
+      "version": "668-1build1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/less/668-1build1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-9dfa2b24a1abfb73"
+      ]
+    },
+    {
+      "name": "libbpf",
+      "version": "1.6.3-1ubuntu1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libbpf/1.6.3-1ubuntu1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-55642d7ddc4709ab"
+      ]
+    },
+    {
+      "name": "libbsd",
+      "version": "0.12.2-2build2",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libbsd/0.12.2-2build2",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-22ce9134473c2ce2"
+      ]
+    },
+    {
+      "name": "libcap-ng",
+      "version": "0.8.5-4build5",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libcap-ng/0.8.5-4build5",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-8dda082bb6ac6ecf"
+      ]
+    },
+    {
+      "name": "libcap2",
+      "version": "1:2.75-10ubuntu2",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libcap2/1%3A2.75-10ubuntu2",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-27cb5a16dece257d",
+        "SPDXRef-Package-a0db33b053ddd858"
+      ]
+    },
+    {
+      "name": "libcbor",
+      "version": "0.10.2-2ubuntu3",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libcbor/0.10.2-2ubuntu3",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-6df915cdbb08f1dd"
+      ]
+    },
+    {
+      "name": "libdatrie",
+      "version": "0.2.14-1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libdatrie/0.2.14-1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-1394c51b56f627bf"
+      ]
+    },
+    {
+      "name": "libdrm",
+      "version": "2.4.134-3~ubuntu0.26.04.1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libdrm/2.4.134-3~ubuntu0.26.04.1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-48cd83cf3d03f6fc",
+        "SPDXRef-Package-507fa0555cab15e4",
+        "SPDXRef-Package-594fc30a37b6f70e",
+        "SPDXRef-Package-b934e772ddc3d935"
+      ]
+    },
+    {
+      "name": "libedit",
+      "version": "3.1-20251016-1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libedit/3.1-20251016-1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-dde52ad5131bce67"
+      ]
+    },
+    {
+      "name": "liberror-perl",
+      "version": "0.17030-1ubuntu0.26.04.1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/liberror-perl/0.17030-1ubuntu0.26.04.1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-770ac842e7455cc"
+      ]
+    },
+    {
+      "name": "libevent",
+      "version": "2.1.12-stable-10ubuntu0.3",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libevent/2.1.12-stable-10ubuntu0.3",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-e5d511c5064633ba"
+      ]
+    },
+    {
+      "name": "libffi",
+      "version": "3.5.2-4",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libffi/3.5.2-4",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-1b5e1abf365f0a22",
+        "SPDXRef-Package-87f965ac6567ee6f"
+      ]
+    },
+    {
+      "name": "libfido2",
+      "version": "1.16.0-2build1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libfido2/1.16.0-2build1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-f71f312777ca7f6f"
+      ]
+    },
+    {
+      "name": "libfontenc",
+      "version": "1:1.1.8-1build2",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libfontenc/1%3A1.1.8-1build2",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-476ac57fcd9420ac"
+      ]
+    },
+    {
+      "name": "libgcrypt20",
+      "version": "1.12.0-2ubuntu1.1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libgcrypt20/1.12.0-2ubuntu1.1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-822e8fb286f29943"
+      ]
+    },
+    {
+      "name": "libglvnd",
+      "version": "1.7.0-3",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libglvnd/1.7.0-3",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-27e6f1d8b1739919",
+        "SPDXRef-Package-4a13cf414a2238a9",
+        "SPDXRef-Package-8d8a4a4cd63fc796"
+      ]
+    },
+    {
+      "name": "libgpg-error",
+      "version": "1.58-2",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libgpg-error/1.58-2",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-5464aa13b50305c7"
+      ]
+    },
+    {
+      "name": "libice",
+      "version": "2:1.1.1-1build1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libice/2%3A1.1.1-1build1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-441216223467e3de"
+      ]
+    },
+    {
+      "name": "libidn2",
+      "version": "2.3.8-4build1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libidn2/2.3.8-4build1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-3aae2a10ac31dfdf"
+      ]
+    },
+    {
+      "name": "libmaxminddb",
+      "version": "1.12.2-1build2",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libmaxminddb/1.12.2-1build2",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-20ca466ca8bb1a3e"
+      ]
+    },
+    {
+      "name": "libmd",
+      "version": "1.1.0-2build4",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libmd/1.1.0-2build4",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-d5b13b491ad53d73"
+      ]
+    },
+    {
+      "name": "libmnl",
+      "version": "1.0.5-3build1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libmnl/1.0.5-3build1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-19a2592459fdb578"
+      ]
+    },
+    {
+      "name": "libonig",
+      "version": "6.9.10-1build1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libonig/6.9.10-1build1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-915a58a5d5d2c3ba"
+      ]
+    },
+    {
+      "name": "libpciaccess",
+      "version": "0.18.1-1ubuntu4.1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libpciaccess/0.18.1-1ubuntu4.1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-a8b36c01afad1868"
+      ]
+    },
+    {
+      "name": "libpng1.6",
+      "version": "1.6.57-1ubuntu0.1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libpng1.6/1.6.57-1ubuntu0.1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-f958c364201a4c7e"
+      ]
+    },
+    {
+      "name": "libpsl",
+      "version": "0.21.2-1.1build2",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libpsl/0.21.2-1.1build2",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-d2e2740586dc8cfd"
+      ]
+    },
+    {
+      "name": "libseccomp",
+      "version": "2.6.0-2ubuntu5",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libseccomp/2.6.0-2ubuntu5",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-b169764493a529e"
+      ]
+    },
+    {
+      "name": "libselinux",
+      "version": "3.9-4build1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libselinux/3.9-4build1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-ceb4add4f4a0d56a"
+      ]
+    },
+    {
+      "name": "libsemanage",
+      "version": "3.9-1build1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libsemanage/3.9-1build1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-352bed3063028ed1",
+        "SPDXRef-Package-ff7403bd6d035613"
+      ]
+    },
+    {
+      "name": "libsepol",
+      "version": "3.9-2",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libsepol/3.9-2",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-3551e0505b94f7c9"
+      ]
+    },
+    {
+      "name": "libsm",
+      "version": "2:1.2.6-1build1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libsm/2%3A1.2.6-1build1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-f1d1725b16c9b0b0"
+      ]
+    },
+    {
+      "name": "libssh2",
+      "version": "1.11.1-1ubuntu0.26.04.4",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libssh2/1.11.1-1ubuntu0.26.04.4",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-b80cf436b8f9e026"
+      ]
+    },
+    {
+      "name": "libtasn1-6",
+      "version": "4.21.0-2",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libtasn1-6/4.21.0-2",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-a3e2900386049b2a"
+      ]
+    },
+    {
+      "name": "libthai",
+      "version": "0.1.30-1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libthai/0.1.30-1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-634b219e02fff6d9",
+        "SPDXRef-Package-acc078d70d08add"
+      ]
+    },
+    {
+      "name": "libtirpc",
+      "version": "1.3.7-0.1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libtirpc/1.3.7-0.1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-2003478d1a185563",
+        "SPDXRef-Package-784a06bb7b4e61cf"
+      ]
+    },
+    {
+      "name": "libunistring",
+      "version": "1.3-2build1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libunistring/1.3-2build1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-ebb2f873f4edd2bc"
+      ]
+    },
+    {
+      "name": "libunwind",
+      "version": "1.8.3-0ubuntu1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libunwind/1.8.3-0ubuntu1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-16a1805d62e1f1f3"
+      ]
+    },
+    {
+      "name": "liburcu",
+      "version": "0.15.6-1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/liburcu/0.15.6-1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-6cb064ca091d6332"
+      ]
+    },
+    {
+      "name": "libuv1",
+      "version": "1.51.0-2ubuntu1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libuv1/1.51.0-2ubuntu1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-4733edbba656c130"
+      ]
+    },
+    {
+      "name": "libx11",
+      "version": "2:1.8.13-1ubuntu0.1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libx11/2%3A1.8.13-1ubuntu0.1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-7756dabf8c338b9b",
+        "SPDXRef-Package-8873b7c6020f1cd6",
+        "SPDXRef-Package-eeeee9ec36e3d905"
+      ]
+    },
+    {
+      "name": "libxau",
+      "version": "1:1.0.11-1build2",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libxau/1%3A1.0.11-1build2",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-e7032d8f65f414fd"
+      ]
+    },
+    {
+      "name": "libxaw",
+      "version": "2:1.0.16-1build1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libxaw/2%3A1.0.16-1build1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-d9330707de1058f9"
+      ]
+    },
+    {
+      "name": "libxcb",
+      "version": "1.17.0-2ubuntu1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libxcb/1.17.0-2ubuntu1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-143d1a24a78e6ef4",
+        "SPDXRef-Package-374757c54948a7c8",
+        "SPDXRef-Package-6afa7aa5c180a976",
+        "SPDXRef-Package-718693766a850196",
+        "SPDXRef-Package-92782952593c793a",
+        "SPDXRef-Package-a078ce6b7ced896f",
+        "SPDXRef-Package-e2631a6ab926437e",
+        "SPDXRef-Package-e65fc2bdaa983309",
+        "SPDXRef-Package-ec57ad1acef2f773"
+      ]
+    },
+    {
+      "name": "libxcomposite",
+      "version": "1:0.4.6-1build1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libxcomposite/1%3A0.4.6-1build1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-8e65b647e2036a92"
+      ]
+    },
+    {
+      "name": "libxcrypt",
+      "version": "1:4.5.1-1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libxcrypt/1%3A4.5.1-1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-3f0aa78a1d4e05e",
+        "SPDXRef-Package-a9135bbcdfebfa20"
+      ]
+    },
+    {
+      "name": "libxdamage",
+      "version": "1:1.1.7-1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libxdamage/1%3A1.1.7-1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-15e1e6ff9011b42c"
+      ]
+    },
+    {
+      "name": "libxdmcp",
+      "version": "1:1.1.5-2",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libxdmcp/1%3A1.1.5-2",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-134264d56473be1a"
+      ]
+    },
+    {
+      "name": "libxext",
+      "version": "2:1.3.4-1build3",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libxext/2%3A1.3.4-1build3",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-9fa6ee6cd1a0f679"
+      ]
+    },
+    {
+      "name": "libxfixes",
+      "version": "1:6.0.0-2build2",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libxfixes/1%3A6.0.0-2build2",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-20fd1e5b1f5eeb0d"
+      ]
+    },
+    {
+      "name": "libxfont",
+      "version": "1:2.0.6-2ubuntu0.2",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libxfont/1%3A2.0.6-2ubuntu0.2",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-4a3c488175a6e79d"
+      ]
+    },
+    {
+      "name": "libxi",
+      "version": "2:1.8.2-2ubuntu0.26.04.2",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libxi/2%3A1.8.2-2ubuntu0.26.04.2",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-2c06d959a3da8bcc"
+      ]
+    },
+    {
+      "name": "libxkbcommon",
+      "version": "1.13.1-1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libxkbcommon/1.13.1-1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-95675c36d4f4ff80"
+      ]
+    },
+    {
+      "name": "libxkbfile",
+      "version": "1:1.1.0-1build5",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libxkbfile/1%3A1.1.0-1build5",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-11a54a67e4d414be"
+      ]
+    },
+    {
+      "name": "libxml2",
+      "version": "2.15.2+dfsg-0.1ubuntu0.3",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libxml2/2.15.2%2Bdfsg-0.1ubuntu0.3",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-bc140b08b089d218"
+      ]
+    },
+    {
+      "name": "libxmu",
+      "version": "2:1.1.3-4",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libxmu/2%3A1.1.3-4",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-570f1fc8b0a79373",
+        "SPDXRef-Package-9e57f95bad798f79"
+      ]
+    },
+    {
+      "name": "libxpm",
+      "version": "1:3.5.17-1ubuntu0.26.04.2",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libxpm/1%3A3.5.17-1ubuntu0.26.04.2",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-3b1a48da2b17f51b"
+      ]
+    },
+    {
+      "name": "libxrandr",
+      "version": "2:1.5.4-1build1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libxrandr/2%3A1.5.4-1build1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-87f3ed2b73069dd4"
+      ]
+    },
+    {
+      "name": "libxrender",
+      "version": "1:0.9.12-1ubuntu0.26.04.1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libxrender/1%3A0.9.12-1ubuntu0.26.04.1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-48f487f46d077356"
+      ]
+    },
+    {
+      "name": "libxres",
+      "version": "2:1.2.1-1build2",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libxres/2%3A1.2.1-1build2",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-14a3d78b2c752551"
+      ]
+    },
+    {
+      "name": "libxshmfence",
+      "version": "1.3.3-1build1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libxshmfence/1.3.3-1build1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-afad3a962389c54"
+      ]
+    },
+    {
+      "name": "libxt",
+      "version": "1:1.2.1-1.3build1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libxt/1%3A1.2.1-1.3build1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-43898c7969182b5a"
+      ]
+    },
+    {
+      "name": "libxxf86vm",
+      "version": "1:1.1.4-2",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libxxf86vm/1%3A1.1.4-2",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-3df24841bbad8a18"
+      ]
+    },
+    {
+      "name": "libzstd",
+      "version": "1.5.7+dfsg-3ubuntu0.1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/libzstd/1.5.7%2Bdfsg-3ubuntu0.1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-417e96a54e4113a6",
+        "SPDXRef-Package-d3c32bbd102b4316"
+      ]
+    },
+    {
+      "name": "linux",
+      "version": "7.0.0-56.56",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/linux/7.0.0-56.56",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-d0e167ab620e8ccd"
+      ]
+    },
+    {
+      "name": "llvm-toolchain-22",
+      "version": "1:22.1.2-1ubuntu1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/llvm-toolchain-22/1%3A22.1.2-1ubuntu1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-42be7a7ae52114c7"
+      ]
+    },
+    {
+      "name": "lm-sensors",
+      "version": "1:3.6.2-2build1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/lm-sensors/1%3A3.6.2-2build1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-9584c1e1bffa5dcc",
+        "SPDXRef-Package-f35a37ce10d11fc7"
+      ]
+    },
+    {
+      "name": "lmdb",
+      "version": "0.9.31-1build2",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/lmdb/0.9.31-1build2",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-e428b2cbe4ad3cad"
+      ]
+    },
+    {
+      "name": "lsof",
+      "version": "4.99.4+dfsg-2build2",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/lsof/4.99.4%2Bdfsg-2build2",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-3ab6f38f65ccaaf7",
+        "SPDXRef-Package-55934d5960343e15"
+      ]
+    },
+    {
+      "name": "lto-disabled-list",
+      "version": "79",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/lto-disabled-list/79",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-f21aca7d44b27785"
+      ]
+    },
+    {
+      "name": "lz4",
+      "version": "1.10.0-8",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/lz4/1.10.0-8",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-c70e62de49c09d29"
+      ]
+    },
+    {
+      "name": "make-dfsg",
+      "version": "4.4.1-3",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/make-dfsg/4.4.1-3",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-61fd39d69031a6c3"
+      ]
+    },
+    {
+      "name": "mawk",
+      "version": "1.3.4.20260129-1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/mawk/1.3.4.20260129-1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-1114422c3ebc88be"
+      ]
+    },
+    {
+      "name": "mesa",
+      "version": "26.2.4-1ubuntu1~26.04.1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/mesa/26.2.4-1ubuntu1~26.04.1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-309dff7c5abba183",
+        "SPDXRef-Package-6efab4a36143b3ad",
+        "SPDXRef-Package-cb3fc889ffdbe448",
+        "SPDXRef-Package-fa2e7a648d4b3153"
+      ]
+    },
+    {
+      "name": "mpclib3",
+      "version": "1.3.1-3",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/mpclib3/1.3.1-3",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-6b82741f2ca03611"
+      ]
+    },
+    {
+      "name": "mpfr4",
+      "version": "4.2.2-3",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/mpfr4/4.2.2-3",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-fa1f83f8a8daef8f"
+      ]
+    },
+    {
+      "name": "nano",
+      "version": "8.7.1-1ubuntu0.1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/nano/8.7.1-1ubuntu0.1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-cb5cf929a974e02c"
+      ]
+    },
+    {
+      "name": "ncurses",
+      "version": "6.6+20251231-1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/ncurses/6.6%2B20251231-1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-355c724ae6019163",
+        "SPDXRef-Package-43c3cebc0468738a",
+        "SPDXRef-Package-6065df27bd7fdf7e",
+        "SPDXRef-Package-a94d52c70076564",
+        "SPDXRef-Package-ad37608c52dd3847",
+        "SPDXRef-Package-ce92c1ed5726b6b2"
+      ]
+    },
+    {
+      "name": "netcat-openbsd",
+      "version": "1.234-1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/netcat-openbsd/1.234-1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-5d2b3f18708c7dfb"
+      ]
+    },
+    {
+      "name": "nettle",
+      "version": "3.10.2-1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/nettle/3.10.2-1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-6fe11d956262396d",
+        "SPDXRef-Package-f7240dd6bb45c250"
+      ]
+    },
+    {
+      "name": "nghttp2",
+      "version": "1.68.0-2ubuntu0.3",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/nghttp2/1.68.0-2ubuntu0.3",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-51b4b5ec3334901f"
+      ]
+    },
+    {
+      "name": "nspr",
+      "version": "2:4.38.2-1ubuntu1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/nspr/2%3A4.38.2-1ubuntu1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-bf49e36b2db37a62"
+      ]
+    },
+    {
+      "name": "nss",
+      "version": "2:3.120-1ubuntu2.2",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/nss/2%3A3.120-1ubuntu2.2",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-5f98635ab253ff77"
+      ]
+    },
+    {
+      "name": "numactl",
+      "version": "2.0.19-1build1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/numactl/2.0.19-1build1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-7d08f7d748b0e12a"
+      ]
+    },
+    {
+      "name": "openldap",
+      "version": "2.6.13+dfsg-0ubuntu0.26.04.1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/openldap/2.6.13%2Bdfsg-0ubuntu0.26.04.1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-54fdc6e1521f5b4a",
+        "SPDXRef-Package-7b4e6a7260a2242f"
+      ]
+    },
+    {
+      "name": "openssh",
+      "version": "1:10.2p1-2ubuntu3.8",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/openssh/1%3A10.2p1-2ubuntu3.8",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-86f9a775eadf016a"
+      ]
+    },
+    {
+      "name": "openssl",
+      "version": "3.5.5-1ubuntu3.8",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/openssl/3.5.5-1ubuntu3.8",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-17173bc43b31e463",
+        "SPDXRef-Package-360b372249f9937b",
+        "SPDXRef-Package-b8208b203d33a9d1",
+        "SPDXRef-Package-d8d22f44dcb4a1ea"
+      ]
+    },
+    {
+      "name": "p11-kit",
+      "version": "0.26.2-2",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/p11-kit/0.26.2-2",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-30cebb2f0c532125"
+      ]
+    },
+    {
+      "name": "pam",
+      "version": "1.7.0-5ubuntu3.2",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/pam/1.7.0-5ubuntu3.2",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-284b1c3bb3d1f7d4",
+        "SPDXRef-Package-70fcc3f9fa241c06",
+        "SPDXRef-Package-8ce2eaf457fae634",
+        "SPDXRef-Package-c7fd0e76692109ee"
+      ]
+    },
+    {
+      "name": "pango1.0",
+      "version": "1.57.0-1ubuntu0.1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/pango1.0/1.57.0-1ubuntu0.1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-4bf77475ccfa89ff"
+      ]
+    },
+    {
+      "name": "patch",
+      "version": "2.8-2ubuntu0.26.04.2",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/patch/2.8-2ubuntu0.26.04.2",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-c66ae7487c532178"
+      ]
+    },
+    {
+      "name": "pcre2",
+      "version": "10.46-1ubuntu0.1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/pcre2/10.46-1ubuntu0.1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-31ca1494634a0ed4"
+      ]
+    },
+    {
+      "name": "perl",
+      "version": "5.40.1-7ubuntu0.7",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/perl/5.40.1-7ubuntu0.7",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-33dac16e8c09edb9",
+        "SPDXRef-Package-5545541cd05883d0",
+        "SPDXRef-Package-74cbe6e4ca6b973f",
+        "SPDXRef-Package-dbf36224bee886a6"
+      ]
+    },
+    {
+      "name": "pixman",
+      "version": "0.46.4-1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/pixman/0.46.4-1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-aeddc32fbcdbc3dd"
+      ]
+    },
+    {
+      "name": "pkgconf",
+      "version": "2.5.1-4",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/pkgconf/2.5.1-4",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-240d8746b54791b0",
+        "SPDXRef-Package-45072816119b0fa5",
+        "SPDXRef-Package-4f479c3dceb18887",
+        "SPDXRef-Package-e21aeff4d7fc28d1"
+      ]
+    },
+    {
+      "name": "popt",
+      "version": "1.19+dfsg-2ubuntu0.26.04.1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/popt/1.19%2Bdfsg-2ubuntu0.26.04.1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-5b774c93451d10cf"
+      ]
+    },
+    {
+      "name": "procps",
+      "version": "2:4.0.4-9ubuntu1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/procps/2%3A4.0.4-9ubuntu1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-ac8a920d7b224a85",
+        "SPDXRef-Package-d00bbe172c6cc753"
+      ]
+    },
+    {
+      "name": "readline",
+      "version": "8.3-4",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/readline/8.3-4",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-3465fab4d2e34001",
+        "SPDXRef-Package-ac35cb84ad99892e",
+        "SPDXRef-Package-bd22cc4e6b2b874c"
+      ]
+    },
+    {
+      "name": "rpcsvc-proto",
+      "version": "1.4.3-1build1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/rpcsvc-proto/1.4.3-1build1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-d65afef0125ca815"
+      ]
+    },
+    {
+      "name": "rsync",
+      "version": "3.5.2+ds1-2ubuntu0.26.04.1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/rsync/3.5.2%2Bds1-2ubuntu0.26.04.1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-a8342fb456c5b20"
+      ]
+    },
+    {
+      "name": "rtmpdump",
+      "version": "2.4+20151223.gitfa8646d.1-3",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/rtmpdump/2.4%2B20151223.gitfa8646d.1-3",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-e296df50325f6763"
+      ]
+    },
+    {
+      "name": "rust-coreutils",
+      "version": "0.10.0-1ubuntu2~26.04.1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/rust-coreutils/0.10.0-1ubuntu2~26.04.1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-591880ff88db4a55"
+      ]
+    },
+    {
+      "name": "rust-fd-find",
+      "version": "10.3.0-2ubuntu1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/rust-fd-find/10.3.0-2ubuntu1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-8613563914b26bae"
+      ]
+    },
+    {
+      "name": "rust-ripgrep",
+      "version": "15.1.0-1ubuntu1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/rust-ripgrep/15.1.0-1ubuntu1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-5423d681279b23e"
+      ]
+    },
+    {
+      "name": "sed",
+      "version": "4.9-2ubuntu1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/sed/4.9-2ubuntu1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-9fe835e8fe8fc75e"
+      ]
+    },
+    {
+      "name": "sensible-utils",
+      "version": "0.0.26build1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/sensible-utils/0.0.26build1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-29d20ebe01a39a72"
+      ]
+    },
+    {
+      "name": "shadow",
+      "version": "1:4.17.4-2ubuntu3",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/shadow/1%3A4.17.4-2ubuntu3",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-34904ceec0b8b8f6",
+        "SPDXRef-Package-73d8a5692dcedffa"
+      ]
+    },
+    {
+      "name": "shellcheck",
+      "version": "0.11.0-2",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/shellcheck/0.11.0-2",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-6fe4bfab18ff49d0"
+      ]
+    },
+    {
+      "name": "sqlite3",
+      "version": "3.46.1-9ubuntu0.5",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/sqlite3/3.46.1-9ubuntu0.5",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-1343296cd01de936",
+        "SPDXRef-Package-3cc324750e09b64c",
+        "SPDXRef-Package-e0747d055f40d88c"
+      ]
+    },
+    {
+      "name": "systemd",
+      "version": "259.9-0ubuntu0.1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/systemd/259.9-0ubuntu0.1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-5309f1aa01eac1c1",
+        "SPDXRef-Package-aff3da17c0a9149d"
+      ]
+    },
+    {
+      "name": "sysvinit",
+      "version": "3.15-5ubuntu1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/sysvinit/3.15-5ubuntu1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-b31715f67849569c"
+      ]
+    },
+    {
+      "name": "tar",
+      "version": "1.35+dfsg-4ubuntu0.5",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/tar/1.35%2Bdfsg-4ubuntu0.5",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-21e7a94a28d17fed"
+      ]
+    },
+    {
+      "name": "tini",
+      "version": "0.19.0-6",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/tini/0.19.0-6",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-55dd259e58e99070"
+      ]
+    },
+    {
+      "name": "tmux",
+      "version": "3.6a-2ubuntu0.3",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/tmux/3.6a-2ubuntu0.3",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-34e0fa4438d8ad02"
+      ]
+    },
+    {
+      "name": "tree",
+      "version": "2.3.1-1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/tree/2.3.1-1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-79561734b7f8caab"
+      ]
+    },
+    {
+      "name": "tzdata",
+      "version": "2026f-0ubuntu0.26.04.1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/tzdata/2026f-0ubuntu0.26.04.1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-e0ab210440ed0048"
+      ]
+    },
+    {
+      "name": "ubuntu-keyring",
+      "version": "2023.11.28.1build1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/ubuntu-keyring/2023.11.28.1build1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-71091ce38e800c9c"
+      ]
+    },
+    {
+      "name": "unifont",
+      "version": "1:16.0.04-1build1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/unifont/1%3A16.0.04-1build1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-cbcade5a7fe3ee15"
+      ]
+    },
+    {
+      "name": "unzip",
+      "version": "6.0-29ubuntu1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/unzip/6.0-29ubuntu1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-2cc070294bb369f5"
+      ]
+    },
+    {
+      "name": "util-linux",
+      "version": "2.41.3-3ubuntu2.2",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/util-linux/2.41.3-3ubuntu2.2",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-10e3b99b4029081b",
+        "SPDXRef-Package-4e13b6b7acba8979",
+        "SPDXRef-Package-592d8de923c706ce",
+        "SPDXRef-Package-7407caa92d01ac03",
+        "SPDXRef-Package-84db4287ae888bc",
+        "SPDXRef-Package-8aae60f9f5ab46b5",
+        "SPDXRef-Package-9122ca689320d5a5",
+        "SPDXRef-Package-eb10ae70f0feb325"
+      ]
+    },
+    {
+      "name": "vulkan-loader",
+      "version": "1.4.341.0-1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/vulkan-loader/1.4.341.0-1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-eee759ac6af415fa"
+      ]
+    },
+    {
+      "name": "wget",
+      "version": "1.25.0-2ubuntu4.5",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/wget/1.25.0-2ubuntu4.5",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-64e9a6237a6a0003"
+      ]
+    },
+    {
+      "name": "x11-xkb-utils",
+      "version": "7.7+9build1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/x11-xkb-utils/7.7%2B9build1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-fde1133091e6dce2"
+      ]
+    },
+    {
+      "name": "xauth",
+      "version": "1:1.1.2-1.1build1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/xauth/1%3A1.1.2-1.1build1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-bb7805354dd054a4"
+      ]
+    },
+    {
+      "name": "xfonts-cyrillic",
+      "version": "1:1.0.5+nmu1build1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/xfonts-cyrillic/1%3A1.0.5%2Bnmu1build1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-9edab993b5af3cf2"
+      ]
+    },
+    {
+      "name": "xfonts-encodings",
+      "version": "1:1.0.5-0ubuntu3",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/xfonts-encodings/1%3A1.0.5-0ubuntu3",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-b34308b64f1fbd47"
+      ]
+    },
+    {
+      "name": "xfonts-scalable",
+      "version": "1:1.0.3-1.3build1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/xfonts-scalable/1%3A1.0.3-1.3build1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-dabf473254cc2fac"
+      ]
+    },
+    {
+      "name": "xfonts-utils",
+      "version": "1:7.7+7build1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/xfonts-utils/1%3A7.7%2B7build1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-6c0dedfffc8de234"
+      ]
+    },
+    {
+      "name": "xkeyboard-config",
+      "version": "2.46-2",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/xkeyboard-config/2.46-2",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-c90d12c82ae2ba7a"
+      ]
+    },
+    {
+      "name": "xorg",
+      "version": "1:7.7+26ubuntu1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/xorg/1%3A7.7%2B26ubuntu1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-f9543210c1b8f123"
+      ]
+    },
+    {
+      "name": "xorg-server",
+      "version": "2:21.1.22-1ubuntu1.3",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/xorg-server/2%3A21.1.22-1ubuntu1.3",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-4a1fbce8cd6e3d02",
+        "SPDXRef-Package-4ad393562705413"
+      ]
+    },
+    {
+      "name": "xxhash",
+      "version": "0.8.3-2build1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/xxhash/0.8.3-2build1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-ba074aac609da447"
+      ]
+    },
+    {
+      "name": "xz-utils",
+      "version": "5.8.3-1ubuntu0.1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/xz-utils/5.8.3-1ubuntu0.1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-29a2803aaaf3bb71",
+        "SPDXRef-Package-ad94f034e3f8659a",
+        "SPDXRef-Package-daf14e12a03ffb3b"
+      ]
+    },
+    {
+      "name": "z3",
+      "version": "4.13.3-1build1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/z3/4.13.3-1build1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-24fd8ef3308d71db"
+      ]
+    },
+    {
+      "name": "zip",
+      "version": "3.0-15ubuntu3.1",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/zip/3.0-15ubuntu3.1",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-2aba2118f3d789b9"
+      ]
+    },
+    {
+      "name": "zlib",
+      "version": "1:1.3.dfsg+really1.3.1-1ubuntu3.2",
+      "source_release_url": "https://launchpad.net/ubuntu/+source/zlib/1%3A1.3.dfsg%2Breally1.3.1-1ubuntu3.2",
+      "binary_spdx_ids": [
+        "SPDXRef-Package-9ede87f70bc5ec67",
+        "SPDXRef-Package-cbe66670adb1911"
+      ]
+    }
+  ]
+}

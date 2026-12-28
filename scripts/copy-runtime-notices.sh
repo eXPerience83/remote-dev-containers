@@ -23,7 +23,7 @@ copy_notice_files() {
 
   listing="$(mktemp)"
   find "$source_root" -maxdepth 8 -type f \
-    \( -iname 'LICENSE*' -o -iname 'COPYING*' -o -iname 'NOTICE*' \
+    \( -iname 'LICENSE*' -o -iname 'COPYING*' -o -iname 'NOTICE*' -o -iname 'AUTHORS' \
        -o -iname 'ThirdPartyNotices.txt' -o -iname '*.LICENSE' \) \
     -print0 > "$listing"
 

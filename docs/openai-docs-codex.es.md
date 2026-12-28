@@ -1,6 +1,6 @@
 # OpenAI Docs MCP para Codex
 
-Estado: funcionalidad integrada por PR #312 e incluida en el corte de código `v0.2.1`, no en la imagen estable anterior `v0.2.0`. La imagen `v0.2.1` solo estará disponible tras finalizar correctamente su publicador independiente. Para probarla, verifica la revisión fuente con `remote-dev-version` y compárala con el SHA del candidato del PR que contiene este cambio; un contenedor antiguo no configura el MCP automáticamente aunque su estado esté vacío.
+Estado: funcionalidad integrada por PR #312 e incluida en el corte de código `v0.2.1`, no en la imagen estable anterior `v0.2.0`. La imagen `v0.2.1` solo estará disponible tras finalizar correctamente su publicador independiente. Para probarla, inspecciona la revisión fuente real de la imagen con `remote-dev-version`; un contenedor antiguo no configura el MCP automáticamente aunque su estado esté vacío.
 
 El MCP oficial de documentación OpenAI se habilita por defecto únicamente cuando el estado privado de Codex está vacío en el primer arranque. Las instalaciones existentes conservan todos sus archivos; Context7 sigue siendo opcional. No se añaden parámetros ni montajes.
 
@@ -29,7 +29,7 @@ Si `done` está malformado, detén el servicio antes de repararlo. Comprueba que
 
 ## Aceptación TrueNAS sobre el candidato exacto (pendiente)
 
-Usa una App de pruebas independiente con rutas privadas de estado/workspace sobre ZFS, sin tocar producción. Tras CI/revisión final, el propietario puede solicitar `/publish-candidate <SHA-completo-del-head-del-PR>` mediante el procedimiento de releases existente. Registra workflow, digest inmutable, SHA y salida de `remote-dev-version`; todos los servicios habilitados deben usar esa misma imagen candidata. Conserva el digest anterior de pruebas para rollback. Esta guía no autoriza publicar ni desplegar.
+Usa una App de pruebas independiente con rutas privadas de estado/workspace sobre ZFS, sin tocar producción. Valida el PR localmente o en CI. Para la aceptación en TrueNAS utiliza una Edge integrada y autorizada. Registra el workflow, el digest inmutable, el SHA y la salida de `remote-dev-version`. Todos los servicios habilitados deben usar esa misma imagen. Conserva el digest anterior de pruebas para rollback. Esta guía no autoriza publicar ni desplegar.
 
 Todas las filas siguen pendientes hasta probar ese candidato exacto. Usa estado sintético; no adjuntes configuraciones completas, credenciales ni instrucciones privadas.
 

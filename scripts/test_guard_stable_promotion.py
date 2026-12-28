@@ -31,7 +31,7 @@ def aliases(base=None, runtime=None, base_tag=None, runtime_tag=None):
 
 
 def check(state, version="v0.3.0", old_version="v0.2.0"):
-    with patch.object(guard, "read_tag", side_effect=lambda image, tag: state[(image, tag)]), \
+    with patch.object(guard, "read_tag", side_effect=lambda image, tag: state.get((image, tag))), \
          patch.object(guard, "image_release", return_value=old_version):
         return guard.validate(version, BASE, RUNTIME)
 
@@ -63,6 +63,15 @@ class GuardTests(unittest.TestCase):
 
     def test_fresh_first_publication(self):
         self.assertEqual(check(aliases())["mode"], "fresh")
+
+    def test_content_tag_must_match_exact_index(self):
+        state = aliases()
+        key = ("remote-dev-base", "index-sha256-" + "a" * 64)
+        state[key] = "sha256:" + "a" * 64
+        self.assertEqual(check(state)["mode"], "fresh")
+        state[key] = OLD_BASE
+        with self.assertRaisesRegex(ValueError, "content tag"):
+            check(state)
 
     def test_monotonic_release_with_existing_consistent_stable(self):
         record = check(aliases(OLD_BASE, OLD_RUNTIME))

@@ -28,9 +28,9 @@ import urllib.request
 CONTEXT7_CLI_NAME = "ctx7"
 CONTEXT7_KEY_PREFIX = "ctx7sk-"
 CONTEXT7_CREDENTIALS_RELATIVE = Path("context7") / "credentials.json"
-REVIEWED_CONTEXT7_CLI_VERSION = "0.13.3"
+REVIEWED_CONTEXT7_CLI_VERSION = "0.13.6"
 REVIEWED_CONTEXT7_CLI_INTEGRITY = (
-    "sha512-tWyLwcV8nNtcKfUJYArdpyAhDhLqn045Nqnj38FMHWNh93M+lNTb2pq+MLHqXhgnRn1X+pBcXdr0kZxaNMngfw=="
+    "sha512-MB3I48xu3t7y3P2EMaDO5IZsLMbycmadFu9jMts94fLq8XdU71XRF7pNo63xlq3tfkJXvaRlnqPkSqBR4ptLbg=="
 )
 EXPECTED_PACKAGE_LICENSE = "MIT"
 NPM_REGISTRY = "https://registry.npmjs.org/"

@@ -1,0 +1,83 @@
+{
+  "scope": "Ubuntu source identities and notice-only evidence at original, first APT and final installed states",
+  "status": "matched",
+  "checked_release_tags": [
+    "ubuntu-0b958687c3e0",
+    "ubuntu-2406eb4b31c6",
+    "ubuntu-7fe494b8b3cf",
+    "ubuntu-9587887de879",
+    "ubuntu-eb3d7eead939"
+  ],
+  "unavailable_sets_or_catalog": 0,
+  "required_pairs": 211,
+  "matched_pairs": 211,
+  "archived_pairs": 195,
+  "notice_only_pairs": [
+    [
+      "brotli",
+      "1.2.0-3ubuntu0.1"
+    ],
+    [
+      "expat",
+      "2.7.4-1ubuntu0.5"
+    ],
+    [
+      "jansson",
+      "2.14-2build4"
+    ],
+    [
+      "jemalloc",
+      "5.3.0-4"
+    ],
+    [
+      "libcbor",
+      "0.10.2-2ubuntu3"
+    ],
+    [
+      "libedit",
+      "3.1-20251016-1"
+    ],
+    [
+      "libfido2",
+      "1.16.0-2build1"
+    ],
+    [
+      "libmd",
+      "1.1.0-2build4"
+    ],
+    [
+      "libssh2",
+      "1.11.1-1ubuntu0.26.04.4"
+    ],
+    [
+      "libxdmcp",
+      "1:1.1.5-2"
+    ],
+    [
+      "netcat-openbsd",
+      "1.234-1"
+    ],
+    [
+      "openssh",
+      "1:10.2p1-2ubuntu3.8"
+    ],
+    [
+      "pcre2",
+      "10.46-1ubuntu0.1"
+    ],
+    [
+      "pixman",
+      "0.46.4-1"
+    ],
+    [
+      "tmux",
+      "3.6a-2ubuntu0.2"
+    ],
+    [
+      "zlib",
+      "1:1.3.dfsg+really1.3.1-1ubuntu3.2"
+    ]
+  ],
+  "unmatched_pairs": [],
+  "source_access_verified": false
+}

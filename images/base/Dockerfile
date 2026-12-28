@@ -8,21 +8,21 @@ ARG UBUNTU_VERSION
 ARG UBUNTU_DIGEST
 ARG TARGETARCH
 ARG BASE_VERSION=0.4.3
-ARG PLAYWRIGHT_MCP_VERSION=0.0.86
-ARG GH_VERSION=2.106.1
-ARG GH_AMD64_SHA256=1bbab1a7006c882dcfb729ea48dd592958b0a681b38da26692018f941955266d
-ARG GH_ARM64_SHA256=b661012cb007e5bb27ddc95946c1a4280d266f93af0c99cae7623b7480b72024
+ARG PLAYWRIGHT_MCP_VERSION=0.0.88
+ARG GH_VERSION=2.108.0
+ARG GH_AMD64_SHA256=09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e
+ARG GH_ARM64_SHA256=46bb1b078dc84ce817b6a14dc1eeb3e1d7c7e6c16f61a84b73ed8a2f4466df02
 ARG TTYD_VERSION=1.7.7
 ARG TTYD_AMD64_SHA256=8a217c968aba172e0dbf3f34447218dc015bc4d5e59bf51db2f2cd12b7be4f55
 ARG TTYD_ARM64_SHA256=b38acadd89d1d396a0f5649aa52c539edbad07f4bc7348b27b4f4b7219dd4165
-ARG MISE_VERSION=2026.12.6
-ARG MISE_AMD64_SHA256=78c52668fc94bc7e4b82a902f9a192f80296edd7a04990c4ff4da47d174ccdef
-ARG MISE_ARM64_SHA256=1ce80ad2b79f13e322c33ae25ecb221b1951fc25c85d5c52a19d05d5d6772395
+ARG MISE_VERSION=2026.12.13
+ARG MISE_AMD64_SHA256=5f60bd854e7d8c8d48554dd4e15e10d62225755413b1e8fd3a08eebff482acdf
+ARG MISE_ARM64_SHA256=cd01b6306bb8e9fc9d5620b8ef9715b48462e1d7e064b65a1bf0f32e3368535f
 ARG PYTHON_VERSION=3.14.11
 ARG PYTHON_315_VERSION=3.15.3
 ARG NODE_VERSION=24.24.0
 ARG NPM_VERSION=12.2.3
-ARG UV_VERSION=0.13.13
+ARG UV_VERSION=0.14.0
 
 LABEL org.opencontainers.image.title="Remote Dev Base" \
       org.opencontainers.image.description="Community remote development base for browser-hosted coding agents; third-party source access: https://github.com/eXPerience83/third-party-sources/releases" \
@@ -121,22 +121,23 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     && cut -f1-3 /usr/share/remote-dev/ubuntu-layer-notices.tsv > /usr/share/remote-dev/ubuntu-layer-sources.tsv \
     && rm -rf /var/lib/apt/lists/*
 
-# Validate the human inventory and optional-agent policy against only the files
-# it reads, so unrelated repository changes do not invalidate later tool layers.
-# Pass the effective build arguments explicitly so overrides cannot install a
-# release whose preserved license record belongs to a different version.
+# Compare the effective inputs before downloading tools, while Python is unavailable.
 RUN --mount=type=bind,source=scripts,target=/src/scripts,ro \
     --mount=type=bind,source=third_party,target=/src/third_party,ro \
-    --mount=type=bind,source=mise.lock,target=/src/mise.lock,ro \
-    --mount=type=bind,source=images/base/Dockerfile,target=/src/images/base/Dockerfile,ro \
-    --mount=type=bind,source=images/codex/Dockerfile,target=/src/images/codex/Dockerfile,ro \
+    --mount=type=bind,source=versions.env,target=/src/versions.env,ro \
+    REMOTE_DEV_BUILD_ARCH="${TARGETARCH}" \
     REMOTE_DEV_GH_VERSION="${GH_VERSION}" \
+    REMOTE_DEV_GH_AMD64_SHA256="${GH_AMD64_SHA256}" \
+    REMOTE_DEV_MISE_AMD64_SHA256="${MISE_AMD64_SHA256}" \
+    REMOTE_DEV_NODE_VERSION="${NODE_VERSION}" \
+    REMOTE_DEV_NPM_VERSION="${NPM_VERSION}" \
+    REMOTE_DEV_UV_VERSION="${UV_VERSION}" \
     REMOTE_DEV_TTYD_VERSION="${TTYD_VERSION}" \
     REMOTE_DEV_MISE_VERSION="${MISE_VERSION}" \
     REMOTE_DEV_PLAYWRIGHT_MCP_VERSION="${PLAYWRIGHT_MCP_VERSION}" \
     REMOTE_DEV_PYTHON_VERSION="${PYTHON_VERSION}" \
     REMOTE_DEV_PYTHON_315_VERSION="${PYTHON_315_VERSION}" \
-    bash /src/scripts/validate-third-party-inventory.sh
+    bash /src/scripts/validate-third-party-inventory.sh --build-inputs
 
 # GitHub CLI: exact release asset verified against a repository-controlled SHA-256.
 RUN case "${TARGETARCH}" in \
@@ -205,9 +206,27 @@ COPY .mise/locks/ /etc/mise/.mise/locks/
 # Keep Python 3.14 as the image default while bundling 3.15 for explicit project use.
 # Bind administrative Python once, from this neutral build CWD, to the exact
 # immutable installed runtime. Rebuilds follow the pin; runtime never calls mise.
-RUN test "$(stat -c '%a' "$MISE_SYSTEM_CONFIG_DIR")" = 755 \
+# Validate the mounted inventory with the locked Python before installing npm.
+RUN --mount=type=bind,source=scripts,target=/src/scripts,ro \
+    --mount=type=bind,source=third_party,target=/src/third_party,ro \
+    --mount=type=bind,source=versions.env,target=/src/versions.env,ro \
+    --mount=type=bind,source=config/playwright-browser-archives.json,target=/src/config/playwright-browser-archives.json,ro \
+    --mount=type=bind,source=mise.lock,target=/src/mise.lock,ro \
+    --mount=type=bind,source=images/base/Dockerfile,target=/src/images/base/Dockerfile,ro \
+    --mount=type=bind,source=images/codex/Dockerfile,target=/src/images/codex/Dockerfile,ro \
+    test "$(stat -c '%a' "$MISE_SYSTEM_CONFIG_DIR")" = 755 \
     && UV_CACHE_DIR="$MISE_CACHE_DIR/uv" mise install --locked \
-    && npm install --global --ignore-scripts --no-audit --no-fund "npm@${NPM_VERSION}" \
+    && PATH="$MISE_DATA_DIR/installs/python/$PYTHON_VERSION/bin:$PATH" \
+    PYTHONDONTWRITEBYTECODE=1 \
+    bash /src/scripts/validate-third-party-inventory.sh \
+    && npm_sri="$(jq -er --arg version "$NPM_VERSION" \
+      '.components[] | select(.id == "npm-cli" and .version == $version) | .notices[] | select(.path == "components/native/NPM-NOTICES.txt") | .integrity' \
+      /src/third_party/inventory.json)" \
+    && curl --fail --silent --show-error --location --proto '=https' --retry 3 --connect-timeout 10 --max-time 300 \
+      "https://registry.npmjs.org/npm/-/npm-${NPM_VERSION}.tgz" -o /tmp/npm.tgz \
+    && test "sha512-$(openssl dgst -sha512 -binary /tmp/npm.tgz | openssl base64 -A)" = "$npm_sri" \
+    && npm install --global --ignore-scripts --no-audit --no-fund /tmp/npm.tgz \
+    && rm -f /tmp/npm.tgz \
     && install -d -o 0 -g 0 -m 0755 /usr/local/lib/remote-dev \
     && admin_python="$(realpath "$(mise which python)")" \
     && test "${admin_python%/*}" = "$MISE_DATA_DIR/installs/python/$PYTHON_VERSION/bin" \

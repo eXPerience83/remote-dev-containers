@@ -8,10 +8,14 @@ Remote Dev uses one canonical runtime package:
 ghcr.io/experience83/remote-dev
 ```
 
+See [sources and notices](../third_party/README.md#obtaining-third-party-source-files)
+for the digest you pull. Keep the public source directions with the download
+and record the index, runnable manifest and material changes for each delivery.
+
 The permanent maturity order is:
 
 ```text
-dev -> edge -> stable = latest
+edge -> stable = latest
 ```
 
 These concepts stay separate from human-readable build identity and immutable provenance. Stable v0.2.0 was first published on 2026-11-05, followed by v0.3.0 on 2026-11-22 (accepted scope and evidence: #346). Stable v0.3.1 was published on 2026-11-24 as the maintenance/security patch tracked in #377. Source preparation alone does **not** publish an image or move `stable`/`latest`. Edge retains its dated build identity.
@@ -24,8 +28,8 @@ From strongest reproduction identity to most human-oriented label:
 
 1. **OCI digest** — `@sha256:<digest>` is the exact immutable registry object and the strongest rollback/reproduction reference.
 2. **Full source revision** — the complete Git commit SHA identifies the source tree. Published `main` revisions also receive `sha-<full-sha>` tags.
-3. **Build/release identity** — edge uses `edge-YYYY.MM.DD-<7-char-sha>`; stable uses exact `vMAJOR.MINOR.PATCH`; explicitly published PR candidates keep candidate-specific identity.
-4. **Channel** — `dev`, `edge` or `stable` is the mutable maturity pointer. `latest` is always an alias of `stable`.
+3. **Build/release identity** — edge uses `edge-YYYY.MM.DD-<7-char-sha>`; stable uses exact `vMAJOR.MINOR.PATCH`; historical PR candidates keep their original identity.
+4. **Channel** — `edge` or `stable` is the mutable maturity pointer. `latest` is always an alias of `stable`.
 
 The date in an edge identity is the UTC publication date. It is never treated as stronger evidence than the full source SHA or OCI digest.
 
@@ -41,51 +45,28 @@ Source revision: 22a3bda...<full SHA>
 
 | Tag/reference | Source | Movement | Intended use |
 | --- | --- | --- | --- |
-| `dev` / `dev-amd64` | One explicitly owner-authorized reviewed PR head | Mutable only after the candidate publication gate | Pre-merge TrueNAS/development testing |
 | `edge` / `edge-amd64` | Integrated `main` | Mutable after successful edge publication | Normal experimental deployment |
 | `stable` / `stable-amd64` | Latest explicit stable SemVer release | Mutable only when a newer stable release is published | Stable deployment once available |
 | `latest` | Exact same digest as `stable` | Moves only with `stable` | Conventional stable alias |
 | `vMAJOR.MINOR.PATCH` | Exact stable release tag | Version-addressed | Named stable release |
-| `candidate-pr-<PR>-<short-sha>` | One explicitly published PR candidate | Candidate-specific | Review/audit |
 | `sha-<full-sha>` | One published `main` revision | Source-addressed | Integrated source audit |
 | `@sha256:<digest>` | Exact OCI manifest | Immutable | Exact validation/reproduction/rollback |
 
 `latest` must never point to `dev` or `edge`.
 
-Until multi-architecture runtime publication is supported, the generic channel tags and `*-amd64` forms resolve to the AMD64 build. The architecture-specific `dev-amd64`, `edge-amd64` and future `stable-amd64` forms remain the recommended deployment selectors so an eventual architecture expansion can be explicit.
+Until multi-architecture runtime publication is supported, the generic channel tags and `*-amd64` forms resolve to the AMD64 build. The architecture-specific `edge-amd64` and future `stable-amd64` forms remain the recommended deployment selectors so an eventual architecture expansion can be explicit.
 
-## Dev — reviewed pre-merge candidate
+## Pre-merge validation
 
-A normal PR push or CI run cannot move `dev`.
+Use CI or local builds of the exact revision. The `dev` / `dev-amd64` and `candidate-pr-<PR>-<short-sha>` references are historical. Keep their digests and delivery evidence. PR comments no longer publish images.
 
-The supported candidate publication path requires an owner command on an open PR targeting `main`:
-
-```text
-/publish-candidate <full-40-character-head-sha>
-```
-
-The workflow verifies that the supplied SHA is still the exact PR head and belongs to this repository, builds/smoke-tests that exact source, performs independent artifact identity checks and the vulnerability gate, then promotes only the verified digest to:
-
-```text
-ghcr.io/experience83/remote-dev:dev
-ghcr.io/experience83/remote-dev:dev-amd64
-```
-
-The candidate-specific audit tag is retained. Mutable `dev` promotion is serialized so two candidates cannot race the channel.
-
-For temporary TrueNAS candidate testing:
-
-```dotenv
-REMOTE_DEV_IMAGE=ghcr.io/experience83/remote-dev:dev-amd64
-```
-
-After the reviewed change merges, return the deployment to `edge-amd64` unless intentionally remaining on an exact digest.
+An existing `dev-amd64` selector stays on the last candidate. After verifying the intended revision, use `REMOTE_DEV_IMAGE=ghcr.io/experience83/remote-dev:edge-amd64` for integrated experimental builds or `ghcr.io/experience83/remote-dev@sha256:<digest>` to pin an exact image.
 
 ## Edge — integrated main
 
 `edge` is the public experimental integrated channel for `main`.
 
-The **Publish edge AMD64** workflow runs after relevant image/runtime/version changes merge into `main` and can also be started explicitly from trusted `main`. It refuses branch sources other than `main`.
+The owner runs **Publish edge AMD64** manually from trusted `main` after CI. Merges and weekly scans do not publish images. Use local builds or Build AMD64 for development. Before Stable, dispatch Edge on the exact release commit and record acceptance of the published digest.
 
 A successful edge publication embeds:
 
@@ -287,7 +268,10 @@ Release first.
 1. Freeze all registry writers and historical reruns. Keep the logs,
    `stable-promotion-preflight.json`, promotion metadata and the accepted and
    candidate index digests. Inventory all six aliases from the table,
-   recording the prior and current digest or absence for each.
+   recording the prior and current digest or absence for each. Check the two
+   content aliases against the candidate digests. Both indexes must be
+   recoverable by digest before the first version tag is written. The
+   content aliases point at those same indexes and are not release channels.
 2. Identify which writes succeeded. For an existing release, the operator may
    restore stable aliases using their recorded previous indexes. Reconcile both
    version tags as well. If Base was published but Runtime failed, restoring
@@ -311,9 +295,6 @@ Before a new release, administrators must verify the effective `v*` rules and th
 Use one maturity channel in normal deployment configuration and switch it only intentionally:
 
 ```dotenv
-# Reviewed unmerged candidate
-REMOTE_DEV_IMAGE=ghcr.io/experience83/remote-dev:dev-amd64
-
 # Current integrated experimental build
 REMOTE_DEV_IMAGE=ghcr.io/experience83/remote-dev:edge-amd64
 
@@ -349,9 +330,9 @@ Before the owner dispatch creates the **Git stable-version tag**, verify the exa
 
 **After creating the reviewed Git tag: stable-candidate gates, promotion and post-publication acceptance** (in that order):
 
-1. Build the separate stable base and runtime candidates and bind the index and exact runnable AMD64 manifest digests to the tagged source SHA, channel and version; run startup, authentication and isolation smoke tests on that candidate.
+1. Build the stable base and runtime candidates locally and bind the index and exact runnable AMD64 manifest digests to the tagged source SHA, channel and version; run startup, authentication and isolation smoke tests on that candidate.
 2. Verify notices and both SPDX documents, including supplemental Chromium package/file provenance, and validate both candidate-bound Trivy image reports with Ubuntu and language-package scan coverage. Reject fixable `CRITICAL` findings.
-3. Run the immutable SemVer tag/monotonic-stable promotion guard, then promote and read back all base/runtime registry aliases. Verify that the promoted OCI index contains the exact tested AMD64 child. Registry updates are non-atomic: a failed job can have moved some aliases, requiring human reconciliation by immutable digest.
+3. After checking both local indexes, their attestations and source availability, run the immutable SemVer tag/monotonic-stable promotion guard. After all gates, push each full index under its content alias `index-sha256-<hex>`. Docker requires a tag. This prefix avoids the OCI referrers fallback namespace. Verify both by digest and read back the aliases before creating version tags from the verified indexes. Then promote and read back the remaining aliases. Verify that the promoted OCI index contains the exact tested AMD64 child. Registry updates are non-atomic: a failed job can have moved some aliases, requiring human reconciliation by immutable digest.
 4. Independently reread all six aliases, create and verify the exact GitHub Release draft, then review and publish it manually in GitHub Releases; verify the published release and latest designation. If a tag exists without a completed release or promotion was partial, reconcile the recorded digests before a new attempt; never blindly rebuild, overwrite or rerun the historical publisher.
 5. Test the resulting stable image on TrueNAS under the operator's acceptance plan before declaring the release complete.
 
@@ -370,3 +351,23 @@ REMOTE_DEV_IMAGE=ghcr.io/experience83/remote-dev@sha256:<known-good-digest>
 Then recreate all stack services from that exact reference.
 
 Rollback must not broaden mounts or silently copy/migrate state. If a newer release changes an on-disk contract, follow the explicitly documented migration/rollback procedure for that contract rather than assuming an older image can safely reinterpret newer persistent data.
+
+### Automatic Edge source recovery (#453)
+
+Recovery only requests source archiving after the original owner dispatch fails its pre-export source gate. The SHA-pinned action checks the exact incident, requests the archive workflow on `third-party-sources/main` with blank inputs, waits up to 48 minutes for the returned run ID and checks the catalog again. Remote Dev does not poll for incidents. If recovery times out, check the linked Sources run and catalog before starting another dispatch. Once sources are available, start a fresh manual Edge dispatch from main. GitHub retains the original actor's privileges on reruns, so the publisher rejects all reruns.
+
+If a push failed, preserve the logs and digests. Check both indexes by digest and their `index-sha256-<hex>` content aliases. If either is missing, verify that the revision and channel tags are unchanged. Keep any uploaded index, leave tags untouched and start a fresh owner dispatch from main once the source gate passes. Stop and reconcile first if an alias points to another digest or any tag changed.
+
+If both indexes and their aliases are available, reconcile both `sha-<commit>` tags, Base `edge-amd64` and Runtime `edge` and `edge-amd64` against the recorded digests. Edge moves revision tags only after verifying both indexes and content aliases. A rebuild of the same commit can change the revision tag. Use the digest and receipt for delivery identity.
+
+The private Source-Recovery App must be installed only on `eXPerience83/third-party-sources` with Actions read/write and Metadata read-only. Configure `SOURCE_RECOVERY_CLIENT_ID` and `SOURCE_RECOVERY_PRIVATE_KEY` in Remote Dev and the exact bot ID variable `SOURCE_RECOVERY_APP_ACTOR_ID` in Sources. The App token is short-lived, explicitly limited to the archive repository and Actions write, revoked by the pinned official token action. No credentials in PRs or logs. The owner-only manual run of **Recover Edge after source archiving** on main checks the explicitly scoped installation token's repository list, then performs an App-authenticated `dry_run: true` dispatch and verifies that the archive job was skipped. It never requests an Edge retry. This proves key/token capability and the issued token's repository scope, not the full installation scope or every granted App permission. Verify the complete installation and permission configuration in GitHub settings. No full-installation token is minted. Natural missing-source recovery and bounded retry have since been observed. See the [2026-12-24 evidence](publication-evidence/2026-12-24.md) for exact identities and limits.
+
+## GHCR maintenance: first bounded retirement (#269)
+
+The owner-dispatched **GHCR cleanup** workflow on `main` defaults to `retirement_mode=preview`; its inventory job has read-only permissions. With `runtime_reference_review=true`, it checks manifests, incoming references, aliases and pins. It proposes only Runtime IDs 1225196851, 1283530770 and 1524228192, with their exact historical digests and tags; both children of the #312 index and every other version, including Base, are retained. The already-retired #324 is never selected again. Earlier #489 evidence, run 50023481203, inspected 692/692 Runtime manifests with no errors or incoming references to these roots. A double 404 from the referrers API and fallback tag is OCI evidence, not proof of no external consumers.
+
+Before applying, ensure the mechanism PR has merged after CI and Full Review, publishers have finished, and explicitly review external deployments, rollback, evidence and retention obligations. Do not start new publishers during the operation. A valid preview prints `approval_sha256`, bound to the main SHA, batch and both inventories. Only the owner may start a **new** dispatch with `retirement_mode=apply`, `runtime_reference_review=true`, `approved_plan` set to that hash and `external_refs_reviewed=true`. Do not use Re-run for apply. The isolated write job revalidates the plan and uses only the native Packages API for those three exact IDs; no PAT, age rule, blob or child deletion. It checks inventories and pinned/alias manifest accessibility before and after each DELETE. Main changes, another active workflow, errors, denied access or ambiguous outcomes stop the batch without retry. These checks are not a global registry lock. If a batch is partly applied, reconcile the receipt and review again before any intervention; never blindly rerun. If all three roots are no longer active, preview issues no new approval. A successful preview neither authorizes nor proves deletion. The token must have effective package administration permission and the API may reject public versions under its limits. Record actual results and retain publication and source evidence separately.
+
+Apply additionally requires `preview_run`, the ID of a successful run of the same workflow, owner and main revision, with the exact approval marker in its logs. Preserve the `GHCR_BASELINE` receipt before applying: it contains the public Runtime inventory and only the private Base inventory hash. Save logs before expiration; the Base hash detects changes but cannot reconstruct its inventory.
+
+The `diagnostic` mode retains a full reference review without issuing approval, including after a partially retired batch. GitHub CLI may label lines `UNKNOWN STEP`; the verifier independently requires full-preview step success through the Jobs API.
