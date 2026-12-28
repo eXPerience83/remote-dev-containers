@@ -23,7 +23,7 @@ PACKAGES = ("remote-dev-base", "remote-dev")
 class RetentionPolicy:
     runtime: str
     base: str | None
-    grace: timedelta
+    grace: timedelta | None
     edge_count: int = 2
     simulation: bool = True
 
@@ -31,6 +31,8 @@ class RetentionPolicy:
 CURRENT = RetentionPolicy("remote-dev", "remote-dev-base", timedelta(days=RETENTION_DAYS), simulation=False)
 REMOTE_PROPOSAL = RetentionPolicy("remote-dev", "remote-dev-base", CURRENT.grace)
 NEWS_PROPOSAL = RetentionPolicy("news-bulletin-playlist", None, CURRENT.grace)
+# The one-off selection is diagnostic here. The scheduled job always uses REMOTE_PROPOSAL.
+CHANNEL_REVIEW = RetentionPolicy("remote-dev", "remote-dev-base", None)
 ABSENT_REFERRERS = {"api-empty", "fallback-empty"}
 # A double 404 needs the additional pin and observed-graph checks below.
 
@@ -353,6 +355,16 @@ def _classify_tagged_roots(
             recent.append(digest)
             if len(recent) == policy.edge_count:
                 break
+    if policy == CHANNEL_REVIEW:
+        tags = {tag: digest for digest, rec in records.items() for tag in rec["tags"]}
+        edge_aliases = {tags[t] for t in ("edge", "edge-amd64") if t in tags}
+        if len(recent) != 2 or edge_aliases != {recent[0]}:
+            raise ValueError("Cannot reconcile two distinct successful Edge deliveries and aliases")
+        if not any(STABLE_TAG_RE.fullmatch(t) for t in tags):
+            raise ValueError("Missing versioned Stable roots")
+        if any(tags[t] not in {tags[v] for v in tags if STABLE_TAG_RE.fullmatch(v)}
+               for t in ("stable", "stable-amd64") if t in tags):
+            raise ValueError("Unresolved Stable alias")
     newest_pr = {}
     for digest, rec in records.items():
         for tag in rec["tags"]:
@@ -372,6 +384,8 @@ def _classify_tagged_roots(
             _set_protection(classifications, digest, "deployment-pin", ref="pinned-digest")
 
         for tag in tags:
+            if tag in ("dev", "dev-amd64") and policy == CHANNEL_REVIEW:
+                continue
             if tag in aliases_map:
                 _set_protection(classifications, digest, aliases_map[tag], ref=f"alias:{tag}")
             elif tag in stable_tags:
@@ -399,8 +413,8 @@ def _classify_tagged_roots(
             continue
         for sha in edge_shas:
             info = edge_info.get(sha)
-            if info and (digest in recent if policy != CURRENT else info["role"] in {"current-edge", "rollback-pin"}):
-                reason = info["role"] if policy == CURRENT else ("current-edge" if digest == recent[0] else "rollback-pin")
+            if info and digest in recent:
+                reason = "current-edge" if digest == recent[0] else "rollback-pin"
                 _set_protection(classifications, digest, reason, ref=f"edge:{sha}")
             elif not info and policy != CURRENT:
                 _set_hold(classifications, digest, "unverified-publication", ref=f"edge:{sha}")
@@ -430,6 +444,8 @@ def _classify_tagged_roots(
                 _set_protection(classifications, digest, "open-pr", ref=f"pr:{pr_num}")
                 classifications[digest]["pr_number"] = pr_num
             elif policy != CURRENT and (not pr or pr.get("state") != "closed"):
+                _set_hold(classifications, digest, "unverified-pr-state", pr_number=pr_num)
+            elif policy == CHANNEL_REVIEW and not pr.get("closed_at"):
                 _set_hold(classifications, digest, "unverified-pr-state", pr_number=pr_num)
 
     return classifications
@@ -629,6 +645,8 @@ def classify_lifecycle(
     for package, pending in partial_promotions.items():
         if package not in packages or not set(pending) <= inventories[package].keys():
             raise ValueError("unresolved promotion outside observed inventory")
+    if policy == CHANNEL_REVIEW and (pins_set or base_pins or latest_main_sha or model_external_confirmation):
+        raise ValueError("The channel review only accepts observed roots and graph evidence")
     pins_confirmed = bool(pins_set) and pins_set <= set(inventories[runtime])
     base_pins_confirmed = (pins_confirmed and base_pins is not None
                            and base and set(base_pins) <= inventories[base].keys())
@@ -681,11 +699,12 @@ def classify_lifecycle(
             if policy != CURRENT and (created > now_dt or not re.search(r"(?:Z|[+-]\d\d:\d\d)$", rec["created_at"])):
                 _set_hold(pkg_cls[package], digest, "uncertain-created-at")
                 continue
-            if now_dt - created <= policy.grace and pkg_cls[package].get(digest, {}).get("status") != HOLD:
+            if policy.grace is not None and now_dt - created <= policy.grace and pkg_cls[package].get(digest, {}).get("status") != HOLD:
                 _set_protection(pkg_cls[package], digest, "recent-version")
             elif digest not in pkg_cls[package]:
                 pkg_cls[package][digest] = {
-                    "status": CANDIDATE, "reason": f"older-than-{policy.grace.days}-days",
+                    "status": CANDIDATE, "reason": ("outside-retained-channels" if policy.grace is None
+                                                   else f"older-than-{policy.grace.days}-days"),
                     "relevant_references": set(), "pr_number": None,
                     "lifecycle_event_at": None,
                 }
@@ -700,7 +719,7 @@ def classify_lifecycle(
         referrers.get(runtime, {}),
         pkg_complete[runtime],
         runtime_graph_complete=pkg_complete[runtime],
-        pins_confirmed=pins_confirmed and (policy == CURRENT or model_external_confirmation),
+        pins_confirmed=policy == CHANNEL_REVIEW or (pins_confirmed and (policy == CURRENT or model_external_confirmation)),
     )
     _propagate_closure(inventories[runtime], pkg_graphs[runtime], pkg_cls[runtime])
 
@@ -730,7 +749,7 @@ def classify_lifecycle(
             referrers.get(base, {}),
             pkg_complete[base],
             runtime_graph_complete=pkg_complete[runtime],
-            pins_confirmed=base_pins_confirmed and (policy == CURRENT or model_external_confirmation),
+            pins_confirmed=policy == CHANNEL_REVIEW or (base_pins_confirmed and (policy == CURRENT or model_external_confirmation)),
         )
         _propagate_closure(inventories[base], pkg_graphs[base], pkg_cls[base])
 
@@ -837,7 +856,7 @@ def classify_lifecycle(
     }
     if policy != CURRENT:
         # Simulations cannot supply an approval hash or a Base deletion scope.
-        canonical_payload["retention_policy"] = {"grace_hours": policy.grace // timedelta(hours=1),
+        canonical_payload["retention_policy"] = {"grace_hours": None if policy.grace is None else policy.grace // timedelta(hours=1),
                                                   "edge_count": policy.edge_count}
         return {**canonical_payload, "simulation_only": True, "generated_at": generated_at,
                 "hypothetical_external_confirmation": model_external_confirmation}

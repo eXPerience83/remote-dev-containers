@@ -1,21 +1,28 @@
 # GHCR lifecycle review
 
-The weekly diagnostic uses read-only permissions and the 30-day simulation.
-It rechecks both inventories and reports Runtime totals without publishing
-private evidence or approval markers. It retains all Runtime dependencies in
-Base and puts unresolved referrers on hold without current owner confirmation.
-An absent subject requires an explicit manifest 404. A missing fixed Runtime
-pin stops the review until the recorded references are reconciled.
-It cannot replace the independent owner preview or the manual authorization.
-The single-package and two-package simulations use the same 30-day window.
-Both preserve the two most recent distinct Edge digests. They have no approval
-hash or Base retirement scope. A matching duration never grants write authority.
+The weekly diagnostic uses read-only permissions and retains versions for 30
+days inclusive. Stable, Beta, latest and the two most recent distinct successful
+Edge deliveries remain protected beyond the cutoff, with their OCI dependencies.
+It rechecks both inventories, retains dependencies of every Runtime in Base
+and reports Runtime totals only. Missing subjects need a direct manifest 404.
+
+The one-off review in #269 uses `--channel-review` with the exact local revision.
+It keeps those channels and their closure without an age threshold. The two
+superseded Edge roots and their platform manifests recorded in receipts
+7647679860 and 7802014576 remain historical evidence. The same applies to
+other former deployment or rollback references unless independently required.
+It verifies two distinct Edge digests against the active aliases. A missing
+explicit pin stops planning. A double 404 needs a complete inventory and graph,
+verified roots and no incoming retained references. Uncertain items stay on hold.
+Neither diagnostic supplies a deletion hash or Base retirement scope. The one-off
+selection cannot be used by the scheduled workflow.
 
 The owner-only workflow produces a read-only lifecycle review. Its public artifact
 contains aggregate counts and the plan hash only; the full JSON and CSV contain
 private Base metadata and belong in owner-restricted storage. The hash identifies
 an exact plan; dispatching apply is the authorization to execute it.
 
+The existing manual main workflow uses the following additional safeguards.
 Versions at most 30 days old are retained, as are published final and beta
 releases, the most recent successful main build with an image in either package,
 current Edge and its identified rollback, open PR candidates, known deployment
@@ -75,6 +82,12 @@ file handoff. A vetted local execution must load the same unchanged pin file and
 recheck its hash-bound plan and guards before any deletion.
 
 ## Temporary maintenance window
+
+The one-off operation in #269 additionally requires independent review of its
+exact revision, fresh preview and separate authorization. The exception in #502
+is limited to the two exact queued records after confirming their identities,
+zero jobs and retirement of the dispatcher and worker. Recheck them and the
+publisher states before writes. The weekly diagnostic has no such exception.
 
 Do not disable workflows during preview. For the actual window, record the exact
 state of `publish-edge-amd64.yml`, `release-stable-amd64.yml`,
