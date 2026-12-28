@@ -1917,6 +1917,7 @@ done
 assert_project_toolchain_workflow "$codex_name" Codex
 ci_admin_subphase_checkpoint "project-toolchain-codex"
 assert_project_toolchain_workflow "$antigravity_name" Antigravity
+ci_admin_subphase_checkpoint "project-toolchain-antigravity"
 for role_container in "$codex_name" "$antigravity_name"; do
   timeout --foreground --kill-after=5s 180s docker exec -e TMPDIR=/workspace/.remote-dev-tmp/tmp \
     "$role_container" /bin/bash -ec '
@@ -1933,7 +1934,6 @@ for role_container in "$codex_name" "$antigravity_name"; do
       remote-dev-tools status
     '
 done
-ci_admin_subphase_checkpoint "project-toolchain-antigravity"
 assert_hardened_codex_runtime_regressions
 ci_admin_subphase_checkpoint "codex-runtime-regressions"
 assert_hardened_antigravity_host_fixtures
