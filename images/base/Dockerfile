@@ -92,7 +92,6 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
         libsqlite3-dev \
         libssl-dev \
         lsof \
-        make \
         nano \
         netcat-openbsd \
         openssh-client \
