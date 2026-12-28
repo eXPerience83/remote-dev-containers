@@ -1843,6 +1843,19 @@ start_antigravity() {
     || fail "Antigravity fixture ownership could not be verified"
 }
 
+# One-off acceptance on the integration branch. Only the disposable private
+# mise bind is writable during acquisition. The role containers stay offline.
+for role in codex antigravity; do
+  for command in 'install 1.27.4' 'update'; do
+    read -r -a args <<<"$command"
+    timeout --foreground --kill-after=5s 330s docker run --rm --read-only \
+      --network bridge --cap-drop ALL --security-opt no-new-privileges:true \
+      --tmpfs /tmp:rw,noexec,nosuid,nodev,size=512m,mode=1777 \
+      --env "REMOTE_DEV_ROLE=$role" --env REMOTE_DEV_ENABLE_EXPERIMENTAL_ANTIGRAVITY=1 \
+      --mount "type=bind,src=$test_root/state/$role/mise,dst=/root/.local/state/mise" \
+      --entrypoint /usr/local/bin/remote-dev-tools "$image_id" "${args[@]}"
+  done
+done
 ci_phase_checkpoint "fixture-preparation"
 start_launcher base
 start_codex
@@ -1904,6 +1917,22 @@ done
 assert_project_toolchain_workflow "$codex_name" Codex
 ci_admin_subphase_checkpoint "project-toolchain-codex"
 assert_project_toolchain_workflow "$antigravity_name" Antigravity
+for role_container in "$codex_name" "$antigravity_name"; do
+  timeout --foreground --kill-after=5s 180s docker exec -e TMPDIR=/workspace/.remote-dev-tmp/tmp \
+    "$role_container" /bin/bash -ec '
+      project=/workspace/go-pilot
+      mkdir "$project"
+      cd "$project"
+      printf "module example.org/pilot\n\ngo 1.26\n" > go.mod
+      printf "package pilot\nimport \"testing\"\nfunc TestPilot(t *testing.T) { if 2+2 != 4 {t.Fatal()} }\n" > pilot_test.go
+      remote-dev-tools go version | grep -Fx "go version go1.27.5 linux/amd64"
+      remote-dev-tools go test ./...
+      remote-dev-tools rollback
+      remote-dev-tools go version | grep -Fx "go version go1.27.4 linux/amd64"
+      remote-dev-tools rollback
+      remote-dev-tools status
+    '
+done
 ci_admin_subphase_checkpoint "project-toolchain-antigravity"
 assert_hardened_codex_runtime_regressions
 ci_admin_subphase_checkpoint "codex-runtime-regressions"
@@ -2023,6 +2052,20 @@ wait_for_health_command "$launcher_name"
 wait_for_health_command "$codex_name"
 
 ci_phase_checkpoint "antigravity-recreation"
+for role_container in "$codex_name" "$antigravity_name"; do
+  timeout --foreground --kill-after=5s 180s docker exec -e TMPDIR=/workspace/.remote-dev-tmp/tmp \
+    --workdir /workspace/go-pilot "$role_container" /bin/bash -ec '
+      remote-dev-tools go version | grep -Fx "go version go1.27.5 linux/amd64"
+      remote-dev-tools go test ./...
+      remote-dev-tools recover
+      remote-dev-tools go version | grep -Fx "go version go1.27.4 linux/amd64"
+      remote-dev-tools remove 1.27.5
+      remote-dev-tools remove 1.27.4
+      remote-dev-tools clean
+      remote-dev-tools status
+    '
+done
+echo "Go private installation, update, offline test, recreation, recovery and removal: OK"
 # CI only: a real dedicated ext4 filesystem, not a simulated ZFS/SMB test.
 # Keep every preceding OFF assertion; use the same owned role fixtures.
 if [[ "${REMOTE_DEV_TEST_EXCHANGE:-0}" == 1 ]]; then
