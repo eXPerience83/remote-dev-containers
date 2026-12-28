@@ -354,7 +354,7 @@ Rollback must not broaden mounts or silently copy/migrate state. If a newer rele
 
 ### Automatic Edge source recovery (#453)
 
-Recovery only requests source archiving after the original owner dispatch fails its pre-export source gate. The SHA-pinned action checks the exact incident, requests the archive workflow on `third-party-sources/main` with blank inputs, waits up to 48 minutes for the returned run ID and checks the catalog again. Cron only reads. Once sources are available, start a fresh manual Edge dispatch from main. GitHub retains the original actor's privileges on reruns, so the publisher rejects all reruns.
+Recovery only requests source archiving after the original owner dispatch fails its pre-export source gate. The SHA-pinned action checks the exact incident, requests the archive workflow on `third-party-sources/main` with blank inputs, waits up to 48 minutes for the returned run ID and checks the catalog again. Remote Dev does not poll for incidents. If recovery times out, check the linked Sources run and catalog before starting another dispatch. Once sources are available, start a fresh manual Edge dispatch from main. GitHub retains the original actor's privileges on reruns, so the publisher rejects all reruns.
 
 If a push failed, preserve the logs and digests. Check both indexes by digest and their `index-sha256-<hex>` content aliases. If either is missing, verify that the revision and channel tags are unchanged. Keep any uploaded index, leave tags untouched and start a fresh owner dispatch from main once the source gate passes. Stop and reconcile first if an alias points to another digest or any tag changed.
 

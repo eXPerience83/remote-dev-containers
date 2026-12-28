@@ -166,6 +166,8 @@ def validate_source_recovery_boundary() -> None:
     inspect = workflow.split("  inspect:\n", 1)[1].split("  archive:\n", 1)[0]
     archive = workflow.split("  archive:\n", 1)[1].split("  after_archive:\n", 1)[0]
     after = workflow.split("  after_archive:\n", 1)[1]
+    require("schedule:" not in workflow and "github.event_name == 'schedule'" not in inspect,
+            "Edge recovery must not poll for incidents on a schedule")
     require("pull_request:" not in workflow and "actions/checkout@" not in workflow,
             "recovery must never execute a PR checkout")
     require("github.event_name == 'workflow_run'" in inspect and
@@ -189,7 +191,7 @@ def validate_source_recovery_boundary() -> None:
             "permission-actions: write" in archive and "installation/repositories?per_page=100" in archive,
             "only one explicitly scoped App token, never a full-installation token")
     require("github.event_name == 'workflow_run' && needs.inspect.result" in archive,
-            "cron never repeatedly dispatches the archive; it remains a read-only discovery fallback")
+            "only a verified failure event can request automatic archiving")
     require("steps.check.outputs.archive_run_id == needs.inspect.outputs.archive_run_id" in archive and
             "steps.check.outputs.source == needs.inspect.outputs.source" in archive and
             "steps.check.outputs.attempt == needs.inspect.outputs.attempt" in archive,
