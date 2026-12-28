@@ -3,8 +3,9 @@
 The weekly diagnostic uses read-only permissions and retains versions for 30
 days inclusive. Stable, Beta, latest and the two most recent distinct successful
 Edge deliveries remain protected beyond the cutoff, with their OCI dependencies.
-It rechecks both inventories, retains dependencies of every Runtime in Base
-and reports Runtime totals only. Missing subjects need a direct manifest 404.
+It reads only `remote-dev`, rechecks the inventory and publication history,
+and reports Runtime totals. The historical Base package is outside the weekly
+job. Missing subjects need a direct manifest 404.
 
 The [one-off operation](https://github.com/eXPerience83/remote-dev-containers/actions/runs/52362407178)
 retired 161 versions from each package. The surviving inventory includes three
@@ -22,7 +23,8 @@ It verifies two distinct Edge digests against the active aliases. A missing
 explicit pin stops planning. A double 404 needs a complete inventory and graph,
 verified roots and no incoming retained references. Uncertain items stay on hold.
 Neither diagnostic supplies a deletion hash or Base retirement scope. The one-off
-selection cannot be used by the scheduled workflow.
+selection cannot be used by the scheduled workflow. Unattended deletion requires
+passing CI, CodeRabbit, an independent ASTRA audit and explicit owner approval.
 
 The owner-only workflow produces a read-only lifecycle review. Its public artifact
 contains aggregate counts and the plan hash only; the full JSON and CSV contain

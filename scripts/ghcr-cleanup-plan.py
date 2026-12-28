@@ -391,21 +391,24 @@ def confirmed_missing_subjects(package, records, docs, auth):
 
 def run_lifecycle_plan(pages_by_pkg, revision="", now=None, include_evidence=False,
                        all_runtime_retained=False, simulation=False, *, channel_review=False):
+    packages = (REMOTE_PROPOSAL.runtime,) if simulation else PACKAGES
     inventories = {}
     tags_by_pkg = {}
-    for package in PACKAGES:
+    for package in packages:
         records, tags = parse_inventory_details(pages_by_pkg[package])
         inventories[package] = records
         tags_by_pkg[package] = tags
 
     require(not (simulation and channel_review), "Choose only one review mode")
     additional_pins = extra_pins()
+    if simulation:
+        require(not additional_pins["remote-dev-base"], "Base is outside weekly retention")
     if channel_review:
         require(not any(additional_pins.values()), "Channel review does not accept external pins")
     elif not simulation:
         require(PRESERVED_RUNTIME_PINS <= inventories["remote-dev"].keys(),
                 "recorded Runtime pin missing; reconcile references before planning")
-    for package in PACKAGES:
+    for package in packages:
         require(additional_pins[package] <= inventories[package].keys(), "extra pin missing from inventory")
     releases = fetch_releases()
     edge_runs = fetch_edge_runs()
@@ -427,7 +430,7 @@ def run_lifecycle_plan(pages_by_pkg, revision="", now=None, include_evidence=Fal
     referrers = {}
     graph_complete = {}
     missing_subjects = {}
-    for package in PACKAGES:
+    for package in packages:
         pkg_manifests, auth = inspect_package_manifests(package, inventories[package].keys())
         manifests[package] = pkg_manifests
         graph_complete[package] = not any(
@@ -449,7 +452,7 @@ def run_lifecycle_plan(pages_by_pkg, revision="", now=None, include_evidence=Fal
         edge_runs=edge_runs,
         prs=prs,
         pins=additional_pins["remote-dev"] | (set() if simulation or channel_review else PRESERVED_RUNTIME_PINS),
-        base_pins=additional_pins["remote-dev-base"],
+        base_pins=None if simulation else additional_pins["remote-dev-base"],
         all_runtime_retained=all_runtime_retained,
         latest_main_sha=latest_main_sha,
         now=now or datetime.now(timezone.utc),
@@ -457,6 +460,9 @@ def run_lifecycle_plan(pages_by_pkg, revision="", now=None, include_evidence=Fal
         policy=CHANNEL_REVIEW if channel_review else REMOTE_PROPOSAL if simulation else CURRENT,
         missing_subjects=missing_subjects,
     )
+    if simulation:
+        require(fetch_edge_runs() == edge_runs and fetch_releases() == releases,
+                "Publication history changed during simulation")
     if include_evidence:
         return plan, inventories, manifests, referrers, tags_by_pkg
     return plan, inventories
@@ -513,8 +519,9 @@ def main():
         except ValueError as exc:
             print(f"retirement: {exc}", file=sys.stderr)
             return 1
+    packages = (REMOTE_PROPOSAL.runtime,) if args.weekly_simulation else PACKAGES
     pages_by_pkg = {}
-    for package in PACKAGES:
+    for package in packages:
         print(f"{package}: collecting active version metadata", flush=True)
         try:
             pages = inventory(package)
@@ -616,11 +623,10 @@ def main():
                 return 0
             if args.weekly_simulation or args.channel_review:
                 plan, inventories = run_lifecycle_plan(pages_by_pkg, revision=revision,
-                                                      simulation=args.weekly_simulation, channel_review=args.channel_review,
-                                                      all_runtime_retained=args.weekly_simulation)
+                                                      simulation=args.weekly_simulation, channel_review=args.channel_review)
                 require(plan["simulation_only"] and "plan_sha256" not in plan
                         and not plan["base_retirement_scope"], "unexpected retirement scope")
-                for package in PACKAGES:
+                for package in packages:
                     fresh_records, _ = parse_inventory_details(inventory(package))
                     require(fresh_records == inventories[package], "inventory changed during simulation")
                     require(plan["summary"][package]["graph_complete"], "incomplete graph")

@@ -29,7 +29,7 @@ class RetentionPolicy:
 
 
 CURRENT = RetentionPolicy("remote-dev", "remote-dev-base", timedelta(days=RETENTION_DAYS), simulation=False)
-REMOTE_PROPOSAL = RetentionPolicy("remote-dev", "remote-dev-base", CURRENT.grace)
+REMOTE_PROPOSAL = RetentionPolicy("remote-dev", None, CURRENT.grace)
 NEWS_PROPOSAL = RetentionPolicy("news-bulletin-playlist", None, CURRENT.grace)
 # The one-off selection is diagnostic here. The scheduled job always uses REMOTE_PROPOSAL.
 CHANNEL_REVIEW = RetentionPolicy("remote-dev", "remote-dev-base", None)
@@ -357,7 +357,7 @@ def _classify_tagged_roots(
             recent.append(digest)
             if len(recent) == policy.edge_count:
                 break
-    if policy == CHANNEL_REVIEW:
+    if policy in (REMOTE_PROPOSAL, CHANNEL_REVIEW):
         tags = {tag: digest for digest, rec in records.items() for tag in rec["tags"]}
         edge_aliases = {tags[t] for t in ("edge", "edge-amd64") if t in tags}
         if len(recent) != 2 or edge_aliases != {recent[0]}:
@@ -626,7 +626,7 @@ def classify_lifecycle(
     partial_promotions=None,
     model_external_confirmation=False,
 ):
-    """Classify all versions in both packages and build a deterministic retirement plan."""
+    """Classify the selected package inventory and build a deterministic retention plan."""
     now_dt = parse_iso_datetime(now) if isinstance(now, str) else (now or datetime.now(timezone.utc))
     if now_dt.tzinfo is None:
         now_dt = now_dt.replace(tzinfo=timezone.utc)
@@ -721,7 +721,7 @@ def classify_lifecycle(
         referrers.get(runtime, {}),
         pkg_complete[runtime],
         runtime_graph_complete=pkg_complete[runtime],
-        pins_confirmed=policy == CHANNEL_REVIEW or (pins_confirmed and (policy == CURRENT or model_external_confirmation)),
+        pins_confirmed=policy in (REMOTE_PROPOSAL, CHANNEL_REVIEW) or (pins_confirmed and (policy == CURRENT or model_external_confirmation)),
     )
     _propagate_closure(inventories[runtime], pkg_graphs[runtime], pkg_cls[runtime])
 

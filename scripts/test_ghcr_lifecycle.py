@@ -125,16 +125,24 @@ class GhcrLifecycleTests(unittest.TestCase):
         self.assertTrue(plan["simulation_only"])
         self.assertNotIn("plan_sha256", plan)
         self.assertFalse(plan["base_retirement_scope"])
-        self.assertFalse(lc.classify_lifecycle(**args, policy=lc.REMOTE_PROPOSAL)["candidates"])
+        single = {key: {"remote-dev": val["remote-dev"]} if key in ("inventories", "manifests", "referrers")
+                  else val for key, val in args.items()}
+        self.assertFalse(lc.classify_lifecycle(**single, policy=lc.REMOTE_PROPOSAL)["candidates"])
+        current = dict(records)
+        current[digest("old")] = make_rec(4, digest("old"), ["sha-" + "1"*40], "2026-12-22T00:00:00Z")
+        old = lc.classify_lifecycle(**{**single, "inventories": {"remote-dev": current},
+                                       "now": "2027-01-22T00:00:01Z"}, policy=lc.REMOTE_PROPOSAL)
+        self.assertEqual([row["digest"] for row in old["candidates"]], [digest("old")])
+        self.assertEqual(set(old["summary"]), {"remote-dev"})
         with self.assertRaises(ValueError):
             lc.classify_lifecycle(**{**args, "edge_runs": runs[:2]}, policy=lc.CHANNEL_REVIEW)
         with self.assertRaises(ValueError):
             lc.classify_lifecycle(**args, policy=lc.CHANNEL_REVIEW, pins={digest("old")})
         incomplete = dict(records)
         incomplete[digest("previous")] = make_rec(5, digest("previous"), [])
-        for policy in (lc.REMOTE_PROPOSAL, lc.CHANNEL_REVIEW):
+        for policy, inputs in ((lc.REMOTE_PROPOSAL, single), (lc.CHANNEL_REVIEW, args)):
             with self.assertRaisesRegex(ValueError, "Unresolved recent successful Edge"):
-                lc.classify_lifecycle(**{**args, "inventories": {pkg: incomplete for pkg in lc.PACKAGES}},
+                lc.classify_lifecycle(**{**inputs, "inventories": {pkg: incomplete for pkg in inputs["inventories"]}},
                                       policy=policy)
 
     def test_weekly_simulation_checks_only_unlisted_subjects_and_rejects_auth_failures(self):
@@ -155,19 +163,20 @@ class GhcrLifecycleTests(unittest.TestCase):
     def test_weekly_simulation_cannot_issue_approval_or_use_a_changed_inventory(self):
         revision = "f" * 40
         runtime = "remote-dev"
-        base = "remote-dev-base"
         pin = digest("pin")
-        pages = {runtime: [[{"id": 1, "name": pin, "metadata": {"container": {"tags": ["stable"]}},
-                             "created_at": "2026-01-01T00:00:00Z"}]],
-                 base: [[{"id": 2, "name": digest("base"), "metadata": {"container": {"tags": ["stable"]}},
-                          "created_at": "2026-01-01T00:00:00Z"}]]}
+        runs = [dict(head_sha=str(i)*40, status="completed", conclusion="success",
+                     created_at=f"2026-12-0{i}T00:00:00Z") for i in (1, 2)]
+        pages = {runtime: [[{"id": i, "name": digest(str(i)), "metadata": {"container": {"tags": tags}},
+                             "created_at": "2026-01-01T00:00:00Z"} for i, tags in enumerate(
+            (["stable", "v1.0.0"], ["sha-" + "1"*40], ["edge", "sha-" + "2"*40]), 1)]]}
         args = ["ghcr-cleanup-plan.py", "--runtime-reference-review", "--weekly-simulation",
                 "--evidence-revision", revision]
         with (mock.patch.object(planner, "PRESERVED_RUNTIME_PINS", {pin}),
-              mock.patch.object(planner, "inventory", side_effect=lambda pkg: pages[pkg]),
+              mock.patch.object(planner, "inventory", side_effect=lambda pkg: pages[pkg]) as inventory,
               mock.patch.object(planner, "fetch_open_prs", return_value={}),
               mock.patch.object(planner, "fetch_releases", return_value=[]),
-              mock.patch.object(planner, "fetch_edge_runs", return_value=[]),
+              mock.patch.object(planner, "fetch_edge_runs", return_value=runs),
+              mock.patch.object(planner, "latest_published_main", return_value=None),
               mock.patch.object(planner, "inspect_package_manifests",
                                 side_effect=lambda pkg, ids: ({d: img_manifest([]) for d in ids}, "fixture")),
               mock.patch.object(planner, "fetch_referrers_for_package", return_value={}),
@@ -178,9 +187,15 @@ class GhcrLifecycleTests(unittest.TestCase):
               mock.patch.object(sys, "argv", args)):
             self.assertEqual(planner.main(), 0)
             self.assertIn("Runtime", str(output.call_args))
+            self.assertEqual([call.args for call in inventory.call_args_list], [(runtime,), (runtime,)])
             self.assertNotIn("SHA256", str(output.call_args_list))
-            changed = [[dict(pages[runtime][0][0], id=3)]]
-            with mock.patch.object(planner, "inventory", side_effect=[pages[base], pages[runtime], pages[base], changed]):
+            changed = [[dict(pages[runtime][0][0], id=9), *pages[runtime][0][1:]]]
+            with mock.patch.object(planner, "inventory", side_effect=[pages[runtime], changed]):
+                self.assertEqual(planner.main(), 1)
+            with mock.patch.object(planner, "fetch_edge_runs", side_effect=[runs, runs[:1]]):
+                self.assertEqual(planner.main(), 1)
+            with mock.patch.object(planner, "extra_pins", return_value={
+                    "remote-dev": set(), "remote-dev-base": {digest("base")}}):
                 self.assertEqual(planner.main(), 1)
             for mode in ("--retirement-preview", "--retirement-apply"):
                 with mock.patch.object(sys, "argv", args + [mode]), self.assertRaises(SystemExit):
@@ -192,7 +207,10 @@ class GhcrLifecycleTests(unittest.TestCase):
         packages = {key: {} for key in lc.PACKAGES}
         self.assertEqual(lc.REMOTE_PROPOSAL.grace, timedelta(days=30))
         self.assertNotEqual(lc.REMOTE_PROPOSAL, lc.CURRENT)
-        proposal = lc.classify_lifecycle(packages, packages, policy=lc.REMOTE_PROPOSAL, now=NOW)
+        with self.assertRaisesRegex(ValueError, "inventory and manifest packages"):
+            lc.classify_lifecycle(packages, packages, policy=lc.REMOTE_PROPOSAL, now=NOW)
+        proposal = lc.classify_lifecycle({lc.NEWS_PROPOSAL.runtime: {}}, {lc.NEWS_PROPOSAL.runtime: {}}, policy=lc.NEWS_PROPOSAL,
+                                         now=NOW)
         self.assertTrue(proposal["simulation_only"])
         self.assertNotIn("plan_sha256", proposal)
         for arg in ({"model_external_confirmation": True}, {"legacy_publications": {"tag": "x"}},
