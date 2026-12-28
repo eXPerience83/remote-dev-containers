@@ -102,6 +102,7 @@ remote_dev_project_path() {
 }
 
 remote_dev_project_disk_usage() {
+  printf '%s\n' 'disk usage' >> "$REMOTE_DEV_MENU_INVOCATIONS"
   [[ "$1" == "$WORKSPACE" ]] || return 2
   if [[ "${REMOTE_DEV_TEST_BLOCK_PROJECTS:-0}" == 1 ]]; then
     echo 'ERROR: unexpected usage dispatch on blocked collection'
@@ -528,7 +529,7 @@ echo 'Projects shared Back 0 and legacy 4 are nonmutating: OK'
 
 # Explicit disk usage must return to Projects and preserve both Back aliases.
 run_menu __unset__ $'3\n5\n\n4\n0\n' "$output"
-assert_file_lines "$invocations" 'Projects disk usage'
+assert_file_lines "$invocations" 'Projects disk usage' 'disk usage'
 assert_hardening_count 0
 grep -Fxq '5) Disk usage...' "$output"
 grep -Fxq 'Disk usage fixture: shared runtime' "$output"
@@ -536,7 +537,7 @@ grep -Fxq 'Disk usage fixture: shared runtime' "$output"
 for usage_mode in fail interrupt; do
   export REMOTE_DEV_TEST_USAGE_MODE="$usage_mode"
   run_menu __unset__ $'3\n5\n\n0\n0\n' "$output"
-  assert_file_lines "$invocations" 'Projects disk usage failure or cancellation'
+  assert_file_lines "$invocations" 'Projects disk usage failure or cancellation' 'disk usage'
   assert_hardening_count 0
   (( $(grep -Fxc 'Remote Dev — Projects' "$output") >= 2 ))
   case "$usage_mode" in
@@ -572,7 +573,7 @@ if grep -Fxq 'Create project' "$output" || grep -Fxq 'Select project' "$output" 
 fi
 grep -Fq 'Project: BLOCKED (collection safety check failed; run diagnostics)' "$output"
 grep -Fq 'disk usage is disabled' "$output"
-if grep -Fq 'Disk usage fixture: shared runtime' "$output"; then
+if [[ -f "$invocations" ]] && grep -Fxq 'disk usage' "$invocations"; then
   echo 'ERROR: blocked Codex collection dispatched disk usage' >&2
   exit 1
 fi

@@ -181,6 +181,18 @@ mkdir -p "$root/empty-usage"
 printf '1 0 0:42 / / rw - tmpfs tmpfs rw\n' >"$mountinfo"
 usage="$(remote_dev_project_disk_usage "$root/empty-usage" "$mountinfo")"
 [[ "$usage" == *"No projects available."* && "$usage" == *"Total project usage: 0B"* ]] || fail "empty usage failed"
+(
+  find() {
+    echo 'collection enumeration failed' >&2
+    return 1
+  }
+  assert_fails_with 1 "collection enumeration failed" remote_dev_project_disk_usage "$usage_workspace" "$mountinfo"
+)
+if (( EUID != 0 )); then
+  chmod 0111 "$usage_workspace"
+  assert_fails_with 1 "Permission denied" remote_dev_project_disk_usage "$usage_workspace" "$mountinfo"
+  chmod 0700 "$usage_workspace"
+fi
 # Both role shells use the *same sourced production runtime library*.
 # Real Delete is exercised in isolated fixtures under each role identity.
 for delete_role in codex antigravity; do

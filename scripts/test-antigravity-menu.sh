@@ -59,6 +59,7 @@ remote_dev_project_path() {
 }
 
 remote_dev_project_disk_usage() {
+  printf '%s\n' 'disk usage' >> "$REMOTE_DEV_MENU_INVOCATIONS"
   [[ "$1" == "$WORKSPACE" ]] || return 2
   if [[ "${REMOTE_DEV_TEST_BLOCK_PROJECTS:-0}" == 1 ]]; then
     echo 'ERROR: unexpected usage dispatch on blocked collection'
@@ -485,7 +486,7 @@ printf '3\n5\n\n4\n0\n' | env \
   REMOTE_DEV_MENU_PRESET_STATE="$preset_state" \
   REMOTE_DEV_MENU_HARDENING_CALLS="$hardening_calls" \
   timeout --foreground 30s "$fixture_menu" >"$output" 2>&1
-[[ ! -e "$invocations" && ! -e "$hardening_calls" ]]
+[[ "$(cat "$invocations")" == 'disk usage' && ! -e "$hardening_calls" ]]
 grep -Fxq '5) Disk usage...' "$output"
 grep -Fxq 'Disk usage fixture: shared runtime' "$output"
 (( $(grep -Fxc 'Remote Dev — Projects' "$output") >= 2 ))
@@ -510,7 +511,7 @@ if grep -Fxq 'Create project' "$output" || grep -Fxq 'Select project' "$output" 
 fi
 grep -Fq 'Project: BLOCKED (collection safety check failed; run diagnostics)' "$output"
 grep -Fq 'disk usage is disabled' "$output"
-if grep -Fq 'Disk usage fixture: shared runtime' "$output"; then
+if [[ -f "$invocations" ]] && grep -Fxq 'disk usage' "$invocations"; then
   echo 'ERROR: blocked Antigravity collection dispatched disk usage' >&2
   exit 1
 fi

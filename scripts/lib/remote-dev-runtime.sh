@@ -404,20 +404,22 @@ remote_dev_enter_project() {
   fi
 }
 
-remote_dev_list_projects() {
+remote_dev_list_projects() (
+  set -o pipefail
   local workspace="$1"
   local path=""
   local name=""
 
   workspace="$(remote_dev_assert_project_collection "$workspace")" || return $?
 
-  for path in "$workspace"/*; do
-    [[ -d "$path" && ! -L "$path" ]] || continue
+  # A failed glob looks like an empty collection. Propagate enumeration errors
+  # and keep arbitrary filenames intact until project names have been checked.
+  find -P "$workspace" -mindepth 1 -maxdepth 1 -type d -print0 | while IFS= read -r -d '' path; do
     name="${path##*/}"
     remote_dev_validate_project_name "$name" >/dev/null 2>&1 || continue
     printf '%s\n' "$name"
   done | LC_ALL=C sort
-}
+)
 
 remote_dev_resolve_project() {
   local workspace="$1"
