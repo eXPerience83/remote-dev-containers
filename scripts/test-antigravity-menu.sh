@@ -176,6 +176,10 @@ CONTEXT7
 cat >"$bin_dir/remote-dev-antigravity" <<'MANAGER'
 #!/usr/bin/env bash
 set -euo pipefail
+if [[ "$*" == available ]]; then
+  echo available >>"$REMOTE_DEV_MENU_MANAGE_CALLS"
+  exit 0
+fi
 [[ "${1:-}" == status && "${2:-}" == --menu ]]
 printf '%s\n' "${REMOTE_DEV_MENU_AGY_STATUS:-Antigravity: 1.1.28 (official and reviewed)}"
 MANAGER
@@ -428,6 +432,8 @@ grep -Fq 'automatically updated or certified' "$output"
 
 run_manage_fixture $'5\n0\n0\n' 'Antigravity: 1.1.28 (official and reviewed)'
 [[ ! -e "$manage_calls" ]] && [[ ! -e "$hardening_calls" ]]
+run_manage_fixture $'5\n6\n\n0\n0\n' 'Antigravity: not installed'
+[[ "$(cat "$manage_calls")" == available && ! -e "$hardening_calls" ]]
 echo 'Antigravity Manage state-aware actions, repair, review-pending and Back: OK'
 run_manage_fixture $'5\n4\n\n0\n0\n' 'Antigravity: not installed'
 grep -Fxq 'Offline tools for antigravity' "$output"

@@ -57,6 +57,10 @@ Codex and Antigravity now use the same compact navigation. The menu is in Englis
 
 In either agent, **Manage → 4** or `remote-dev-version --tools` reports the image commands resolved by the shell, bundled versions, agent status and compatible Chromium version offline. A mise shim may resolve before a project selects its version. Use the MCP menu to verify Chromium. Context7 is remote. The command leaves upstream versions unknown and respects project locks.
 
+Use **MCP integrations → Playwright / Chromium → 3** for offline bundle and browser status. The compatible Chromium revision comes from the immutable receipt. An absent installation is reported separately from an integrity error. Use the existing install action for the exact revision. Earlier browser revisions remain separate. In Codex, `remote-dev-codex-runtime available` reads official release metadata on request and shows the candidate and GitHub asset digest without installing it.
+
+Use **Manage → 6** for an explicit provider version check. In Antigravity, `remote-dev-antigravity available` reports the Linux AMD64 version from Google's manifest. The query leaves the agent installation untouched. Run the existing update action separately to apply its normal compatibility and integrity checks.
+
 ## 2. Select, create or delete a project
 
 Managed Codex/Antigravity sessions receive a brief [global Remote Dev environment guide](agent-guidance.md) automatically. Mechanical environment defaults, global guidance, more-specific repository instructions and MCP/plugins have separate responsibilities. This guidance is not a security boundary and does not activate `.venv` or install dependencies. Automatic reconciliation by `run-codex` / `run-antigravity` occurs only before eligible real agent sessions; explicit reconciliation is also available through `remote-dev-agent-guidance reconcile codex` or `remote-dev-agent-guidance reconcile antigravity`. Status and Doctor remain passive: they do not write state or print private instructions.

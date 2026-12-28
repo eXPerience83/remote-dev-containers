@@ -17,12 +17,13 @@ trap 'cleanup; exit 143' TERM
 
 usage() {
   cat <<'USAGE'
-Usage: remote-dev-antigravity <install|update|status|verify|path> [--yes] [--menu]
+Usage: remote-dev-antigravity <install|update|status|verify|path|available> [--yes] [--menu]
 
 Commands:
   install   Install the current compatible Antigravity CLI from Google's official installer.
   update    Explicitly replace the current installation with the current compatible official package.
   status    Inspect local executable/manifest structure and report its review state.
+  available Query the provider's Linux AMD64 version metadata without installing.
   verify    Fully verify the local executable against its private manifest.
   path      Print the canonical executable path.
 
