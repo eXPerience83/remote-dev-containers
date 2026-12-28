@@ -604,6 +604,7 @@ def classify_lifecycle(
     policy=CURRENT,
     legacy_publications=None,
     missing_subjects=None,
+    partial_promotions=None,
     model_external_confirmation=False,
 ):
     """Classify all versions in both packages and build a deterministic retirement plan."""
@@ -617,12 +618,16 @@ def classify_lifecycle(
     edge_info = _build_edge_timeline(edge_runs)
     pins_set = set(pins or ())
     runtime, base = policy.runtime, policy.base
-    if policy == CURRENT and (legacy_publications or missing_subjects or model_external_confirmation):
+    if policy == CURRENT and (legacy_publications or missing_subjects or partial_promotions or model_external_confirmation):
         raise ValueError("Simulation evidence cannot authorize a live plan")
     missing_subjects = missing_subjects or {}
     packages = (runtime, base) if base else (runtime,)
     if set(inventories) != set(packages) or set(manifests) != set(packages):
         raise ValueError("inventory and manifest packages must match local policy")
+    partial_promotions = partial_promotions or {}
+    for package, pending in partial_promotions.items():
+        if package not in packages or not set(pending) <= inventories[package].keys():
+            raise ValueError("unresolved promotion outside observed inventory")
     pins_confirmed = bool(pins_set) and pins_set <= set(inventories[runtime])
     base_pins_confirmed = (pins_confirmed and base_pins is not None
                            and base and set(base_pins) <= inventories[base].keys())
@@ -651,6 +656,8 @@ def classify_lifecycle(
             legacy_publications or {},
         )
         if policy != CURRENT:
+            for digest in partial_promotions.get(package, ()):
+                _set_hold(pkg_cls[package], digest, "incomplete-promotion", ref="promotion:unreconciled")
             for digest, info in pkg_graphs[package]["details"].items():
                 if (info["subject"] and info["subject"] not in records
                         and info["subject"] not in missing_subjects.get(package, ())):

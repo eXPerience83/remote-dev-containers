@@ -87,9 +87,26 @@ class GhcrLifecycleTests(unittest.TestCase):
     def test_simulation_cannot_authorize_current_policy(self):
         packages = {key: {} for key in lc.PACKAGES}
         for arg in ({"model_external_confirmation": True}, {"legacy_publications": {"tag": "x"}},
-                    {"missing_subjects": {"remote-dev": {"missing"}}}):
+                    {"missing_subjects": {"remote-dev": {"missing"}}}, {"partial_promotions": {"remote-dev": {"x"}}}):
             with self.assertRaises(ValueError):
                 lc.classify_lifecycle(packages, packages, **arg)
+
+    def test_unreconciled_promotions_preserve_the_graph_even_with_external_confirmation(self):
+        pkg = lc.NEWS_PROPOSAL.runtime
+        root, child, other = (digest(k) for k in ("partial", "child", "unused"))
+        records = {d: make_rec(n, d, []) for n, d in enumerate((root, child, other), 1)}
+        docs = {root: idx_manifest([child]), child: img_manifest([]), other: img_manifest([])}
+        args = dict(policy=lc.NEWS_PROPOSAL, now=NOW, referrers={pkg: dict.fromkeys(records, "api-empty")},
+                    model_external_confirmation=True)
+        result = lc.classify_lifecycle({pkg: records}, {pkg: docs}, partial_promotions={pkg: {root}}, **args)
+        rows = by_digest(result, pkg)
+        self.assertEqual(rows[root]["status"], lc.HOLD)
+        self.assertEqual(rows[root]["reason"], "incomplete-promotion")
+        self.assertEqual(rows[child]["status"], lc.PROTECTED)
+        self.assertEqual(rows[other]["status"], lc.CANDIDATE)
+        for invalid in ({"other": {root}}, {pkg: {digest("absent")}}):
+            with self.assertRaises(ValueError):
+                lc.classify_lifecycle({pkg: records}, {pkg: docs}, partial_promotions=invalid, **args)
 
     def test_historical_tag_and_missing_subject_require_package_evidence(self):
         pkg = lc.NEWS_PROPOSAL.runtime
