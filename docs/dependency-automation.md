@@ -53,16 +53,16 @@ These are risk dispositions, not a claim that the trigger types are harmless. No
 
 Once per week, and on explicit manual dispatch from trusted `main`, the scan job:
 
-1. resolves the Edge and Stable AMD64 channels for both images in separate read-only jobs;
+1. pulls only the public `edge-amd64` tags for `remote-dev-base` and `remote-dev`;
 2. resolves each mutable tag to exactly one canonical `name@sha256:<digest>` reference and rejects missing/ambiguous/noncanonical results;
 3. scans only those immutable digest references with Trivy using a fresh runner and with restored Trivy DB caching disabled;
-4. keeps HIGH and CRITICAL JSON reports, scanner and database metadata and the CISA KEV snapshot for 30 days;
-5. correlates reported CVEs with the [CISA catalog](https://github.com/cisagov/kev-data) and renders the exact findings offline;
-6. validates coverage and the exact image identity. A failed scan stops reconciliation. Findings generate warnings and a separate channel alert.
+4. retains CRITICAL JSON reports plus `trivy --version` scanner/database metadata for 30 days;
+5. renders a bounded deterministic state/body offline;
+6. applies the same `scripts/enforce-trivy-gate.sh` policy used by normal image workflows: only `CRITICAL` findings with a known `FixedVersion` are actionable/failing, while unfixed critical findings remain visible evidence.
 
 The scan job has only `contents: read` and `packages: read`. A separate writer job has only `contents: read` and `issues: write`; it cannot read/write packages. Before using its write permission, the writer downloads the scan artifact, re-runs the repository renderer from trusted `main` against the raw reports and exact refs, and requires byte-for-byte equality with the transferred state/body.
 
-The Edge issue keeps the original title and marker. Stable uses a separate title. An exact bot-owned issue is created or reopened when findings are present. The owner is mentioned when the image, vulnerability, severity, known exploitation or available fix changes. Identical results do not trigger another message. Only a complete clean scan of that channel closes its issue.
+At most one managed issue uses the exact title `[security] published image vulnerability alert` plus the hidden `remote-dev-periodic-rescan-alert` marker. An actionable scan creates, updates or reopens that issue. The first later clean scan records the clean exact-digest result and closes it. A clean scan with no open managed alert is a no-op. If an exact-title issue is not marked as automation-owned, or multiple managed candidates exist, the workflow fails closed instead of overwriting ambiguous human content.
 
 A registry-resolution, Trivy setup/database, scan, report-parse, render or writer-revalidation failure fails visibly and cannot close an existing alert. Reports must contain the reviewed Trivy schema and a present `Results` list; incomplete JSON is never interpreted as a clean result.
 
@@ -78,9 +78,7 @@ When the managed alert opens or reopens:
 6. after a reviewed image has been published, run or wait for a new periodic rescan and verify that it resolves/scans the new exact digest;
 7. let only a successful clean rescan update and close the managed alert. A failed scan is not evidence of remediation.
 
-Build AMD64 validates the complete report against the local image ID and reports HIGH and CRITICAL findings. The Edge and Stable publishers separately require the exact candidate ID and full coverage before registry login. A critical finding, including one without a patch, stops publication pending explicit review. CI success does not provide publication approval.
-
-An owner dispatch may name a review issue using `critical_review_issue`. If either image has a critical finding, review both reports from that run and use the exact fingerprint printed by the gate. Within five minutes the owner may post an original comment `Accept CRITICAL <fingerprint> until YYYY-MM-DDTHH:MM:SSZ because <justification>` on that issue. The fingerprint binds the source, workflow, first attempt, issue, both image digests and both report hashes. Keep private details out of the issue. The gate rechecks the original comment and expiry before promotion. Omitting the issue, changing the candidate or losing the evidence blocks the critical case. All other checks still apply.
+For an unfixed `CRITICAL`, keep the report as evidence and review upstream status, but do not change the repository's gate semantics ad hoc. If project policy changes, update the shared Trivy gate and this monitoring workflow together in a focused review.
 
 This monitoring workflow reads published images and reports findings. When a moving Ubuntu package revision fixes an issue, review the scan and explicitly dispatch Edge from trusted main after CI. The weekly scan does not rebuild or publish.
 
@@ -93,16 +91,16 @@ A manual rebuild intentionally re-evaluates moving package repositories used by 
 The publisher's trust order is deliberately stricter than “build then tag”:
 
 1. validate trusted `main` repository configuration;
-2. build the AMD64 Base once in the runner's local containerd store with the native Docker builder, provenance and SBOM;
-3. build the local Runtime once against that Base, checking the Base index and inherited layers;
-4. bind both local image IDs to their BuildKit indexes and verify platform, source-revision/version/channel labels and the guide;
+2. assemble the tracked Base and Runtime instructions in the runner;
+3. build the AMD64 Runtime once with an internal Base, provenance and SBOM;
+4. bind the local image ID to its index and verify platform, pinned Ubuntu provenance, source revision, version, channel and guide;
 5. run bundled-notice checks and the exact runtime candidate smoke, Context7 isolation, `noexec` staging, browser-agent authentication and cross-service isolation suites;
-6. generate explicit SPDX JSON SBOMs from the exact candidate digests;
-7. run Trivy HIGH and CRITICAL scans on the same exact candidate digests;
-8. verify the AMD64 child, SPDX and SLSA attestations in the same temporary layer export. Require a matching public source archive and no unresolved critical vulnerabilities, including those without a fix;
-9. only then push both complete indexes under the existing commit tags. Verify the exact indexes and AMD64 children in GHCR before promoting the mutable aliases and reading back all tags.
+6. generate and independently validate the SPDX JSON SBOM for the exact candidate;
+7. run Trivy HIGH and CRITICAL scans on the same candidate;
+8. verify the AMD64 child, SPDX and SLSA attestations in the same temporary layer export. Require matching public sources and a passing critical vulnerability decision for the exact candidate;
+9. push only the Runtime index under its content alias. Verify the index and AMD64 child in GHCR before promoting the revision and channel tags and reading them back.
 
-Stable uses the same local gate with the existing version, tag and acceptance checks. Both complete indexes must be readable by digest in GHCR before writing either version tag. The two content aliases are references to the same indexes. If an initial push or readback fails, inspect the revision or release tags as well as the mutable aliases before retrying. A registry write may already have exposed an index by digest.
+Stable uses the same local gate with the existing version, tag and acceptance checks. The Runtime index must be readable by digest before writing the version tag. If an initial push or readback fails, inspect the revision or release tags as well as the mutable aliases before retrying. A registry write may already have exposed an index by digest.
 
 The workflow default permission is `contents: read`; only the trusted `publish-edge` job receives `packages: write`. It has no pull-request trigger. A failure during build, candidate smoke, notice validation, SBOM/Trivy generation, vulnerability gate, registry operation or digest verification prevents the promotion step, so the previously promoted mutable edge tags remain unchanged. Runtime-installed Antigravity bytes remain outside the image and are not redistributed by a rebuild.
 

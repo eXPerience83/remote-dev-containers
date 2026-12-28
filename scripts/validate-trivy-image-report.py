@@ -201,8 +201,8 @@ def main() -> int:
         parser.error("an exact image and Ubuntu version are required")
     if args.runtime and not (args.publication and args.expect_image == "remote-dev-base:local"):
         parser.error("paired admission requires the exact Base and Runtime images")
-    if args.recheck and not args.runtime:
-        parser.error("recheck requires the full pair")
+    if args.recheck and not (args.publication and (args.runtime or args.expect_image == "remote-dev:local")):
+        parser.error("recheck requires the exact publication candidate")
     try:
         raw = args.report.read_bytes()
         result = json.loads(raw)
@@ -218,16 +218,16 @@ def main() -> int:
             warn_findings("remote-dev:local", runtime, peer_fixed, peer_unfixed)
             fixable += peer_fixed
             unfixed += peer_unfixed
+        if args.publication and (args.runtime or args.expect_image == "remote-dev:local"):
             issue = os.environ.get("CRITICAL_REVIEW_ISSUE", "")
             receipt_exists = args.recheck and (Path(os.environ["RUNNER_TEMP"]) / "critical-admission.json").exists()
             if receipt_exists or (issue and (fixable or unfixed)):
                 if not re.fullmatch(r"[1-9][0-9]*", issue):
                     raise ValueError("Invalid review issue")
                 from critical_admission import approve
-                images = {
-                    "base": [args.expect_local_id, hashlib.sha256(raw).hexdigest()],
-                    "runtime": [args.runtime[1], hashlib.sha256(peer).hexdigest()],
-                }
+                images = {"runtime": [args.expect_local_id, hashlib.sha256(raw).hexdigest()]}
+                if args.runtime:
+                    images = {"base": images["runtime"], "runtime": [args.runtime[1], hashlib.sha256(peer).hexdigest()]}
                 approve("eXPerience83/remote-dev-containers",
                         ("publish-edge-amd64.yml", "release-stable-amd64.yml"),
                         os.environ["GITHUB_SHA"], images, issue=issue, recheck=args.recheck)

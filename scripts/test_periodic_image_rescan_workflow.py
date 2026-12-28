@@ -113,11 +113,8 @@ def main() -> None:
     require_text(scan_job, "password: ${{ github.token }}", "scoped automatic token")
     require("docker/login-action@" not in text.split("\n  reconcile-alert:", 1)[1], "alert writer must not receive registry auth")
 
-    require_text(
-        text,
-        'ghcr.io/experience83/remote-dev-base "$CHANNEL"',
-        "base edge digest resolution",
-    )
+    require("remote-dev-base" not in text and "trivy-published-base" not in text,
+            "only the public Runtime is scanned")
     require_text(
         text,
         'ghcr.io/experience83/remote-dev "$CHANNEL"',
@@ -125,20 +122,15 @@ def main() -> None:
     )
     require_text(
         text,
-        "image-ref: ${{ steps.resolve.outputs.base_ref }}",
-        "exact base scan reference",
-    )
-    require_text(
-        text,
         "image-ref: ${{ steps.resolve.outputs.runtime_ref }}",
         "exact runtime scan reference",
     )
-    require(text.count("cache: false") == 2, "both Trivy scans must disable restored DB cache")
+    require(text.count("cache: false") == 1, "Trivy scans must disable restored DB cache")
     require_text(text, "trivy --version > trivy-version.txt", "scanner/DB metadata capture")
     require_text(text, "retention-days: 30", "evidence retention")
     require(text.count("channel: [edge-amd64, stable-amd64]") == 2, "supported channel coverage")
-    require(text.count("--report-only --expect-image") == 2 and "--publication" not in text,
-            "monitoring must validate both digests without deciding publication")
+    require(text.count("--report-only --expect-image") == 1 and "--publication" not in text,
+            "monitoring must validate the exact digest without deciding publication")
     require(text.count("--kev ") == 2 and "kev.json" in text, "missing KEV revalidation")
     require_text(text, "gh issue comment", "notification on a materially changed finding")
     require_text(text, "review-fingerprint:", "deduplication of unchanged digests and findings")

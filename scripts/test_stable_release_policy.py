@@ -38,9 +38,9 @@ ENV = {
 PINS = "# Reviewed version\nBASE_VERSION=0.4.0\n"
 
 
-def expected_aliases(tag):
-    return [("remote-dev-base", tag), ("remote-dev-base", "stable-amd64"),
-            ("remote-dev", tag), ("remote-dev", "stable"),
+def expected_aliases(tag, *, historical=False):
+    base = [("remote-dev-base", tag), ("remote-dev-base", "stable-amd64")] if historical else []
+    return base + [("remote-dev", tag), ("remote-dev", "stable"),
             ("remote-dev", "stable-amd64"), ("remote-dev", "latest")]
 
 
@@ -78,9 +78,9 @@ class ContractTests(unittest.TestCase):
             for old, new in (("push=false", "push=true"), ("--publication-index", "--ignore-index"),
                              ("--publication --expect-image", "--report-only --expect-image"),
                              ("severity: HIGH,CRITICAL", "severity: HIGH"),
-                             ('--expect-local-id "$BASE_DIGEST"', '--expect-local-id "$REMOTE_DEV_DIGEST"'),
+                             ('--expect-local-id "$REMOTE_DEV_DIGEST"', '--expect-local-id "$BASE_DIGEST"'),
                              ("--recheck", "--skip-recheck"),
-                             ("--expect-local-id", "--ignore-id"), ("--base-index", "--ignore-base"),
+                             ("--expect-local-id", "--ignore-id"), ("--internal-base", "--ignore-base"),
                              ("sbom: true", "sbom: false"), ("provenance: mode=max", "provenance: false"),
                              ('            "$PROJECT_VERSION"\n', '            "$PROJECT_VERSION" || true\n'),
                              ('--expect-ubuntu "$UBUNTU_VERSION"', '--expect-ubuntu "$UBUNTU_VERSION" || true'),
@@ -136,10 +136,8 @@ class ContractTests(unittest.TestCase):
              "      - name: Validate repository configuration\n        if: false\n"),
             ("python3 scripts/stable-release-policy.py --mode require-tag\n",
              "python3 scripts/stable-release-policy.py --mode require-tag || true\n"),
-            ("STABLE_BASE_DIGEST: ${{ needs.publish.outputs.base_digest }}\n"
-             "          STABLE_RUNTIME_DIGEST: ${{ needs.publish.outputs.runtime_digest }}",
-             "STABLE_BASE_DIGEST: ${{ needs.publish.outputs.runtime_digest }}\n"
-             "          STABLE_RUNTIME_DIGEST: ${{ needs.publish.outputs.base_digest }}"),
+            ("STABLE_RUNTIME_DIGEST: ${{ needs.publish.outputs.runtime_digest }}",
+             "STABLE_RUNTIME_DIGEST: ${{ needs.publish.outputs.base_digest }}"),
         ):
             with self.subTest(old=old):
                 self.assertEqual(stable.count(old), 1)
@@ -320,6 +318,18 @@ class EdgeAcceptanceTests(unittest.TestCase):
             "source_sha": SHA, "run_id": "123", "run_attempt": "2",
             "base_digest": self.base, "runtime_digest": self.runtime,
         }
+
+    def test_runtime_only_receipt_rejects_ambiguous_shapes(self):
+        receipt = dict(self.receipt, schema=2)
+        del receipt["base_digest"]
+        with patch.object(policy, "read_edge_receipt", return_value=receipt), \
+             patch.object(policy, "read_registry_digest", return_value=self.runtime) as read:
+            self.assertEqual(policy.verify_accepted_edge(SHA, self.edge_run, self.runtime), self.runtime)
+            read.assert_called_once_with("remote-dev", SHA)
+        for bad in (dict(receipt, schema=1), dict(receipt, base_digest=self.base),
+                    {k: v for k, v in receipt.items() if k != "schema"}):
+            with self.assertRaises(policy.ReleasePolicyError):
+                policy.validate_edge_receipt(bad, SHA, self.edge_run, self.runtime)
 
     def test_exact_receipt(self):
         self.assertEqual(
@@ -542,7 +552,7 @@ class FinalizationTests(unittest.TestCase):
         expected = [self.base] * 2 + [self.runtime] * 4
         with patch.object(policy, "read_image_tag_digest", side_effect=expected) as read:
             policy.verify_stable_aliases(self.tag, self.base, self.runtime)
-            self.assertEqual(read.call_args_list, [call(*pair) for pair in expected_aliases(self.tag)])
+            self.assertEqual(read.call_args_list, [call(*pair) for pair in expected_aliases(self.tag, historical=True)])
         for i in range(6):
             bad = expected.copy()
             bad[i] = self.edge
@@ -638,9 +648,9 @@ class StableEvidenceTests(unittest.TestCase):
 
     def test_fresh_and_partial_promotion_journals(self):
         for results, valid in (
-            (("base-promotion.json", "runtime-promotion.json"), True),
+            (("base-promotion.json", "runtime-promotion.json"), False),
             (("base-promotion.json",), False),
-            (("runtime-promotion.json",), False),
+            (("runtime-promotion.json",), True),
         ):
             with self.subTest(results=results):
                 artifacts, archives = self.fixtures(results)
@@ -904,7 +914,7 @@ class ReleaseFlowTests(unittest.TestCase):
         self.invoke("finalize")
         self.assertEqual([endpoint for endpoint, _ in self.posts], ["releases"])
         self.assert_exact_aliases()
-        self.assertEqual(len(self.alias_reads), 6)
+        self.assertEqual(len(self.alias_reads), 4)
         self.assertIs(self.release["draft"], True)
         self.assertNotIn("make_latest", self.release)
         self.invoke("finalize")

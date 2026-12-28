@@ -44,25 +44,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          base_ref="$(bash scripts/resolve-published-image-digest.sh \
-            ghcr.io/experience83/remote-dev-base "$CHANNEL")"
           runtime_ref="$(bash scripts/resolve-published-image-digest.sh \
             ghcr.io/experience83/remote-dev "$CHANNEL")"
-          printf 'base_ref=%s\n' "$base_ref" >> "$GITHUB_OUTPUT"
+
           printf 'runtime_ref=%s\n' "$runtime_ref" >> "$GITHUB_OUTPUT"
           printf 'Resolved runtime: %s\n' "$runtime_ref"
-
-      - name: Scan exact published base digest
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          image-ref: ${{ steps.resolve.outputs.base_ref }}
-          format: json
-          output: trivy-published-base.json
-          scanners: vuln
-          vuln-type: os,library
-          severity: HIGH,CRITICAL
-          exit-code: "0"
-          cache: false
 
       - name: Scan exact published Remote Dev digest
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -75,7 +61,6 @@ jobs:
           severity: HIGH,CRITICAL
           exit-code: "0"
           cache: false
-          skip-setup-trivy: true
 
       - name: Record scanner and vulnerability database metadata
         shell: bash
@@ -88,13 +73,10 @@ jobs:
       - name: Validate exact image coverage and load the advisory catalog
         shell: bash
         env:
-          BASE_REF: ${{ steps.resolve.outputs.base_ref }}
           RUNTIME_REF: ${{ steps.resolve.outputs.runtime_ref }}
         run: |
           set -euo pipefail
           source versions.env
-          python3 scripts/validate-trivy-image-report.py trivy-published-base.json \
-            --report-only --expect-image "$BASE_REF" --expect-ubuntu "$UBUNTU_VERSION"
           python3 scripts/validate-trivy-image-report.py trivy-published-remote-dev.json \
             --report-only --expect-image "$RUNTIME_REF" --expect-ubuntu "$UBUNTU_VERSION"
           curl --disable --proto '=https' --fail --silent --show-error --max-time 30 --max-filesize 10485760 \
@@ -104,16 +86,13 @@ jobs:
       - name: Render bounded alert metadata
         shell: bash
         env:
-          BASE_REF: ${{ steps.resolve.outputs.base_ref }}
           RUNTIME_REF: ${{ steps.resolve.outputs.runtime_ref }}
         run: |
           set -euo pipefail
           run_url="https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
           python3 scripts/render-vulnerability-rescan-alert.py \
             --kev kev.json \
-            --base-report trivy-published-base.json \
             --runtime-report trivy-published-remote-dev.json \
-            --base-ref "$BASE_REF" \
             --runtime-ref "$RUNTIME_REF" \
             --scanner-metadata trivy-version.txt \
             --run-url "$run_url" \
@@ -128,7 +107,6 @@ jobs:
         with:
           name: periodic-image-rescan-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.channel }}
           path: |
-            trivy-published-base.json
             trivy-published-remote-dev.json
             trivy-version.txt
             kev.json
@@ -173,14 +151,11 @@ jobs:
             and (.actionable | type == "boolean")
             and (.fixable_critical_count | type == "number")
           ' "$evidence/periodic-rescan-state.json" >/dev/null
-          base_ref="$(jq -er '.base_ref | strings' "$evidence/periodic-rescan-state.json")"
           runtime_ref="$(jq -er '.runtime_ref | strings' "$evidence/periodic-rescan-state.json")"
           run_url="https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
           python3 scripts/render-vulnerability-rescan-alert.py \
             --kev "$evidence/kev.json" \
-            --base-report "$evidence/trivy-published-base.json" \
             --runtime-report "$evidence/trivy-published-remote-dev.json" \
-            --base-ref "$base_ref" \
             --runtime-ref "$runtime_ref" \
             --scanner-metadata "$evidence/trivy-version.txt" \
             --run-url "$run_url" \

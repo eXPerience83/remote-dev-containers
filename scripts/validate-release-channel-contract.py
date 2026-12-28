@@ -117,32 +117,35 @@ jobs:
         '"$GITHUB_RUN_ATTEMPT" != 1', '"$GITHUB_ACTOR_ID" != 16572400', '"$GITHUB_REPOSITORY" != eXPerience83/remote-dev-containers',
     ), "edge owner and main guard")
     for workflow, channel in ((edge, "edge"), (stable, "stable")):
-        publication = bounded(workflow, f"      - name: Build untagged {channel} base candidate",
+        publication = bounded(workflow, f"      - name: Assemble the internal Base and Runtime stages",
                               f"          bash scripts/promote-publication-indexes.sh {channel}", channel)
         reject(publication, ("push=true", "push-by-digest", "docker push", "docker image push",
-                             "continue-on-error:", "push: true"), "premature or unchecked publication")
+                             "continue-on-error:", "push: true", "remote-dev-base", "--base-index", "steps.base."), "premature or unchecked publication")
         for setting in ("outputs: type=image,store=true,push=false", "builder: default",
                         "provenance: mode=max", "sbom: true", "platforms: linux/amd64"):
-            if publication.count(setting) != 2:
-                raise ContractError(f"both publication builds require {setting}")
+            if publication.count(setting) != 1:
+                raise ContractError(f"the publication build requires {setting}")
         required = ("scripts/validate-edge-publication-candidate.sh", "--publication-index",
-                    "--base-index", "scripts/check-ubuntu-source-archive.py",
+                    "--internal-base", "scripts/check-ubuntu-source-archive.py",
+                    "bash scripts/build-local.sh --publication-dockerfile > \"$RUNNER_TEMP/Runtime.Dockerfile\"",
+                    "file: ${{ runner.temp }}/Runtime.Dockerfile", "tags: remote-dev:local",
+                    "SOURCE_ARCHIVE_PUBLICATION_CHECK=${{ github.run_id }}-${{ github.run_attempt }}",
+                    "--image-ref remote-dev:local", "pyspdxtools\" -i sbom-publish-remote-dev.spdx.json",
                     "scripts/validate-trivy-image-report.py",
                     "jq -e '.status == \"matched\"' ubuntu-source-archive-comparison.json >/dev/null")
         require(publication, required, channel + " local publication gate")
-        if publication.count("--publication-index") != 2 or publication.count("--expect-local-id") != 2:
-            raise ContractError("both image indexes must be validated before publication")
+        if publication.count("--publication-index") != 1 or publication.count("--expect-local-id") != 2:
+            raise ContractError("the exact Runtime index must be validated before publication")
         command = (
-            'python3 scripts/validate-trivy-image-report.py trivy-publish-base.json \\\n'
-            '            --publication --expect-image remote-dev-base:local --expect-local-id "$BASE_DIGEST" '
-            '--expect-ubuntu "$UBUNTU_VERSION" \\\n'
-            '            --runtime trivy-publish-remote-dev.json "$REMOTE_DEV_DIGEST"'
+            'python3 scripts/validate-trivy-image-report.py trivy-publish-remote-dev.json \\\n'
+            '            --publication --expect-image remote-dev:local --expect-local-id "$REMOTE_DEV_DIGEST" '
+            '--expect-ubuntu "$UBUNTU_VERSION"'
         )
         if (publication.count(command + "\n") != 1 or publication.count(command + " --recheck\n") != 1
                 or publication.count("CRITICAL_REVIEW_ISSUE: ${{ inputs.critical_review_issue }}") != 2):
-            raise ContractError("both image identities require strict admission and a final recheck")
-        if publication.count("severity: HIGH,CRITICAL") != 2:
-            raise ContractError("both publication scans must include high and critical findings")
+            raise ContractError("the Runtime identity requires strict admission and a final recheck")
+        if publication.count("severity: HIGH,CRITICAL") != 1:
+            raise ContractError("the publication scan must include high and critical findings")
         gates = ("scripts/validate-edge-publication-candidate.sh", "--publication-index",
                  "scripts/check-ubuntu-source-archive.py", "scripts/validate-trivy-image-report.py",
                  "ubuntu-source-archive-comparison.json >/dev/null")
@@ -232,7 +235,7 @@ jobs:
     checks = [i for i, line in enumerate(publisher.splitlines()) if "--mode require-tag" in line]
     lines = publisher.splitlines()
     markers = (
-        "      - name: Build untagged stable base candidate",
+        "      - name: Build untagged stable Remote Dev candidate",
         "      - name: Guard stable promotion against overwrite or downgrade",
         "      - name: Promote one scanned digest to canonical stable tags",
     )
@@ -252,27 +255,24 @@ jobs:
           UBUNTU_VERSION: ${{ steps.versions.outputs.ubuntu_version }}
           GH_TOKEN: ${{ github.token }}
           NAMESPACE: ${{ steps.registry.outputs.namespace }}
-          BASE_DIGEST: ${{ steps.base.outputs.digest }}
           REMOTE_DEV_DIGEST: ${{ steps.runtime.outputs.digest }}
         run: |
           set -euo pipefail
           jq -e '.status == "matched"' ubuntu-source-archive-comparison.json >/dev/null
-          python3 scripts/validate-trivy-image-report.py trivy-publish-base.json \
-            --publication --expect-image remote-dev-base:local --expect-local-id "$BASE_DIGEST" --expect-ubuntu "$UBUNTU_VERSION" \
-            --runtime trivy-publish-remote-dev.json "$REMOTE_DEV_DIGEST" --recheck
+          python3 scripts/validate-trivy-image-report.py trivy-publish-remote-dev.json \
+            --publication --expect-image remote-dev:local --expect-local-id "$REMOTE_DEV_DIGEST" --expect-ubuntu "$UBUNTU_VERSION" --recheck
           python3 scripts/stable-release-policy.py --mode require-tag
           bash scripts/promote-publication-indexes.sh stable \
-            "ghcr.io/${NAMESPACE}/remote-dev-base@${BASE_DIGEST}" \
             "ghcr.io/${NAMESPACE}/remote-dev@${REMOTE_DEV_DIGEST}" "$RELEASE_TAG"''':
         raise ContractError("Stable promotion must stop on failed source or tag check")
+    reject(promotion, ("remote-dev-base@",), "single-package promotion")
     reject(publisher.split("    steps:\n", 1)[0], ("\n    continue-on-error:",), "stable publication job")
     finalize = active(bounded(stable, "  finalize:\n", None, "stable finalization"))
     require_job_gate(finalize, gate, "stable finalization")
     require(finalize, ("needs: [validate, publish]", "contents: write", "packages: read", "actions: read", "docker/login-action@", "--mode finalize",
-                       "STABLE_BASE_DIGEST: ${{ needs.publish.outputs.base_digest }}",
                        "STABLE_RUNTIME_DIGEST: ${{ needs.publish.outputs.runtime_digest }}"),
             "stable finalization")
-    reject(finalize, ("packages: write", "actions: write"), "stable finalization")
+    reject(finalize, ("packages: write", "actions: write", "STABLE_BASE_DIGEST:"), "stable finalization")
     reject(stable, ("finalize_run_id:", "  recover-release:", "--mode recover"), "no automatic recovery")
 
 

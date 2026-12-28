@@ -97,9 +97,10 @@ Reconcile #462 against the published release and TrueNAS evidence in #468. Keep 
 
 **Tracker [#394](https://github.com/eXPerience83/remote-dev-containers/issues/394).** Start with measured demand (#393). Keep the offline baseline useful. Compare image size and unique source bytes before removing native build tools or browser dependencies.
 
-1. Reuse mise and uv where appropriate for explicit, role-private installation and updates (#180). Pilot Go first if justified, then assess Rust separately. Verify offline reuse, recovery, rollback and persistence across container recreation.
-2. Coordinate agent CLI, MCP, Playwright and optional Chromium management in #500. Distinguish the version bundled in the image from the active version. Keep downloads opt-in.
-3. Preserve the completed #242 environment contract. Assess isolated build/test feasibility in #151 separately. Keep #179 conditional on project browser-testing demand.
+1. Publish only the validated `remote-dev` index. Keep Base local and preserve historical receipts. Compare the single BuildKit invocation with the two local builds before removing any coverage. Validate the new contract before adapting retention (#269, #512).
+2. Reuse mise and uv where appropriate for explicit, role-private installation and updates (#180). Pilot Go first if justified, then assess Rust separately. Verify offline reuse, recovery, rollback and persistence across container recreation.
+3. Coordinate agent CLI, MCP, Playwright and optional Chromium management in #500. Distinguish the version bundled in the image from the active version. Keep downloads opt-in.
+4. Preserve the completed #242 environment contract. Assess isolated build/test feasibility in #151 separately. Keep #179 conditional on project browser-testing demand.
 
 ### Coordinated maintenance
 

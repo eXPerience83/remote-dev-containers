@@ -85,7 +85,7 @@ def validate(workflow: str) -> None:
     for publisher in ("publish-edge-amd64.yml", "release-stable-amd64.yml"):
         text = (WORKFLOW.parent / publisher).read_text(encoding="utf-8")
         require(text.count("--publication --expect-image") == 2 and "--report-only" not in text
-                and text.count("severity: HIGH,CRITICAL") == 2,
+                and text.count("severity: HIGH,CRITICAL") == 1,
                 f"strict publication gate lost in {publisher}")
     require("sbom-base.spdx.json" in steps["Upload security and SBOM reports"]
             and "trivy-remote-dev.json" in steps["Upload security and SBOM reports"],

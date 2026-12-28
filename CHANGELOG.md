@@ -10,10 +10,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Show the offline tool inventory in both agent Manage menus and with `remote-dev-version --tools` (#393).
 - Report compatible Chromium and installed browser status offline, and query the latest Codex package metadata explicitly (#500).
 
-### Image security
-
-- Report image vulnerabilities during development and verify the exact candidate before publication. Rescan Edge and Stable by digest, notify the owner when findings change and identify available patches and known exploitation.
-
 ### Notices
 
 - Extend the offline third-party notices with AMD64 Go and Rust dependency texts, source directions for identified MPL-covered code, and npm attributions (#53). Check supplemental notices against the exact release assets before inventory updates and verify npm tarball integrity before installation.
