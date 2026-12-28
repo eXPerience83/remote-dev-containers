@@ -335,8 +335,6 @@ jobs:
         run: |
           set -euo pipefail
           jq -e '.status == "matched"' ubuntu-source-archive-comparison.json >/dev/null
-          python3 scripts/validate-trivy-image-report.py trivy-publish-remote-dev.json \
-            --publication --expect-image remote-dev:local --expect-local-id "$REMOTE_DEV_DIGEST" --expect-ubuntu "$UBUNTU_VERSION" --recheck
           python3 scripts/stable-release-policy.py --mode require-tag
           bash scripts/promote-publication-indexes.sh stable \
             "ghcr.io/${NAMESPACE}/remote-dev@${REMOTE_DEV_DIGEST}" "$RELEASE_TAG"

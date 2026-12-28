@@ -70,6 +70,16 @@ class ContractTests(unittest.TestCase):
             with self.assertRaises(contract.ContractError):
                 contract.require_job_gate(invalid, gate, "job")
 
+    def test_promotion_rechecks_at_each_write(self):
+        root = Path(__file__).resolve().parents[1]
+        path = "scripts/promote-publication-indexes.sh"
+        script = (root / path).read_text(encoding="utf-8")
+        for token in ("--recheck", "recheck_admission\n  docker buildx", "recheck_admission\ndocker image push"):
+            with self.subTest(token=token), patch.object(contract, "read", side_effect=lambda r, p:
+                               script.replace(token, "", 1) if p == path else (r / p).read_text()):
+                with self.assertRaises(contract.ContractError):
+                    contract.validate(root)
+
     def test_publication_requires_local_gates_before_first_push(self):
         root = Path(__file__).resolve().parents[1]
         for name in ("publish-edge-amd64.yml", "release-stable-amd64.yml"):
@@ -79,7 +89,6 @@ class ContractTests(unittest.TestCase):
                              ("--publication --expect-image", "--report-only --expect-image"),
                              ("severity: HIGH,CRITICAL", "severity: HIGH"),
                              ('--expect-local-id "$REMOTE_DEV_DIGEST"', '--expect-local-id "$BASE_DIGEST"'),
-                             ("--recheck", "--skip-recheck"),
                              ("--expect-local-id", "--ignore-id"), ("--internal-base", "--ignore-base"),
                              ("sbom: true", "sbom: false"), ("provenance: mode=max", "provenance: false"),
                              ('            "$PROJECT_VERSION"\n', '            "$PROJECT_VERSION" || true\n'),

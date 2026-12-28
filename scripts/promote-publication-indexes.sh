@@ -54,6 +54,11 @@ verify_tag() {
   echo "Verified $target at $actual"
 }
 
+recheck_admission() {
+  python3 "$root/validate-trivy-image-report.py" trivy-publish-remote-dev.json \
+    --publication --expect-image remote-dev:local --expect-local-id "${runtime_ref##*@}" --expect-ubuntu "$UBUNTU_VERSION" --recheck
+}
+
 repository="${runtime_ref%@*}"
 local_image="${repository##*/}:local"
 [[ "$(docker image inspect "$local_image" --format '{{.Id}}')" == "${runtime_ref##*@}" ]] || exit 1
@@ -64,6 +69,7 @@ docker image tag "$local_image" "$target"
 export REMOTE_DEV_SOURCE_GUIDE="https://github.com/eXPerience83/remote-dev-containers/blob/$GITHUB_SHA/third_party/README.md#obtaining-third-party-source-files"
 target="$(upload_target "$runtime_ref")"
 echo "Sending $target for ${runtime_ref##*@}"
+recheck_admission
 docker image push "$target"
 bash "$root/resolve-oci-platform-manifest.sh" "$runtime_ref" linux amd64 --wait-for-push
 verify_tag "$target" "${runtime_ref##*@}"
@@ -78,6 +84,7 @@ promote() {
     destinations+=(--tag "$repository:$tag")
   done
   echo "Promoting $ref to: ${destinations[*]}"
+  recheck_admission
   docker buildx imagetools create --prefer-index=false --metadata-file "$metadata" \
     "${destinations[@]}" "$ref"
   actual="$(jq -r '.["containerimage.descriptor"].digest // .["containerimage.digest"] // empty' "$metadata")"
@@ -92,6 +99,7 @@ promote() {
 
 target="${runtime_ref%@*}:$primary"
 echo "Publishing $target from $runtime_ref"
+recheck_admission
 docker buildx imagetools create --prefer-index=false --tag "$target" "$runtime_ref"
 verify_tag "$target" "${runtime_ref##*@}"
 

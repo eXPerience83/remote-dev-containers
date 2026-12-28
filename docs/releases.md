@@ -236,6 +236,15 @@ The SPDX document passes `pyspdxtools` with wheels pinned by
 validate the new wheel hashes before releasing. CRITICAL findings block promotion unless a current, explicit
 exception covers the exact digests and reports.
 
+For an exception, supply an issue number in `critical_review_issue` on a fresh
+manual dispatch. Review that run's uploaded report and image digest. Within
+five minutes, the owner must post one unedited comment on that issue using the
+fingerprint printed by the run, in the form
+`Accept CRITICAL <fingerprint> until YYYY-MM-DDTHH:MM:SSZ because <justification>`.
+The decision applies to that attempt only. The publisher checks the original
+comment and expiry before each registry write. An interruption requires
+reconciliation of any writes already completed.
+
 Only the tested Runtime **OCI index** is published. Base is an internal stage. Previous
 Base aliases belong to historical releases and are outside this promotion.
 

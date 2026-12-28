@@ -121,7 +121,7 @@ jobs:
       matrix:
         channel: [edge-amd64, stable-amd64]
     needs: scan
-    if: ${{ github.ref == 'refs/heads/main' && needs.scan.result == 'success' }}
+    if: ${{ github.ref == 'refs/heads/main' && !cancelled() && (needs.scan.result == 'success' || needs.scan.result == 'failure') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -152,6 +152,9 @@ jobs:
             and (.fixable_critical_count | type == "number")
           ' "$evidence/periodic-rescan-state.json" >/dev/null
           runtime_ref="$(jq -er '.runtime_ref | strings' "$evidence/periodic-rescan-state.json")"
+          source versions.env
+          python3 scripts/validate-trivy-image-report.py "$evidence/trivy-published-remote-dev.json" \
+            --report-only --expect-image "$runtime_ref" --expect-ubuntu "$UBUNTU_VERSION"
           run_url="https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
           python3 scripts/render-vulnerability-rescan-alert.py \
             --kev "$evidence/kev.json" \
@@ -222,7 +225,10 @@ jobs:
             <<< "$issues_json")"
 
           if [[ "$actionable" == true ]]; then
-            if [[ "$issue_state" == OPEN ]] && jq -e --arg title "$title" --arg fingerprint "$fingerprint" \
+            if [[ "$issue_state" == CLOSED ]]; then
+              gh issue reopen "$issue_number" --repo "$GITHUB_REPOSITORY"
+            fi
+            if jq -e --arg title "$title" --arg fingerprint "$fingerprint" \
               'any(.[]; .title == $title and (.body | contains("<!-- review-fingerprint:" + $fingerprint + " -->")))' \
               <<< "$issues_json" >/dev/null; then
               echo 'Identical findings and digests already recorded.'
@@ -236,14 +242,11 @@ jobs:
                 --title "$title" \
                 --body-file "$evidence/periodic-rescan-alert.md"
             else
-              if [[ "$issue_state" == CLOSED ]]; then
-                gh issue reopen "$issue_number" --repo "$GITHUB_REPOSITORY"
-              fi
+              gh issue comment "$issue_number" --repo "$GITHUB_REPOSITORY" \
+                --body "@eXPerience83 Findings changed for $CHANNEL. Review run $GITHUB_RUN_ID."
               gh issue edit "$issue_number" \
                 --repo "$GITHUB_REPOSITORY" \
                 --body-file "$evidence/periodic-rescan-alert.md"
-              gh issue comment "$issue_number" --repo "$GITHUB_REPOSITORY" \
-                --body "@eXPerience83 Findings changed for $CHANNEL. Review run $GITHUB_RUN_ID."
             fi
           elif [[ -n "$issue_number" && "$issue_state" == OPEN ]]; then
             gh issue edit "$issue_number" \

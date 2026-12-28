@@ -259,10 +259,16 @@ def test_expiring_image_admission():
             "GITHUB_TRIGGERING_ACTOR": gate.OWNER, "GITHUB_EVENT_NAME": "workflow_dispatch",
             "GITHUB_REF": "refs/heads/main",
         }
-        with patch.dict(os.environ, env, clear=True), patch.object(gate, "read_comments") as read:
+        with (
+            patch.dict(os.environ, env, clear=True),
+            patch.object(gate, "read_comments") as read,
+            patch.object(gate, "datetime", wraps=datetime) as clock,
+        ):
+            clock.now.return_value = now
             read.return_value = [comment, comment]
             rejected(lambda: run(recheck=False))
-            read.return_value = [comment]
+            outsider = {**comment, "user": {**comment["user"], "id": 0}}
+            read.return_value = [outsider, comment]
             run(recheck=False)
             read.return_value = comment
             run()

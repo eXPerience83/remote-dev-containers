@@ -62,7 +62,7 @@ def main() -> None:
     require(text.count("if: github.ref == 'refs/heads/main'") == 1, "scan main-branch guard")
     require_text(
         text,
-        "github.ref == 'refs/heads/main' && needs.scan.result == 'success'",
+        "github.ref == 'refs/heads/main' && !cancelled() && (needs.scan.result == 'success' || needs.scan.result == 'failure')",
         "writer main-branch/output guard",
     )
 
@@ -129,7 +129,7 @@ def main() -> None:
     require_text(text, "trivy --version > trivy-version.txt", "scanner/DB metadata capture")
     require_text(text, "retention-days: 30", "evidence retention")
     require(text.count("channel: [edge-amd64, stable-amd64]") == 2, "supported channel coverage")
-    require(text.count("--report-only --expect-image") == 1 and "--publication" not in text,
+    require(text.count("--report-only --expect-image") == 2 and "--publication" not in text,
             "monitoring must validate the exact digest without deciding publication")
     require(text.count("--kev ") == 2 and "kev.json" in text, "missing KEV revalidation")
     require_text(text, "gh issue comment", "notification on a materially changed finding")
@@ -165,6 +165,11 @@ def main() -> None:
     require_text(text, "gh issue edit", "alert update")
     require_text(text, "gh issue reopen", "alert reopen")
     require_text(text, "gh issue close", "clean alert closure")
+    require(text.index("gh issue reopen") < text.index("Identical findings") <
+            text.index("gh issue comment") < text.index("gh issue edit"),
+            "reopen unchanged findings without a false notification and commit changes after delivery")
+    require(text.rindex("--report-only --expect-image") < text.index("gh issue create"),
+            "revalidate each channel before issue writes")
 
     lowered = text.lower()
     for forbidden in (

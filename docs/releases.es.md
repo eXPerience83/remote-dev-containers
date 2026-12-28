@@ -246,6 +246,15 @@ fijadas en `scripts/spdx-validator-requirements.lock.txt`. La instalación usa
 validar los nuevos hashes antes de publicar. Los hallazgos CRITICAL bloquean la promoción salvo autorización expresa
 vigente para los informes y digests exactos.
 
+Para una excepción, indica el número de un issue en `critical_review_issue` al
+iniciar un despacho manual nuevo. Revisa el informe subido y el digest de la
+imagen de esa ejecución. En cinco minutos, el propietario debe publicar un único
+comentario sin editar en ese issue con la huella que muestra la ejecución y el
+formato `Accept CRITICAL <fingerprint> until YYYY-MM-DDTHH:MM:SSZ because <justification>`.
+La decisión solo vale para ese intento. El publicador comprueba el comentario
+original y su caducidad antes de cada escritura. Si se interrumpe, hay que
+conciliar las escrituras ya realizadas.
+
 Solo se publica el **índice OCI** probado de Runtime. Base es una etapa interna. Los alias
 previos de Base pertenecen al historial y quedan fuera de esta promoción.
 

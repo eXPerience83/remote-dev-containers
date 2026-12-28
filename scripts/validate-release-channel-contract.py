@@ -134,14 +134,14 @@ jobs:
                     "scripts/validate-trivy-image-report.py",
                     "jq -e '.status == \"matched\"' ubuntu-source-archive-comparison.json >/dev/null")
         require(publication, required, channel + " local publication gate")
-        if publication.count("--publication-index") != 1 or publication.count("--expect-local-id") != 2:
+        if publication.count("--publication-index") != 1 or publication.count("--expect-local-id") != 1:
             raise ContractError("the exact Runtime index must be validated before publication")
         command = (
             'python3 scripts/validate-trivy-image-report.py trivy-publish-remote-dev.json \\\n'
             '            --publication --expect-image remote-dev:local --expect-local-id "$REMOTE_DEV_DIGEST" '
             '--expect-ubuntu "$UBUNTU_VERSION"'
         )
-        if (publication.count(command + "\n") != 1 or publication.count(command + " --recheck\n") != 1
+        if (publication.count(command + "\n") != 1
                 or publication.count("CRITICAL_REVIEW_ISSUE: ${{ inputs.critical_review_issue }}") != 2):
             raise ContractError("the Runtime identity requires strict admission and a final recheck")
         if publication.count("severity: HIGH,CRITICAL") != 1:
@@ -154,6 +154,17 @@ jobs:
                 reject(step, ("||", "continue-on-error:", "set +e"), "conditional publication gate")
                 if channel == "edge" or "ubuntu-source-archive-comparison.json >/dev/null" not in step:
                     reject(step, ("\n        if:",), "conditional publication gate")
+    promotion_script = read(root, "scripts/promote-publication-indexes.sh")
+    require(promotion_script, (
+        'python3 "$root/validate-trivy-image-report.py" trivy-publish-remote-dev.json \\\n'
+        '    --publication --expect-image remote-dev:local --expect-local-id "${runtime_ref##*@}" '
+        '--expect-ubuntu "$UBUNTU_VERSION" --recheck',
+    ), "promotion admission")
+    lines = promotion_script.splitlines()
+    writes = [i for i, line in enumerate(lines) if line.strip().startswith(
+        ("docker image push ", "docker buildx imagetools create "))]
+    if len(writes) != 3 or any(lines[i - 1].strip() != "recheck_admission" for i in writes):
+        raise ContractError("recheck the exact candidate before every registry write")
     stable_publisher = active(bounded(stable, "  publish:\n", "  finalize:\n", "stable publisher"))
     for workflow, gate in ((edge, "Promote one scanned"), (stable_publisher, "Guard stable promotion")):
         login = workflow.find("docker/login-action@")
@@ -259,8 +270,6 @@ jobs:
         run: |
           set -euo pipefail
           jq -e '.status == "matched"' ubuntu-source-archive-comparison.json >/dev/null
-          python3 scripts/validate-trivy-image-report.py trivy-publish-remote-dev.json \
-            --publication --expect-image remote-dev:local --expect-local-id "$REMOTE_DEV_DIGEST" --expect-ubuntu "$UBUNTU_VERSION" --recheck
           python3 scripts/stable-release-policy.py --mode require-tag
           bash scripts/promote-publication-indexes.sh stable \
             "ghcr.io/${NAMESPACE}/remote-dev@${REMOTE_DEV_DIGEST}" "$RELEASE_TAG"''':
