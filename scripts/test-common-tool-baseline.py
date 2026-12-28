@@ -85,6 +85,52 @@ class CommonBaselineTests(unittest.TestCase):
                    REMOTE_DEV_CODEX_RUNTIME_ROOT=str(self.root / 'codex-runtime'))
         return ['bash', str(fixture)], env
 
+    def test_offline_tool_inventory_observes_only_own_role(self):
+        self.manifest.write_text("bash\nshellcheck\n")
+        (self.root / "browser-archives.json").write_bytes(
+            (ROOT / "config/playwright-browser-archives.json").read_bytes())
+        script = (ROOT / "scripts/remote-dev-version.sh").read_text()
+        for src, dst in {
+            "/usr/local/lib/remote-dev": str(self.root),
+            "/usr/share/remote-dev": str(self.root),
+            "/usr/local/bin": str(self.root),
+            "/usr/share/doc/remote-dev": str(ROOT),
+        }.items():
+            script = script.replace(src, dst)
+        path = self.root / "version"
+        path.write_text(script)
+        for name in ("remote-dev-image-identity.sh", "remote-dev-runtime.sh", "format-short-revision.sh"):
+            (self.root / name).write_bytes((ROOT / "scripts/lib" / name).read_bytes())
+        (self.root / "common-tool-baseline.sh").write_text(LIB.read_text().replace(
+            "/usr/share/remote-dev/common-tool-baseline.txt", str(self.manifest)))
+        for name in ("remote-dev-codex-runtime", "remote-dev-antigravity"):
+            helper = self.root / name
+            helper.write_text(f'#!/bin/sh\n[ "$*" = "status --menu" ] || exit 1\necho {name}\n')
+            helper.chmod(0o755)
+        notices = self.root / "remote-dev-notices"
+        notices.write_bytes((ROOT / "scripts/remote-dev-notices.sh").read_bytes())
+        notices.chmod(0o755)
+        for role in ("codex", "antigravity", "shell", "launcher", "unknown"):
+            with self.subTest(role=role):
+                result = subprocess.run(["bash", path, "--tools"], capture_output=True, text=True,
+                    env=dict(PATH="/usr/bin:/bin", HOME=str(self.root), REMOTE_DEV_ROLE=role,
+                             REMOTE_DEV_ENABLE_EXPERIMENTAL_ANTIGRAVITY="1"), timeout=5)
+                if role in ("launcher", "unknown"):
+                    self.assertEqual(result.returncode, 2)
+                    self.assertEqual(result.stdout, "")
+                    continue
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("shellcheck\tavailable", result.stdout)
+                self.assertIn("Playwright", result.stdout)
+                self.assertIn("unknown (offline)", result.stdout)
+                self.assertEqual("remote-dev-codex-runtime" in result.stdout, role == "codex")
+                self.assertEqual("remote-dev-antigravity" in result.stdout, role == "antigravity")
+                self.assertIn("Playwright MCP: local npm bundle", result.stdout)
+                self.assertEqual("OpenAI Developer Docs: remote MCP" in result.stdout, role == "codex")
+                self.assertEqual("OpenAI Codex CLI" in result.stdout, role == "codex")
+                self.assertEqual("native OAuth" in result.stdout, role == "antigravity")
+                self.assertEqual("optional API key" in result.stdout, role == "codex")
+
     def test_base_verify_consumes_manifest_and_fails_closed(self):
         self.manifest.write_text('contract-probe\n')
         args, env = self.consumer('base-verify.sh')
