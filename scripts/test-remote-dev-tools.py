@@ -194,6 +194,25 @@ class Tools(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "directory"):
             self.command("status")
 
+    def test_clean_preserves_go_install_outputs(self):
+        with patch.object(tools.subprocess, "run", self.fixture):
+            self.command("install", "1.27.5")
+        with patch.object(Path, "cwd", return_value=self.scratch), \
+                patch.object(tools.subprocess, "run", return_value=tools.subprocess.CompletedProcess([], 0)) as run:
+            self.command("go", "install", ".")
+            env = run.call_args.kwargs["env"]
+        installed = Path(env["GOPATH"]) / "bin" / "demo"
+        installed.write_text("project output")
+        self.command("clean")
+        self.assertEqual(installed.read_text(), "project output")
+        self.assertFalse(Path(env["GOCACHE"]).exists())
+        self.assertFalse(Path(env["GOMODCACHE"]).exists())
+        installed.unlink()
+        installed.parent.rmdir()
+        installed.parent.symlink_to(self.scratch)
+        with self.assertRaisesRegex(ValueError, "directory"):
+            self.command("go", "install", ".")
+
     def test_exact_project_selection_without_trust_or_mutation(self):
         project = self.scratch / "project"
         project.mkdir()
@@ -306,10 +325,27 @@ class Tools(unittest.TestCase):
             self.assertFalse(self.root.exists())
             self.assertEqual(calls.call_args.args[0], [manager, "status", "--menu"])
         installed = tools.subprocess.CompletedProcess([], 0, "Antigravity: 1.2.3 (official and reviewed)\n")
+        with patch.object(tools.subprocess, "run", return_value=installed) as calls:
+            self.assertIn("antigravity: 1.2.3 active", self.command("plan"))
+            self.assertEqual(calls.call_count, 1)
         failed = tools.subprocess.CompletedProcess([], 1)
         with patch.object(tools.subprocess, "run", side_effect=[installed, failed]) as calls:
             self.assertEqual(tools.main(["update-all", "--yes"]), 1)
             self.assertEqual(calls.call_args.args[0], [manager, "update", "--yes"])
+
+    def test_batch_reports_partial_failure_after_go_update(self):
+        with patch.object(tools.subprocess, "run", self.fixture):
+            self.command("install", "1.27.4")
+            self.command("install", "1.27.5")
+            self.command("rollback")
+        installed = tools.subprocess.CompletedProcess([], 0, "Codex runtime: 0.180.0 (official source; review pending)\n")
+        with patch.object(tools.subprocess, "run", side_effect=[installed, OSError("manager unavailable")]):
+            with contextlib.redirect_stderr(io.StringIO()) as errors:
+                self.assertEqual(tools.main(["update-all", "--yes"]), 1)
+            self.assertIn("codex: update failed", errors.getvalue())
+        self.assertEqual(tools.selection(self.root, "codex"), ("1.27.5", "1.27.4"))
+        self.command("rollback")
+        self.assertEqual(tools.selection(self.root, "codex"), ("1.27.4", "1.27.5"))
 
     def test_combined_skips_inactive_codex_runtime(self):
         inactive = tools.subprocess.CompletedProcess([], 0, "Codex runtime: 0.178.0 installed (bundled 0.179.0 active)\n")

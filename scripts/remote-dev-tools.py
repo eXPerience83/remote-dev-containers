@@ -258,6 +258,10 @@ def run_go(root, active, args):
     version = project_version(project, active)
     verify(root, version)
     tool = root / version / "go"
+    # go install writes to GOPATH/bin. Keep project outputs outside the disposable cache.
+    gopath = root / "gopath"
+    directory(gopath, create=True)
+    directory(gopath / "bin", create=True)
     cache = root / "cache"
     directory(cache, create=True)
     for subdir in ("build", "modules"):
@@ -266,7 +270,7 @@ def run_go(root, active, args):
                       if (folder / "go.work").is_file()), "off")
     env = {"GOTOOLCHAIN": "local", "GOENV": "off", "GOROOT": str(tool),
            "GOWORK": workspace,
-           "GOPATH": str(cache), "GOCACHE": str(cache / "build"), "GOMODCACHE": str(cache / "modules"),
+           "GOPATH": str(gopath), "GOCACHE": str(cache / "build"), "GOMODCACHE": str(cache / "modules"),
            "PATH": f"{tool}/bin:/usr/bin:/bin", "TMPDIR": os.environ["TMPDIR"]}
     return subprocess.run([tool / "bin/go", *args], env=env, check=False).returncode
 
@@ -277,7 +281,7 @@ def update_all(root, role, active, *, apply):
                else "/usr/local/bin/remote-dev-antigravity")
     status = subprocess.run([manager, "status", "--menu"], capture_output=True, text=True, timeout=30)
     prefix = "Codex runtime: " if role == "codex" else "Antigravity: "
-    installed = re.fullmatch(re.escape(prefix) + r"\d+\.\d+\.\d+ \(.*\)", status.stdout.strip())
+    installed = re.fullmatch(re.escape(prefix) + r"(\d+\.\d+\.\d+) \(.*\)", status.stdout.strip())
     absent = status.stdout.startswith("Codex: bundled ") if role == "codex" else (
         status.stdout.strip() == "Antigravity: not installed")
     inactive = role == "codex" and re.fullmatch(
@@ -287,7 +291,7 @@ def update_all(root, role, active, *, apply):
     if failed:
         print(f"{role}: unavailable or damaged; inspect before retrying")
     elif installed:
-        print(f"{role}: check for a compatible update through the existing manager")
+        print(f"{role}: {installed.group(1)} active; check for a compatible update through the existing manager")
     elif inactive:
         print("Codex: bundled version active; optional runtime skipped")
     else:
@@ -297,7 +301,7 @@ def update_all(root, role, active, *, apply):
     if active and active != LATEST:
         print(f"Go: {active} -> {LATEST}")
     else:
-        print("Go: already current" if active else "Go: not installed; skipped")
+        print(f"Go: {active} already current" if active else "Go: not installed; skipped")
     if not apply:
         return int(failed)
     if active and active != LATEST:
@@ -307,7 +311,11 @@ def update_all(root, role, active, *, apply):
             print(f"Go update failed: {error}", file=sys.stderr)
             failed = True
     if installed and not status.returncode:
-        result = subprocess.run([manager, "update", "--yes"], check=False)
+        try:
+            result = subprocess.run([manager, "update", "--yes"], check=False)
+        except OSError as error:
+            print(f"{role}: update failed: {error}", file=sys.stderr)
+            return 1
         if result.returncode in (130, -2):
             return 130
         print(f"{role}: {'failed' if result.returncode else 'completed'}")

@@ -57,7 +57,7 @@ Codex y Antigravity comparten una navegación compacta. Los rótulos del menú r
 
 En ambos agentes, **Manage → 4** o `remote-dev-version --tools` muestra sin red los comandos de la imagen que resuelve el shell, versiones incluidas, estado del agente, Go privado del rol y versión compatible de Chromium. Una ruta de mise puede ser un intermediario. Comprueba la selección efectiva con la configuración del proyecto. Para verificar el navegador usa el menú MCP. Context7 es remoto. Las versiones disponibles en origen quedan sin consultar. Los bloqueos de cada proyecto conservan prioridad.
 
-Usa **MCP integrations → Playwright / Chromium → 3** para consultar sin red el bundle y el navegador. La revisión compatible sale del recibo inmutable. La ausencia del navegador se distingue de un fallo de integridad. Usa la instalación existente para la revisión exacta. Las revisiones anteriores permanecen separadas. En Codex, `remote-dev-codex-runtime available` consulta los metadatos oficiales a petición y muestra la versión candidata y el hash de GitHub sin instalarla.
+Usa **MCP integrations → Playwright / Chromium → 3** para consultar sin red el bundle y el navegador. La revisión compatible sale del recibo inmutable. La ausencia del navegador se distingue de un fallo de integridad. Si falta, elige la opción 2 del mismo menú para instalar la revisión exacta. Las revisiones anteriores permanecen separadas. En Codex, `remote-dev-codex-runtime available` consulta los metadatos oficiales a petición y muestra la versión candidata y el hash de GitHub sin instalarla.
 
 Usa **Manage → 6** para consultar la versión del proveedor. En Antigravity, `remote-dev-antigravity available` muestra la versión Linux AMD64 del manifiesto de Google. La consulta deja intacta la instalación. La acción de actualización conserva sus comprobaciones de compatibilidad e integridad.
 
@@ -82,6 +82,8 @@ La directiva `go` de `go.mod` o `go.work` fija un mínimo. Por ejemplo, un proye
 Usa `update` para Go. La acción conjunta omite runtimes ausentes e informa de fallos individuales. `rollback` intercambia la versión activa y la anterior tras verificarlas. Un pin del proyecto puede seguir eligiendo la otra versión. `recover` verifica la copia anterior, aísla la copia activa dañada para inspeccionarla y reactiva la anterior. Si la copia activa está dañada o falta y no hay versión anterior, usa Manage → 5 → 10 o `recover --reinstall`. Esta acción descarga explícitamente la misma versión fijada. Si falla la descarga, se conservan los archivos existentes. `clean` despeja la caché y restos identificados. Revisa los pines del proyecto antes de `remove VERSION`. Retirar la anterior elimina esa opción de vuelta atrás.
 
 El estado muestra los bytes asignados a la caché de Go y el tamaño verificado de cada versión. Reserva espacio para ambas versiones al actualizar. El piloto AMD64 usó unos 245 MB por versión, más la caché de compilación y la preparación temporal. Mantén el montaje ejecutable privado de cada rol y comprueba el espacio libre antes de instalar.
+
+Al ejecutar `remote-dev-tools go install .`, el binario del proyecto se guarda en el directorio privado `GOPATH/bin` del rol. Consulta su ubicación con `remote-dev-tools go env GOPATH`. La limpieza de caché conserva estos binarios y el asistente mantiene intacto el PATH de los servicios.
 
 Queda por comprobar en TrueNAS el montaje ejecutable, la persistencia tras recreación, la compilación sin red y la recuperación de cada rol.
 
