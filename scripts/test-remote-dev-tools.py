@@ -91,8 +91,30 @@ class Tools(unittest.TestCase):
         (self.root / "1.27.5/go/bin/go").write_text("changed")
         with self.assertRaisesRegex(ValueError, "integrity"):
             tools.main(["status"])
+        with self.assertRaisesRegex(ValueError, "integrity"):
+            tools.main(["rollback"])
+        with self.assertRaisesRegex(ValueError, "integrity"):
+            tools.main(["install", "1.27.4"])
         self.command("recover")
         self.assertEqual(tools.selection(self.root, "codex"), ("1.27.4", None))
+        self.assertIn("Quarantined Go files", self.command("status"))
+        damaged, = self.root.glob(".quarantine-*/1.27.5/go/bin/go")
+        self.assertEqual(damaged.read_text(), "changed")
+        with patch.object(tools.subprocess, "run", self.fixture):
+            self.command("update")
+        self.assertIn("active: 1.27.5", self.command("status"))
+        self.assertEqual(damaged.read_text(), "changed")
+
+    def test_batch_does_not_report_damaged_go_as_current(self):
+        with patch.object(tools.subprocess, "run", self.fixture):
+            self.command("install", "1.27.5")
+        (self.root / "1.27.5/go/bin/go").write_text("changed")
+        absent = tools.subprocess.CompletedProcess([], 0, "Codex: bundled 0.179.0\n")
+        with patch.object(tools.subprocess, "run", return_value=absent) as calls:
+            for args in (["plan"], ["update-all", "--yes"]):
+                with self.assertRaisesRegex(ValueError, "integrity"):
+                    tools.main(args)
+            self.assertEqual(calls.call_count, 2)
 
     def test_lock_and_cleanup_only_own_state(self):
         with patch.object(tools.subprocess, "run", self.fixture):
@@ -113,6 +135,19 @@ class Tools(unittest.TestCase):
         (self.root / "cache").unlink()
         self.command("remove", "1.27.5")
         self.assertIn("active: none", self.command("status"))
+
+    def test_recovery_requires_a_verified_previous_version(self):
+        with patch.object(tools.subprocess, "run", self.fixture):
+            self.command("install", "1.27.4")
+            self.command("update")
+        for version in tools.VERSIONS:
+            (self.root / version / "go/bin/go").write_text("changed")
+        with self.assertRaisesRegex(ValueError, "integrity"):
+            self.command("recover")
+        self.assertEqual(tools.selection(self.root, "codex"), ("1.27.5", "1.27.4"))
+        self.assertFalse(list(self.root.glob(".quarantine-*")))
+        for version in tools.VERSIONS:
+            self.assertTrue((self.root / version).is_dir())
 
     def test_preserve_foreign_files_and_report_cache_size(self):
         with patch.object(tools.subprocess, "run", self.fixture):
@@ -164,6 +199,21 @@ class Tools(unittest.TestCase):
                     self.assertEqual(len(digest), 64)
         with self.assertRaisesRegex(ValueError, "Unadmitted"):
             tools.locked_release("../other")
+
+    def test_project_lock_requires_an_admitted_artifact(self):
+        project = self.scratch / "project"
+        project.mkdir()
+        lock = project / "mise.lock"
+        raw = (self.config / "1.27.4/mise.lock").read_text()
+        lock.write_text(raw)
+        self.assertEqual(tools.project_version(project, "1.27.5"), "1.27.4")
+        lock.write_text(raw.replace("dl.google.com", "example.org"))
+        with self.assertRaisesRegex(ValueError, "lock differs"):
+            tools.project_version(project, "1.27.5")
+        lock.write_text(raw)
+        (project / "mise.toml").write_text('[tools]\ngo = "1.27.5"\n')
+        with self.assertRaisesRegex(ValueError, "Conflicting"):
+            tools.project_version(project, "1.27.5")
 
     def test_admitted_metadata_changes_fail_without_installation(self):
         release = {"stable": True, "version": "go1.27.5", "files": []}

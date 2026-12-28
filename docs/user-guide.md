@@ -69,9 +69,9 @@ remote-dev-tools plan
 remote-dev-tools update-all --yes
 ```
 
-Availability and acquisition need provider access. Go runs in the current project with `GOTOOLCHAIN=local`. Exact versions must be installed and admitted. The helper checks module, workspace, `.go-version`, `.tool-versions` and direct mise declarations without evaluating tasks. Conflicting or unsupported versions stop execution. Project dependencies may require network access.
+Availability and acquisition need provider access. Go runs in the current project with `GOTOOLCHAIN=local`. Exact versions must be installed and admitted. The helper checks module, workspace, `.go-version`, `.tool-versions` and direct mise declarations without evaluating tasks. When `mise.lock` pins Go, its platform artifact must match the admitted lock. Conflicting or unsupported versions stop execution. Project dependencies may require network access.
 
-Use `update` for Go alone. The combined action skips absent runtimes and reports individual failures. `rollback` swaps active and previous versions. A project pin can still select the other version. `recover` reactivates a verified previous copy after corruption. `clean` clears the tool's cache and identified staging remnants. Check project pins before `remove VERSION`. Removing the previous version discards that rollback option.
+Use `update` for Go alone. The combined action skips absent runtimes and reports individual failures. `rollback` swaps verified active and previous versions. A project pin can still select the other version. `recover` verifies the previous copy, isolates a damaged active bundle for inspection and reactivates the previous version. The next update can install a fresh copy. `clean` clears the tool's cache and identified staging remnants. Check project pins before `remove VERSION`. Removing the previous version discards that rollback option.
 
 The status command reports allocated Go cache bytes and verified toolchain sizes. Allow space for both versions during an update. The AMD64 pilot used about 245 MB per version, plus build cache and temporary staging. Keep the executable mount private to the role. Check its free space before acquisition.
 

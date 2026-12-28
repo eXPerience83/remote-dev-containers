@@ -44,7 +44,7 @@ def read(path):
     return path.read_bytes()
 
 
-def locked_release(version):
+def locked_release(version, *, project=None):
     require(version in VERSIONS, "Unadmitted Go version")
     arch = {"x86_64": "amd64", "aarch64": "arm64"}[platform.machine()]
     key = "linux-x64" if arch == "amd64" else "linux-arm64"
@@ -52,6 +52,9 @@ def locked_release(version):
     record, = tomllib.loads(raw.decode())["tools"]["go"]
     require(record["version"] == version and record["backend"] == "core:go", "Unexpected mise lock")
     artifact = record[f"platforms.{key}"]
+    if project is not None:
+        require(project.get("backend") == record["backend"] and project.get(f"platforms.{key}") == artifact,
+                "Project Go lock differs from the admitted artifact")
     name = f"go{version}.linux-{arch}.tar.gz"
     require(artifact["url"] == f"https://dl.google.com/go/{name}"
             and re.fullmatch("sha256:[a-f0-9]{64}", artifact["checksum"]), "Unrecognized Go artifact")
@@ -68,6 +71,7 @@ def available():
         if release["stable"] is not True:
             continue
         version = release["version"].removeprefix("go")
+        require(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version), "Invalid Go release")
         if version not in VERSIONS:
             print(f"Go {version} available upstream; review required")
             continue
@@ -168,7 +172,7 @@ def project_version(project, active):
     """Honor exact project selections. Never evaluate project mise configurations."""
     requested = set()
     minimum = []
-    for entry in ("go.work", "go.mod", ".go-version", ".tool-versions", "mise.toml", ".mise.toml"):
+    for entry in ("go.work", "go.mod", ".go-version", ".tool-versions", "mise.toml", ".mise.toml", "mise.lock"):
         path = project / entry
         if not path.exists() and not path.is_symlink():
             continue
@@ -194,6 +198,14 @@ def project_version(project, active):
                 if parts and parts[0] == "go":
                     require(len(parts) == 2, "Expected one Go version")
                     requested.add(parts[1])
+        elif entry == "mise.lock":
+            records = tomllib.loads(data).get("tools", {}).get("go")
+            if records is not None:
+                require(isinstance(records, list) and len(records) == 1, "Expected one locked Go version")
+                record = records[0]
+                require(isinstance(record, dict), "Invalid project Go lock")
+                locked_release(record["version"], project=record)
+                requested.add(record["version"])
         else:
             tool = tomllib.loads(data).get("tools", {}).get("go")
             if tool is not None:
@@ -246,6 +258,8 @@ def update_all(root, role, active, *, apply):
         print("Codex: bundled version active; optional runtime skipped")
     else:
         print(f"{role}: optional runtime absent; skipped")
+    if active:
+        verify(root, active)
     if active and active != LATEST:
         print(f"Go: {active} -> {LATEST}")
     else:
@@ -286,6 +300,8 @@ def operate(root, role, action, version, args):
             print(f"Go cache: {int(size)} allocated bytes at {cache}")
         if any(root.glob(".install-*")):
             print("Incomplete staging detected; inspect before explicit cleanup")
+        for quarantine in sorted(root.glob(".quarantine-*")):
+            print(f"Quarantined Go files: {quarantine}")
         return 0
     if action == "go":
         status = run_go(root, active, args)
@@ -300,11 +316,26 @@ def operate(root, role, action, version, args):
             verify(root, version)
             print(f"Go {version} already active")
             return 0
+        if active:
+            verify(root, active)
         if not (root / version).exists():
             install(root, version)
         activate(root, role, version, active)
     elif action in ("rollback", "recover"):
         require(previous, "No previous version")
+        if action == "rollback":
+            verify(root, active)
+        if action == "recover" and ((root / active).exists() or (root / active).is_symlink()):
+            # Keep damaged bytes for inspection. Never follow a symlink or remove
+            # a foreign directory. Verify the replacement before changing state.
+            directory(root / active)
+            verify(root, previous)
+            try:
+                verify(root, active)
+            except (ValueError, KeyError, TypeError, OSError):
+                quarantine = Path(tempfile.mkdtemp(prefix=".quarantine-", dir=root))
+                (root / active).rename(quarantine / active)
+                print(f"Damaged Go {active} isolated at {quarantine}")
         activate(root, role, previous, active if action == "rollback" else None)
     elif action == "remove":
         verify(root, version)
