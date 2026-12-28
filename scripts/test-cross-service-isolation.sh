@@ -1937,9 +1937,14 @@ for role_container in "$codex_name" "$antigravity_name"; do
       mkdir "$project"
       cd "$project"
       printf "module example.org/pilot\n\ngo 1.26\n" > go.mod
-      printf "package pilot\nimport \"testing\"\nfunc TestPilot(t *testing.T) { if 2+2 != 4 {t.Fatal()} }\n" > pilot_test.go
+      printf "package main\nfunc main() {}\n" > main.go
+      printf "package main\nimport \"testing\"\nfunc TestPilot(t *testing.T) { if 2+2 != 4 {t.Fatal()} }\n" > pilot_test.go
       remote-dev-tools go version | grep -Fx "go version go1.27.5 linux/amd64"
       remote-dev-tools go test ./...
+      remote-dev-tools go install .
+      installed="$(remote-dev-tools go env GOPATH)/bin/pilot"
+      test -x "$installed"
+      "$installed"
       remote-dev-tools rollback
       remote-dev-tools go version | grep -Fx "go version go1.27.4 linux/amd64"
       remote-dev-tools rollback
@@ -2069,11 +2074,16 @@ for role_container in "$codex_name" "$antigravity_name"; do
     --workdir /workspace/go-pilot "$role_container" /bin/bash -ec '
       remote-dev-tools go version | grep -Fx "go version go1.27.5 linux/amd64"
       remote-dev-tools go test ./...
+      installed="$(remote-dev-tools go env GOPATH)/bin/pilot"
+      test -x "$installed"
+      remote-dev-tools clean
+      "$installed"
       remote-dev-tools recover
       remote-dev-tools go version | grep -Fx "go version go1.27.4 linux/amd64"
       remote-dev-tools remove 1.27.5
       remote-dev-tools remove 1.27.4
       remote-dev-tools clean
+      test -x "$installed"
       remote-dev-tools status
     '
 done
