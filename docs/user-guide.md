@@ -83,6 +83,8 @@ Use `update` for Go alone. The combined action skips absent runtimes and reports
 
 The status command reports allocated Go cache bytes and verified toolchain sizes. Allow space for both versions during an update. The AMD64 pilot used about 245 MB per version, plus build cache and temporary staging. Keep the executable mount private to the role. Check its free space before acquisition.
 
+An explicit `remote-dev-tools go install .` writes the project binary to the role's private `GOPATH/bin`. Use `remote-dev-tools go env GOPATH` to locate it. Cache cleanup preserves these binaries and the helper leaves the service PATH unchanged.
+
 Verify executable storage, offline rebuilds and recovery across container recreation for both roles on TrueNAS before acceptance.
 
 ## 2. Select, create or delete a project

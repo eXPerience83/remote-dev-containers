@@ -83,6 +83,8 @@ Usa `update` para Go. La acción conjunta omite runtimes ausentes e informa de f
 
 El estado muestra los bytes asignados a la caché de Go y el tamaño verificado de cada versión. Reserva espacio para ambas versiones al actualizar. El piloto AMD64 usó unos 245 MB por versión, más la caché de compilación y la preparación temporal. Mantén el montaje ejecutable privado de cada rol y comprueba el espacio libre antes de instalar.
 
+Al ejecutar `remote-dev-tools go install .`, el binario del proyecto se guarda en el directorio privado `GOPATH/bin` del rol. Consulta su ubicación con `remote-dev-tools go env GOPATH`. La limpieza de caché conserva estos binarios y el asistente mantiene intacto el PATH de los servicios.
+
 Queda por comprobar en TrueNAS el montaje ejecutable, la persistencia tras recreación, la compilación sin red y la recuperación de cada rol.
 
 ## 2. Seleccionar, crear o borrar un proyecto

@@ -194,6 +194,25 @@ class Tools(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "directory"):
             self.command("status")
 
+    def test_clean_preserves_go_install_outputs(self):
+        with patch.object(tools.subprocess, "run", self.fixture):
+            self.command("install", "1.27.5")
+        with patch.object(Path, "cwd", return_value=self.scratch), \
+                patch.object(tools.subprocess, "run", return_value=tools.subprocess.CompletedProcess([], 0)) as run:
+            self.command("go", "install", ".")
+            env = run.call_args.kwargs["env"]
+        installed = Path(env["GOPATH"]) / "bin" / "demo"
+        installed.write_text("project output")
+        self.command("clean")
+        self.assertEqual(installed.read_text(), "project output")
+        self.assertFalse(Path(env["GOCACHE"]).exists())
+        self.assertFalse(Path(env["GOMODCACHE"]).exists())
+        installed.unlink()
+        installed.parent.rmdir()
+        installed.parent.symlink_to(self.scratch)
+        with self.assertRaisesRegex(ValueError, "directory"):
+            self.command("go", "install", ".")
+
     def test_exact_project_selection_without_trust_or_mutation(self):
         project = self.scratch / "project"
         project.mkdir()

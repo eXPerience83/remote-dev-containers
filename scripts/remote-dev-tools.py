@@ -258,6 +258,10 @@ def run_go(root, active, args):
     version = project_version(project, active)
     verify(root, version)
     tool = root / version / "go"
+    # go install writes to GOPATH/bin. Keep project outputs outside the disposable cache.
+    gopath = root / "gopath"
+    directory(gopath, create=True)
+    directory(gopath / "bin", create=True)
     cache = root / "cache"
     directory(cache, create=True)
     for subdir in ("build", "modules"):
@@ -266,7 +270,7 @@ def run_go(root, active, args):
                       if (folder / "go.work").is_file()), "off")
     env = {"GOTOOLCHAIN": "local", "GOENV": "off", "GOROOT": str(tool),
            "GOWORK": workspace,
-           "GOPATH": str(cache), "GOCACHE": str(cache / "build"), "GOMODCACHE": str(cache / "modules"),
+           "GOPATH": str(gopath), "GOCACHE": str(cache / "build"), "GOMODCACHE": str(cache / "modules"),
            "PATH": f"{tool}/bin:/usr/bin:/bin", "TMPDIR": os.environ["TMPDIR"]}
     return subprocess.run([tool / "bin/go", *args], env=env, check=False).returncode
 
