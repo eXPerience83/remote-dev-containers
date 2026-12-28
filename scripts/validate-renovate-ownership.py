@@ -94,6 +94,15 @@ def python_regex(pattern: str) -> str:
 
 def validate_config(config: dict[str, Any]) -> None:
     require(config.get("automerge") is False, "automerge must be explicitly false")
+    require(config.get("timezone") == "Europe/Madrid" and config.get("schedule") == ["* 0-5 * * 1"]
+            and config.get("updateNotScheduled") is False, "ordinary weekly window changed")
+    require(config.get("prConcurrentLimit") == 5 and config.get("rebaseWhen") == "behind-base-branch",
+            "ordinary PR concurrency or freshness policy changed")
+    require("minimumReleaseAge" not in config, "do not infer maturity of every digest")
+    age = [rule for rule in config.get("packageRules", []) if "minimumReleaseAge" in rule]
+    require(len(age) == 1 and age[0].get("matchManagers") == EXPECTED_MANAGERS and
+            age[0].get("matchUpdateTypes") == ["major", "minor", "patch"] and
+            age[0]["minimumReleaseAge"] == "72 hours", "ordinary version maturity policy changed")
     require(config.get("enabledManagers") == EXPECTED_MANAGERS, "enabledManagers must contain only the approved managers")
 
     managers = config.get("customManagers")
