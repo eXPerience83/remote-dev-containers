@@ -142,6 +142,119 @@ if [[ -f /proc/self/mem && -r /proc/self/mem ]]; then
     remote_dev_assert_no_project_mounts "$octal_project" /proc/self/mem
 fi
 
+# #466 — real read-only usage, sorted by allocated bytes, with hidden files,
+# symlinks, hardlinks, invalid project names and same-device mount guards.
+usage_workspace="$root/usage space/workspace"
+mkdir -p "$usage_workspace/alpha/.cache" "$usage_workspace/beta" "$usage_workspace/invalid name"
+dd if=/dev/zero of="$usage_workspace/alpha/.cache/payload" bs=1024 count=1024 status=none
+ln -- "$usage_workspace/alpha/.cache/payload" "$usage_workspace/beta/shared"
+ln -s -- "$usage_workspace/alpha" "$usage_workspace/beta/link"
+ln -s -- "$usage_workspace/alpha" "$usage_workspace/alias"
+printf '1 0 0:42 / / rw - tmpfs tmpfs rw\n' >"$mountinfo"
+usage="$(remote_dev_project_disk_usage "$usage_workspace" "$mountinfo")"
+[[ "$usage" == *"alpha"* && "$usage" == *"beta"* ]] || fail "usage omitted valid projects"
+[[ "$usage" != *"invalid name"* && "$usage" != *" alias"* ]] || fail "usage included invalid project"
+[[ "$usage" == *"alpha"*'beta'* ]] || fail "usage not sorted descending"
+expected_total="$(LC_ALL=C du -s -B1 -P -x --total -- "$usage_workspace/alpha" "$usage_workspace/beta" | tail -n 1)"
+expected_total="$(LC_ALL=C numfmt --to=iec-i --suffix=B "${expected_total%%$'\t'*}")"
+[[ "$usage" == *"Total project usage: $expected_total"* ]] || fail "usage total double-counted shared data"
+[[ "$usage" == *"Filesystem available:"* ]] || fail "usage omitted free space"
+[[ -f "$usage_workspace/alpha/.cache/payload" && -L "$usage_workspace/beta/link" ]] || fail "usage mutated project"
+(
+  limited="$root/limited"
+  mkdir -p "$limited"
+  for ((i=1; i<=38; i++)); do
+    mkdir "$limited/project$i"
+  done
+  ulimit -Sn 32
+  assert_fails_with 1 "descriptor limit" remote_dev_project_disk_usage "$limited" "$mountinfo"
+)
+(
+  exec {other_fd}< "$usage_workspace/alpha/."
+  assert_fails_with 2 "descriptor does not match" remote_dev_list_projects "$usage_workspace" "/proc/self/fd/$other_fd/."
+)
+# Replace the collection only while du runs. A pathname-only post-check
+# would see the original directories again and accept the outside total.
+(
+  outside="$root/other-collection"
+  mkdir -p "$outside/alpha" "$outside/beta"
+  dd if=/dev/zero of="$outside/alpha/foreign" bs=1024 count=4096 status=none
+  du() {
+    local result=0
+    mv -- "$usage_workspace" "$usage_workspace.saved"
+    ln -s -- "$outside" "$usage_workspace"
+    command du "$@" || result=$?
+    unlink "$usage_workspace"
+    mv -- "$usage_workspace.saved" "$usage_workspace"
+    return "$result"
+  }
+  measured="$(remote_dev_project_disk_usage "$usage_workspace" "$mountinfo")"
+  [[ "$measured" == *"Total project usage: $expected_total"* ]] || fail "usage followed a replaced collection"
+  [[ -f "$outside/alpha/foreign" && -f "$usage_workspace/alpha/.cache/payload" ]] || fail "usage changed a canary"
+)
+# Replace the pathname during enumeration and restore it before measurement.
+# A successful empty find on the replacement must never become a zero total.
+(
+  find() {
+    local result=0
+    mv -- "$usage_workspace" "$usage_workspace.saved"
+    ln -s -- "$root/other-collection" "$usage_workspace"
+    command find "$@" || result=$?
+    unlink "$usage_workspace"
+    mv -- "$usage_workspace.saved" "$usage_workspace"
+    return "$result"
+  }
+  measured="$(remote_dev_project_disk_usage "$usage_workspace" "$mountinfo")"
+  [[ "$measured" == *"Total project usage: $expected_total"* ]] || fail "usage enumerated a replaced collection"
+)
+# Exercise the real helper with a partial read and an interrupted du, not the
+# menu's test double. A failed operation must never display a plausible total.
+(
+  du() {
+    command du "$@" || return "$?"
+    return "$du_status"
+  }
+  du_status=1
+  assert_fails_with 1 "Total project usage: unknown" remote_dev_project_disk_usage "$usage_workspace" "$mountinfo"
+  du_status=130
+  assert_fails_with 130 "Ctrl+C to cancel" remote_dev_project_disk_usage "$usage_workspace" "$mountinfo"
+)
+escaped_usage="${usage_workspace// /\\040}"
+printf '1 0 0:42 / / rw - tmpfs tmpfs rw\n2 1 0:42 / %s rw - tmpfs tmpfs rw\n' \
+  "$escaped_usage" >"$mountinfo"
+usage="$(remote_dev_project_disk_usage "$usage_workspace" "$mountinfo")"
+[[ "$usage" == *"Total project usage: $expected_total"* ]] || fail "usage rejected the workspace mount itself"
+printf '1 0 0:42 / / rw - tmpfs tmpfs rw\n2 1 0:42 / %s rw - tmpfs tmpfs rw\n' \
+  "$escaped_usage/.reserved/bind" >"$mountinfo"
+assert_fails_with 1 "nested mount" remote_dev_project_disk_usage "$usage_workspace" "$mountinfo"
+printf '1 0 0:42 / / rw - tmpfs tmpfs rw\n2 1 0:42 / %s rw - tmpfs tmpfs rw\n' \
+  "$escaped_usage/alpha/.cache" >"$mountinfo"
+assert_fails_with 1 "Total project usage: unknown" remote_dev_project_disk_usage "$usage_workspace" "$mountinfo"
+assert_fails_with 1 "Unknown      alpha" remote_dev_project_disk_usage "$usage_workspace" "$mountinfo"
+mkdir -p "$root/empty-usage"
+printf '1 0 0:42 / / rw - tmpfs tmpfs rw\n' >"$mountinfo"
+usage="$(remote_dev_project_disk_usage "$root/empty-usage" "$mountinfo")"
+[[ "$usage" == *"No projects available."* && "$usage" == *"Total project usage: 0B"* ]] || fail "empty usage failed"
+(
+  find() {
+    echo 'collection enumeration failed' >&2
+    return 1
+  }
+  # A failed measurement enumeration must not introduce a collection-wide
+  # safety block on named creation in the existing Projects menu.
+  assert_eq $'alpha\nbeta' "$(remote_dev_list_projects "$usage_workspace")" "ordinary listing"
+  assert_fails_with 1 "collection enumeration failed" remote_dev_project_disk_usage "$usage_workspace" "$mountinfo"
+)
+if (( EUID != 0 )); then
+  chmod 0111 "$usage_workspace"
+  assert_fails_with 1 "Permission denied" remote_dev_project_disk_usage "$usage_workspace" "$mountinfo"
+  chmod 0300 "$usage_workspace"
+  listing="$(remote_dev_list_projects "$usage_workspace")"
+  assert_eq "" "$listing" "non-listable collection"
+  remote_dev_create_project "$usage_workspace" named >/dev/null
+  [[ -d "$usage_workspace/named" ]] || fail "named creation unexpectedly blocked"
+  chmod 0700 "$usage_workspace"
+fi
 # Both role shells use the *same sourced production runtime library*.
 # Real Delete is exercised in isolated fixtures under each role identity.
 for delete_role in codex antigravity; do
