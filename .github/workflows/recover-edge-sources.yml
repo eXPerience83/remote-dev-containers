@@ -1,15 +1,13 @@
 name: Recover Edge after source archiving
 
 on:
-  # #460: event is only a wake-up signal; pinned read-only discovery and retry
-  # independently revalidate the latest failed same-repo main Edge run.
-  workflow_run: # zizmor: ignore[dangerous-triggers] reviewed bounded Edge retry
+  # #460: event is only a wake-up signal; pinned read-only discovery and archiving
+  # independently revalidate the latest failed same-repo main Edge dispatch.
+  workflow_run: # zizmor: ignore[dangerous-triggers] reviewed bounded archive request
     workflows: ["Publish edge AMD64"]
     types: [completed]
     branches: [main]
-  schedule:
-    - cron: "23,53 * * * *"
-  workflow_dispatch: # Owner-only App verification; never retries or publishes.
+  workflow_dispatch: # Owner-only App verification; never publishes.
 
 permissions: {}
 
@@ -20,11 +18,14 @@ concurrency:
 jobs:
   inspect:
     if: >-
-      github.ref == 'refs/heads/main' &&
-      (github.event_name == 'schedule' ||
-       (github.event_name == 'workflow_run' &&
-        github.event.workflow_run.conclusion == 'failure' &&
-        github.event.workflow_run.head_repository.full_name == github.repository))
+      github.ref == 'refs/heads/main' && github.run_attempt == '1' &&
+      github.repository == 'eXPerience83/remote-dev-containers' &&
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.event == 'workflow_dispatch' &&
+      github.event.workflow_run.actor.id == 16572400 &&
+      github.event.workflow_run.run_attempt == 1 &&
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -43,12 +44,13 @@ jobs:
   archive:
     needs: inspect
     if: >-
-      ${{ !cancelled() && github.ref == 'refs/heads/main' &&
+      ${{ !cancelled() && github.ref == 'refs/heads/main' && github.run_attempt == '1' &&
       github.repository == 'eXPerience83/remote-dev-containers' &&
       ((github.event_name == 'workflow_dispatch' && github.actor_id == '16572400' &&
         github.triggering_actor == 'eXPerience83') ||
        (github.event_name == 'workflow_run' && needs.inspect.result == 'success' &&
-        needs.inspect.outputs.archive_run_id != '' &&
+        needs.inspect.outputs.archive_run_id == format('{0}', github.event.workflow_run.id) &&
+        needs.inspect.outputs.attempt == '1' &&
         needs.inspect.outputs.run_id == '')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 55
@@ -117,7 +119,7 @@ jobs:
               "$workflow/dispatches" --input - | jq -er '.workflow_run_id | select(type == "number" and . > 0)')"
           [[ "$run_id" =~ ^[1-9][0-9]*$ ]]
           echo "Source archive run: https://github.com/eXPerience83/third-party-sources/actions/runs/$run_id"
-          # Bound API polling, no further dispatch; cron remains a fallback.
+          # Poll only the exact Sources run. Never dispatch it twice.
           deadline=$((SECONDS + 2880))
           errors=0
           sleep 5
@@ -149,7 +151,7 @@ jobs:
             fi
             sleep 20
           done
-          echo "::error::Timed out waiting for the exact archive run; cron remains the fallback."
+          echo "::error::Timed out. Check the linked Sources run and catalog before a fresh manual Edge dispatch."
           exit 1
 
   after_archive:
@@ -162,14 +164,17 @@ jobs:
     permissions:
       contents: read
       actions: read
-    outputs:
-      run_id: ${{ steps.check.outputs.run_id }}
-      source: ${{ steps.check.outputs.source }}
-      attempt: ${{ steps.check.outputs.attempt }}
     steps:
       - name: Verify the public catalog again after archiving
         id: check
         uses: eXPerience83/third-party-sources/.github/actions/recover-edge@5c56e6b14af61395433f4fd96f6ec076ab2dbc88
+
+      - name: Report verified recovery without publishing
+        if: >-
+          steps.check.outputs.run_id == needs.inspect.outputs.archive_run_id &&
+          steps.check.outputs.source == needs.inspect.outputs.source &&
+          steps.check.outputs.attempt == needs.inspect.outputs.attempt
+        run: echo "Sources available. Start a fresh owner Edge dispatch from main when needed."
 
       - name: Report unresolved sources for the same incident
         if: >-
@@ -177,55 +182,5 @@ jobs:
           steps.check.outputs.source == needs.inspect.outputs.source &&
           steps.check.outputs.attempt == needs.inspect.outputs.attempt
         run: |
-          echo "::error::Sources still unavailable for this Edge attempt; inspect the archive run. Cron remains a fallback."
+          echo "::error::Sources still unavailable for this Edge attempt; inspect the archive run. Check the archive before a new dispatch."
           exit 1
-
-  retry:
-    needs: [inspect, archive, after_archive]
-    if: >-
-      ${{ !cancelled() && needs.inspect.result == 'success' &&
-      ((needs.inspect.outputs.run_id != '' && needs.archive.result == 'skipped') ||
-       (needs.after_archive.result == 'success' &&
-        needs.after_archive.outputs.run_id == needs.inspect.outputs.archive_run_id &&
-        needs.after_archive.outputs.run_id != '' &&
-        needs.after_archive.outputs.source == needs.inspect.outputs.source &&
-        needs.after_archive.outputs.attempt == needs.inspect.outputs.attempt)) }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      actions: write
-    steps:
-      - name: Revalidate and retry only the failed Edge run
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ needs.inspect.outputs.run_id || needs.after_archive.outputs.run_id }}
-          SOURCE: ${{ needs.inspect.outputs.source }}
-          ATTEMPT: ${{ needs.inspect.outputs.attempt }}
-        run: |
-          set -euo pipefail
-          [[ "$GITHUB_REPOSITORY" == "eXPerience83/remote-dev-containers" &&
-             "$GITHUB_REF" == "refs/heads/main" &&
-             "$RUN_ID" =~ ^[1-9][0-9]*$ &&
-             "$SOURCE" =~ ^[a-f0-9]{40}$ &&
-             "$ATTEMPT" =~ ^[12]$ ]]
-          if [[ "$(gh api "repos/${GITHUB_REPOSITORY}/branches/main" --jq '.commit.sha')" != "$SOURCE" ]]; then
-            echo "Main changed; leave publication to the new source."
-            exit 0
-          fi
-          latest="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/publish-edge-amd64.yml/runs?branch=main&per_page=5" |
-            jq -c --arg source "$SOURCE" --arg repo "$GITHUB_REPOSITORY" '
-              [.workflow_runs[] |
-                select(.head_sha == $source and .head_branch == "main" and
-                       (.head_repository.full_name | ascii_downcase) == ($repo | ascii_downcase) and
-                       (.path | split("@")[0]) == ".github/workflows/publish-edge-amd64.yml" and
-                       (.event == "push" or .event == "schedule" or .event == "workflow_dispatch"))] |
-              max_by(.id)')"
-          if ! jq -e --argjson run "$RUN_ID" --argjson attempt "$ATTEMPT" '
-              .id == $run and .run_attempt == $attempt and
-              .status == "completed" and .conclusion == "failure"' <<< "$latest" >/dev/null; then
-            echo "Publication changed; no retry requested."
-            exit 0
-          fi
-          gh api --method POST "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}/rerun-failed-jobs"
-          echo "Requested bounded retry of Edge run $RUN_ID (attempt $((ATTEMPT + 1)))."

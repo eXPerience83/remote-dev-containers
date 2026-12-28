@@ -210,7 +210,7 @@ jobs:
           python3 scripts/test_inspect_antigravity_cli.py
           python3 scripts/test_antigravity_inspector_loader.py
           python3 scripts/test_antigravity_official_url.py
-          python3 -O scripts/validate-release-channel-contract.py --root . --exercise-candidate-guards
+          python3 -O scripts/validate-release-channel-contract.py --root .
           python3 scripts/test_guard_stable_promotion.py
           python3 scripts/test_trivy_image_report.py
           python3 scripts/test_runtime_publication_probes.py
@@ -248,7 +248,6 @@ jobs:
           python3 scripts/test_antigravity_fixture_batch.py
           python3 scripts/test_publish_edge_security_cadence.py
           python3 scripts/test_trivy_setup_reuse.py
-          python3 scripts/test_edge_publication_paths.py
           python3 scripts/test_publication_source_validation.py
           jq -e '.schema_version == 2 and .blocking_findings == []' \
             third_party/antigravity-cli-inspection.json >/dev/null
@@ -269,11 +268,20 @@ jobs:
             git fetch --no-tags --depth=1 origin refs/heads/main
             BASE_SHA="$(git rev-parse FETCH_HEAD)"
           elif [[ ! "$BASE_SHA" =~ ^[0-9a-f]{40}$ || "$BASE_SHA" == 0000000000000000000000000000000000000000 ]]; then
+            [[ "$GITHUB_EVENT_NAME" == push ]]
             echo "No comparable base; running live mise admission."
             bash scripts/test-upstream-mise-bootstrap.sh
             exit 0
           elif ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
             git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          fi
+          # Use the independent base for PRs and for the updater's dispatched build.
+          # A candidate notice and its hash alone cannot establish provenance.
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            [[ "$(git rev-parse HEAD^1)" == "$BASE_SHA" ]]
+          fi
+          if [[ "$GITHUB_EVENT_NAME" != push ]]; then
+            python3 scripts/sync-python-cli-notices.py --verify-against "$BASE_SHA"
           fi
           if python3 scripts/mise-canary-scope.py "$BASE_SHA" HEAD; then
             bash scripts/test-upstream-mise-bootstrap.sh
@@ -294,7 +302,17 @@ jobs:
         env:
           REMOTE_DEV_TEST_EXCHANGE: "1"
           REMOTE_DEV_TEST_BROWSER_BIND_ROOT: ${{ runner.temp }}
-        run: PLATFORM=linux/amd64 ./scripts/build-local.sh
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            changes="$(git diff --name-only HEAD^1 HEAD -- .github/workflows/publish-edge-amd64.yml \
+              .github/workflows/release-stable-amd64.yml scripts/chromium-sbom-evidence.py)"
+            if [[ -n "$changes" ]]; then
+              export REMOTE_DEV_CHECK_PUBLICATION_OCI=1 SOURCE_REVISION="$GITHUB_SHA"
+              echo "REMOTE_DEV_CHECK_PUBLICATION_OCI=1" >> "$GITHUB_ENV"
+            fi
+          fi
+          PLATFORM=linux/amd64 ./scripts/build-local.sh
 
       - name: Measure PR2 before/after image delta
         if: github.event_name == 'workflow_dispatch' && inputs.compare_images == true
@@ -371,11 +389,18 @@ jobs:
       - name: Verify browser-free image layers and record optional Chromium evidence
         if: steps.scope.outputs.scope != 'documentation-only'
         run: |
-          python3 scripts/chromium-sbom-evidence.py \
+          set -euo pipefail
+          base_args=()
+          runtime_args=()
+          if [[ "${REMOTE_DEV_CHECK_PUBLICATION_OCI:-}" == 1 ]]; then
+            base_args=(--publication-index "${{ steps.local_images.outputs.base_id }}")
+            runtime_args=(--publication-index "${{ steps.local_images.outputs.runtime_id }}" --base-index "${{ steps.local_images.outputs.base_id }}")
+          fi
+          python3 scripts/chromium-sbom-evidence.py "${base_args[@]}" \
             --image remote-dev-base:local \
             --spdx sbom-base.spdx.json \
             --evidence chromium-evidence-base.json
-          python3 scripts/chromium-sbom-evidence.py \
+          python3 scripts/chromium-sbom-evidence.py "${runtime_args[@]}" \
             --image remote-dev:local \
             --spdx sbom-remote-dev.spdx.json \
             --evidence chromium-evidence-remote-dev.json

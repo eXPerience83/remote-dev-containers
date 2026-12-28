@@ -165,13 +165,14 @@ def validate_source_recovery_boundary() -> None:
     workflow = (ROOT / ".github/workflows/recover-edge-sources.yml").read_text(encoding="utf-8")
     inspect = workflow.split("  inspect:\n", 1)[1].split("  archive:\n", 1)[0]
     archive = workflow.split("  archive:\n", 1)[1].split("  after_archive:\n", 1)[0]
-    after = workflow.split("  after_archive:\n", 1)[1].split("  retry:\n", 1)[0]
-    retry = workflow.split("  retry:\n", 1)[1]
+    after = workflow.split("  after_archive:\n", 1)[1]
+    require("schedule:" not in workflow and "github.event_name == 'schedule'" not in inspect,
+            "Edge recovery must not poll for incidents on a schedule")
     require("pull_request:" not in workflow and "actions/checkout@" not in workflow,
             "recovery must never execute a PR checkout")
     require("github.event_name == 'workflow_run'" in inspect and
             "github.event_name == 'workflow_dispatch'" not in inspect,
-            "manual App verification must not authorize Edge retry")
+            "manual App verification must not authorize publication")
     require(workflow.count("secrets.SOURCE_RECOVERY_PRIVATE_KEY") == 1 and
             archive.count("secrets.SOURCE_RECOVERY_PRIVATE_KEY") == 1,
             "App secret belongs only to archive job")
@@ -179,7 +180,7 @@ def validate_source_recovery_boundary() -> None:
         require("permissions:\n      contents: read\n      actions: read\n" in job,
                 "discovery and archive jobs must have read-only local permissions")
         require(not any(line.strip() in {"actions: write", "packages: write", "contents: write"}
-                        for line in job.splitlines()), "no local write permission outside retry")
+                        for line in job.splitlines()), "no local write permission")
     require("packages: write" not in workflow and "contents: write" not in workflow,
             "recovery must not write packages or contents")
     require("github.actor_id == '16572400'" in archive and
@@ -190,7 +191,7 @@ def validate_source_recovery_boundary() -> None:
             "permission-actions: write" in archive and "installation/repositories?per_page=100" in archive,
             "only one explicitly scoped App token, never a full-installation token")
     require("github.event_name == 'workflow_run' && needs.inspect.result" in archive,
-            "cron never repeatedly dispatches the archive; it remains a read-only discovery/retry fallback")
+            "only a verified failure event can request automatic archiving")
     require("steps.check.outputs.archive_run_id == needs.inspect.outputs.archive_run_id" in archive and
             "steps.check.outputs.source == needs.inspect.outputs.source" in archive and
             "steps.check.outputs.attempt == needs.inspect.outputs.attempt" in archive,
@@ -200,13 +201,21 @@ def validate_source_recovery_boundary() -> None:
             archive.count("--method POST") == 1, "one dispatch, exact run and bounded wait")
     require("dry_run:$dry" in archive and "archive\" and .conclusion == \"skipped\"" in archive,
             "manual verification must skip archive writes")
-    require("needs.after_archive.outputs.run_id == needs.inspect.outputs.archive_run_id" in retry and
-            "needs.after_archive.outputs.source == needs.inspect.outputs.source" in retry and
-            "needs.after_archive.outputs.attempt == needs.inspect.outputs.attempt" in retry,
-            "retry must match the original missing-source incident")
-    require("actions: write" in retry and "GH_TOKEN: ${{ github.token }}" in retry and
-            "steps.app.outputs.token" not in retry and "rerun-failed-jobs" in retry,
-            "same-repository retry must use only the local token")
+    require("github.run_attempt == '1'" in inspect and "github.run_attempt == '1'" in archive and
+            "github.event.workflow_run.event == 'workflow_dispatch'" in inspect and
+            "github.event.workflow_run.actor.id == 16572400" in inspect and
+            "github.event.workflow_run.run_attempt == 1" in inspect and
+            "needs.inspect.outputs.archive_run_id == format('{0}', github.event.workflow_run.id)" in archive,
+            "only the original owner dispatch can request the archive")
+    require("steps.check.outputs.run_id == needs.inspect.outputs.archive_run_id" in after and
+            "steps.check.outputs.source == needs.inspect.outputs.source" in after and
+            "steps.check.outputs.attempt == needs.inspect.outputs.attempt" in after,
+            "confirm the same incident before reporting recovery")
+    require("fresh owner Edge dispatch from main" in after and
+            "github.run_attempt == '1'" in inspect,
+            "source recovery ends with an owner handoff")
+    require("rerun" not in workflow and "\n      actions: write" not in workflow,
+            "source recovery cannot restart an image publisher")
     pins = [line.split("@", 1)[1] for line in (inspect + archive + after).splitlines()
             if "uses: eXPerience83/third-party-sources/.github/actions/recover-edge@" in line]
     require(len(pins) == 3 and len(set(pins)) == 1 and len(pins[0]) == 40
@@ -215,9 +224,8 @@ def validate_source_recovery_boundary() -> None:
 
 def main() -> None:
     workflow = WORKFLOW.read_text(encoding="utf-8")
-    require_text(workflow, 'cron: "11 1 * * 0"', "weekly Sunday security rebuild")
-    require_text(workflow, "workflow_dispatch:", "manual rebuild dispatch")
-    require("pull_request:" not in workflow, "publisher must never run from pull_request")
+    trigger = workflow.split("\non:\n", 1)[1].split("\npermissions:", 1)[0].strip()
+    require(trigger == "workflow_dispatch:", "only a manual Edge dispatch may start publication")
     require_text(workflow, "permissions:\n  contents: read", "read-only workflow default")
     require(workflow.count("packages: write") == 1, "write permission belongs to the publication job")
     require_text(workflow, "persist-credentials: false", "credential-free checkout")

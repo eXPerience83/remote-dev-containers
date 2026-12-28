@@ -68,6 +68,15 @@ class RetirementTests(unittest.TestCase):
                               self.quiet, self.referrers, self.inspect, self.request,
                               self.registry_absent)
 
+    def test_unreadable_retained_child_stops_retirement(self):
+        def inspect(digest_id):
+            if digest_id == self.child:
+                raise ValueError("manifest missing")
+            return {self.child}, {self.child}
+
+        with self.assertRaisesRegex(ValueError, "protected manifest closure unavailable"):
+            retirement.verify_protected({digest(50)}, inspect)
+
     def test_preview_is_stable_and_root_only(self):
         plan, roots = self.plan()
         self.assertEqual(plan, self.plan()[0])
@@ -181,34 +190,73 @@ class RetirementTests(unittest.TestCase):
 
     def test_quiet_checks_main_and_active_runs(self):
         def read(argv, *_):
-            if "/git/ref/heads/main" in argv[-1]:
-                return {"object": {"sha": self.revision}}
-            return [{"total_count": 1, "workflow_runs": [{"id": 7}]}]
-        retirement.quiet(read, self.revision, 7)
-        with self.assertRaisesRegex(ValueError, r"another repository workflow.*current=8, blocking_run_ids=\[7\]"):
-            retirement.quiet(read, self.revision, 8)
+            if argv[-1].endswith("/git/ref/heads/main"):
+                return {"ref": "refs/heads/main", "object": {"sha": retirement.MAIN_SHA}}
+            if "/git/ref/heads/maintenance" in argv[-1]:
+                return {"ref": retirement.TEMP_REF, "object": {"sha": self.revision}}
+            runs = [{"id": 7}]
+            if "status=queued" in argv[-1]:
+                runs.extend({"id": key} for key in retirement.ORPHANS)
+            return [{"total_count": len(runs), "workflow_runs": runs}]
+        with patch.object(retirement, "check_orphans"):
+            retirement.quiet(read, self.revision, 7)
+        with self.assertRaisesRegex(ValueError, "unexpected queued runs"):
+            with patch.object(retirement, "check_orphans"):
+                retirement.quiet(read, self.revision, 8)
         def incomplete(argv, *_):
-            if "/git/ref/heads/main" in argv[-1]:
-                return {"object": {"sha": self.revision}}
+            if argv[-1].endswith("/git/ref/heads/main"):
+                return read(argv)
+            if "/git/ref/heads/maintenance" in argv[-1]:
+                return read(argv)
             return [{"total_count": 3, "workflow_runs": [{"id": 7}, {"id": 200}]}]
         with self.assertRaisesRegex(ValueError, r"status=\w+, current=7, returned=2, unique=2, "
                                     r"totals=\[3\], observed_blocking_run_ids=\[200\]"):
             retirement.quiet(incomplete, self.revision, 7)
-        with self.assertRaisesRegex(ValueError, "main changed"):
+        with self.assertRaisesRegex(ValueError, "revision changed"):
             retirement.quiet(read, "b" * 40, 7)
 
     def test_owner_dispatch_confirmation_and_no_replay(self):
         env = {"GITHUB_REPOSITORY": retirement.REPOSITORY, "GITHUB_EVENT_NAME": "workflow_dispatch",
-               "GITHUB_REF": "refs/heads/main", "GITHUB_ACTOR": retirement.OWNER,
+               "GITHUB_REF": retirement.TEMP_REF, "GITHUB_ACTOR": retirement.OWNER, "GITHUB_ACTOR_ID": "16572400",
                "GHCR_TRIGGERING_ACTOR": retirement.OWNER, "GITHUB_SHA": self.revision,
                "GITHUB_RUN_ATTEMPT": "1", "GHCR_EXTERNAL_REFS_REVIEWED": "true",
                "GHCR_APPROVED_PLAN": "a" * 64}
-        self.assertEqual(retirement.owner_context(env, True), self.revision)
+        self.assertEqual(retirement.owner_context(env), self.revision)
+        with self.assertRaisesRegex(ValueError, "read-only"):
+            retirement.owner_context(env, True)
         for field, value in (("GHCR_TRIGGERING_ACTOR", "other"), ("GITHUB_RUN_ATTEMPT", "2"),
-                             ("GHCR_EXTERNAL_REFS_REVIEWED", "false"), ("GHCR_APPROVED_PLAN", ""),
+                             ("GITHUB_ACTOR_ID", "1"), ("GITHUB_ACTOR", "other"),
                              ("GITHUB_REF", "refs/heads/other")):
             with self.subTest(field=field), self.assertRaises(ValueError):
-                retirement.owner_context({**env, field: value}, True)
+                retirement.owner_context({**env, field: value})
+
+    def test_scoped_temp_exception(self):
+        data = {}
+        actor = {"login": retirement.OWNER, "id": 16572400}
+        repo = {"full_name": retirement.REPOSITORY, "id": 1309214441}
+        for number, (workflow, path, event, branch, head, date) in retirement.ORPHANS.items():
+            key = f"repos/{retirement.REPOSITORY}/actions/runs/{number}"
+            data[key] = dict(id=number, workflow_id=workflow, path=path, event=event,
+                             head_branch=branch, head_sha=head, repository=repo, head_repository=repo,
+                             actor=actor, triggering_actor=actor, run_attempt=1, status="queued",
+                             conclusion=None, created_at=date, updated_at=date)
+            data[key + "/jobs"] = {"total_count": 0, "jobs": []}
+        for number, name in [(322975594, "publish-pr-candidate-amd64.yml"),
+                             (364977780, "publish-pr-candidate-worker-amd64.yml")]:
+            data[f"repos/{retirement.REPOSITORY}/actions/workflows/{number}"] = {
+                "id": number, "state": "deleted", "path": ".github/workflows/" + name}
+        with patch.object(retirement.time, "strftime", return_value="2026-12-28T08:00:00Z"):
+            retirement.check_orphans(lambda argv, *_: data[argv[-1]])
+            for entry, field, value in [(key, "run_attempt", 2), (key, "head_sha", "a" * 40),
+                                        (key, "status", "in_progress"), (key, "actor", {"id": 1}),
+                                        (key + "/jobs", "jobs", [{}]),
+                                        (f"repos/{retirement.REPOSITORY}/actions/workflows/364977780", "state", "active")]:
+                altered = {**data, entry: {**data[entry], field: value}}
+                with self.subTest(field=field), self.assertRaises(ValueError):
+                    retirement.check_orphans(lambda argv, *_: altered[argv[-1]])
+        with patch.object(retirement.time, "strftime", return_value=retirement.EXPIRES):
+            with self.assertRaisesRegex(ValueError, "expired"):
+                retirement.check_orphans(lambda argv, *_: data[argv[-1]])
 
     def test_completed_batch_preview_cannot_issue_new_approval(self):
         for vid, (d, _tag, _children) in self.identities.items():

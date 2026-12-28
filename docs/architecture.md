@@ -28,7 +28,7 @@ Implemented foundations include:
 - optional hosted Context7 for both agents, with role-specific authentication and reviewed transient device-code onboarding for Codex;
 - bundled validation tools and dual Python runtimes (3.14 default, 3.15 explicit);
 - optional dedicated `/exchange` filesystem mounted only in enabled agent roles, off by default; native TrueNAS SMB may expose only this dataset to authorized clients, never private workspaces/state or the data root;
-- `dev -> edge -> stable = latest` channel semantics with dated edge build identity separate from channel/provenance.
+- `edge -> stable = latest` channel semantics with dated edge build identity separate from channel/provenance.
 
 Still optional/future rather than part of the current core architecture: #181 stronger browser access, #170 native Community App research, #124 inbound key-only SSH, #112 ARM64, #148 concurrent sessions/worktrees, #151 isolated container build/test tooling and separate frontend/mobile work.
 
@@ -174,7 +174,7 @@ The local source cut is `0.2.0` following accepted `0.2.0-beta.1` TrueNAS functi
 Release maturity and build identity are separate:
 
 ```text
-dev -> edge -> stable = latest
+edge -> stable = latest
 ```
 
 An edge publication embeds a build identity such as:

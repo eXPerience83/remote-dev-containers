@@ -1,6 +1,6 @@
 # Project status
 
-> **Current release state (2026-12-09):** [v0.4.0](https://github.com/eXPerience83/remote-dev-containers/releases/tag/v0.4.0) is the last published GitHub Release. The protected v0.4.2 tag was promoted by Stable run 47784875933, but its GitHub Release is still a draft at this checkpoint; current registry aliases and deployed identities are separate checks. The v0.4.3 source cut (#462) consolidates the optional Chromium migration, source-archive gates/recovery, dependency and workflow security maintenance, and automated Stable report attachment. Exact-source CI/Edge, applicable distribution disposition (#53), TrueNAS migration acceptance and explicit owner authorization are required before publication. No new functionality before this Stable: #367 (v0.5.0) starts with private HTTPS #181, then WeTTY #247; #394 (v0.6.0) follows. Historical snapshots below are not current status.
+> **Release status (2026-12-28).** [v0.4.3](https://github.com/eXPerience83/remote-dev-containers/releases/tag/v0.4.3) is published. [#462](https://github.com/eXPerience83/remote-dev-containers/issues/462) tracks maintenance closeout. The next functional milestone is **v0.5.0 [#394](https://github.com/eXPerience83/remote-dev-containers/issues/394)** for on-demand tools and updates, followed by **v0.6.0 [#367](https://github.com/eXPerience83/remote-dev-containers/issues/367)** for private HTTPS, terminal and mobile controls. Registry aliases and the image deployed on TrueNAS require separate checks. See the [roadmap](docs/roadmap.md) for acceptance criteria. The snapshots below are historical.
 
 ## Locked foundations
 
@@ -12,7 +12,7 @@
 - Root runtime inside agent services, constrained by the outer container and narrow mounts.
 - GitHub CLI, Python 3.14, Node 24 LTS, npm 12, uv, mise, ttyd and tmux in the shared image.
 - Image rebuild/update workflows for bundled components rather than broad in-container package mutation.
-- `dev -> edge -> stable = latest` release-channel contract; immutable digest remains the strongest reproduction/rollback identity.
+- `edge -> stable = latest` release-channel contract; immutable digest remains the strongest reproduction/rollback identity.
 
 ## Historical first stable acceptance — 2026-10-31
 
@@ -95,7 +95,7 @@ The `v0.2.0` stable image was published after its accepted beta phase, followed 
 
 Current channel semantics are:
 
-- `dev` / `dev-amd64` — explicitly published reviewed-but-unmerged candidate;
+- `dev` / `dev-amd64` — historical references only. Use local builds and CI for unmerged code;
 - `edge` / `edge-amd64` — integrated `main`;
 - `stable` / `stable-amd64` — explicit exact-commit, tag-gated stable publication only;
 - `latest` — exact alias of `stable`, never `dev` or `edge`.

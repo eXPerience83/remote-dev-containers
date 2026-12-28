@@ -245,7 +245,41 @@
       ],
       "notices": {
         "NOTICES.txt": "cfa351e231948c626fa933b7c606538b122253b7fb49b957a889735366547a6c"
-      }
+      },
+      "wheel_evidence": [
+        {
+          "metadata": {
+            "License": "MIT",
+            "Classifier": [
+              "License :: OSI Approved :: MIT License"
+            ],
+            "License-File": [
+              "LICENSE"
+            ]
+          },
+          "members": [
+            "pyyaml-6.0.5.dist-info/licenses/LICENSE"
+          ],
+          "size": 1251,
+          "sha256": "9bdffaaacf39e5e506462c405421525e2f4faaf0c5897d3afef192dda741fa9f"
+        },
+        {
+          "metadata": {
+            "License": "MIT",
+            "Classifier": [
+              "License :: OSI Approved :: MIT License"
+            ],
+            "License-File": [
+              "LICENSE"
+            ]
+          },
+          "members": [
+            "pyyaml-6.0.5.dist-info/licenses/LICENSE"
+          ],
+          "size": 1248,
+          "sha256": "92e39ea6015a03270fe3ba1335f1937cc20630ab3ae364833586cf8704bbe53a"
+        }
+      ]
     },
     "ruff-0.17.8": {
       "name": "ruff",
@@ -267,7 +301,35 @@
       ],
       "notices": {
         "NOTICES.txt": "22b0fd6e20b40ad59aeb3cc4ca58dae7e7b9a0a61963d30c1ea43786323fd4f5"
-      }
+      },
+      "wheel_evidence": [
+        {
+          "metadata": {
+            "License-Expression": "MIT",
+            "License-File": [
+              "LICENSE"
+            ]
+          },
+          "members": [
+            "ruff-0.17.8.dist-info/licenses/LICENSE"
+          ],
+          "size": 20924,
+          "sha256": "171791c9d522330fb17f2c1e033a2c6f3a86cd48672593b6aa0b8bff82ac3d19"
+        },
+        {
+          "metadata": {
+            "License-Expression": "MIT",
+            "License-File": [
+              "LICENSE"
+            ]
+          },
+          "members": [
+            "ruff-0.17.8.dist-info/licenses/LICENSE"
+          ],
+          "size": 20922,
+          "sha256": "b0046e1677193795f712762183baaf64d20ae8af0491cb0c38515d891fe26b54"
+        }
+      ]
     },
     "virtualenv-21.19.0": {
       "name": "virtualenv",
@@ -282,8 +344,84 @@
         }
       ],
       "notices": {
-        "NOTICES.txt": "17236298b96e78fd600871bb4bef4ef0115692293e790c2e41deb59131bc48ad"
-      }
+        "NOTICES.txt": "c4c024ed1a1ce0ddd926f7649ccf2a03f07459b3ca69c09fa0ad745051b53377"
+      },
+      "wheel_evidence": [
+        {
+          "metadata": {
+            "License-Expression": "MIT",
+            "License-File": [
+              "LICENSE",
+              "THIRD-PARTY-NOTICES.md"
+            ]
+          },
+          "members": [
+            "virtualenv-21.19.0.dist-info/licenses/LICENSE",
+            "virtualenv-21.19.0.dist-info/licenses/THIRD-PARTY-NOTICES.md",
+            "virtualenv/seed/wheels/embed/pip-26.3.1-py3-none-any.whl/pip-26.3.1.dist-info/licenses/AUTHORS.txt",
+            "virtualenv/seed/wheels/embed/pip-26.3.1-py3-none-any.whl/pip-26.3.1.dist-info/licenses/LICENSE.txt",
+            "virtualenv/seed/wheels/embed/pip-26.3.1-py3-none-any.whl/pip-26.3.1.dist-info/licenses/src/pip/_vendor/cachecontrol/LICENSE.txt",
+            "virtualenv/seed/wheels/embed/pip-26.3.1-py3-none-any.whl/pip-26.3.1.dist-info/licenses/src/pip/_vendor/certifi/LICENSE",
+            "virtualenv/seed/wheels/embed/pip-26.3.1-py3-none-any.whl/pip-26.3.1.dist-info/licenses/src/pip/_vendor/distlib/LICENSE.txt",
+            "virtualenv/seed/wheels/embed/pip-26.3.1-py3-none-any.whl/pip-26.3.1.dist-info/licenses/src/pip/_vendor/distro/LICENSE",
+            "virtualenv/seed/wheels/embed/pip-26.3.1-py3-none-any.whl/pip-26.3.1.dist-info/licenses/src/pip/_vendor/idna/LICENSE.md",
+            "virtualenv/seed/wheels/embed/pip-26.3.1-py3-none-any.whl/pip-26.3.1.dist-info/licenses/src/pip/_vendor/msgpack/COPYING",
+            "virtualenv/seed/wheels/embed/pip-26.3.1-py3-none-any.whl/pip-26.3.1.dist-info/licenses/src/pip/_vendor/packaging/LICENSE",
+            "virtualenv/seed/wheels/embed/pip-26.3.1-py3-none-any.whl/pip-26.3.1.dist-info/licenses/src/pip/_vendor/packaging/LICENSE.APACHE",
+            "virtualenv/seed/wheels/embed/pip-26.3.1-py3-none-any.whl/pip-26.3.1.dist-info/licenses/src/pip/_vendor/packaging/LICENSE.BSD",
+            "virtualenv/seed/wheels/embed/pip-26.3.1-py3-none-any.whl/pip-26.3.1.dist-info/licenses/src/pip/_vendor/pkg_resources/LICENSE",
+            "virtualenv/seed/wheels/embed/pip-26.3.1-py3-none-any.whl/pip-26.3.1.dist-info/licenses/src/pip/_vendor/platformdirs/LICENSE",
+            "virtualenv/seed/wheels/embed/pip-26.3.1-py3-none-any.whl/pip-26.3.1.dist-info/licenses/src/pip/_vendor/pygments/LICENSE",
+            "virtualenv/seed/wheels/embed/pip-26.3.1-py3-none-any.whl/pip-26.3.1.dist-info/licenses/src/pip/_vendor/pyproject_hooks/LICENSE",
+            "virtualenv/seed/wheels/embed/pip-26.3.1-py3-none-any.whl/pip-26.3.1.dist-info/licenses/src/pip/_vendor/requests/LICENSE",
+            "virtualenv/seed/wheels/embed/pip-26.3.1-py3-none-any.whl/pip-26.3.1.dist-info/licenses/src/pip/_vendor/resolvelib/LICENSE",
+            "virtualenv/seed/wheels/embed/pip-26.3.1-py3-none-any.whl/pip-26.3.1.dist-info/licenses/src/pip/_vendor/rich/LICENSE",
+            "virtualenv/seed/wheels/embed/pip-26.3.1-py3-none-any.whl/pip-26.3.1.dist-info/licenses/src/pip/_vendor/tomli/LICENSE",
+            "virtualenv/seed/wheels/embed/pip-26.3.1-py3-none-any.whl/pip-26.3.1.dist-info/licenses/src/pip/_vendor/tomli_w/LICENSE",
+            "virtualenv/seed/wheels/embed/pip-26.3.1-py3-none-any.whl/pip-26.3.1.dist-info/licenses/src/pip/_vendor/truststore/LICENSE",
+            "virtualenv/seed/wheels/embed/pip-26.3.1-py3-none-any.whl/pip-26.3.1.dist-info/licenses/src/pip/_vendor/urllib3/LICENSE.txt",
+            "virtualenv/seed/wheels/embed/pip-26.3.1-py3-none-any.whl/pip/_vendor/cachecontrol/LICENSE.txt",
+            "virtualenv/seed/wheels/embed/pip-26.3.1-py3-none-any.whl/pip/_vendor/certifi/LICENSE",
+            "virtualenv/seed/wheels/embed/pip-26.3.1-py3-none-any.whl/pip/_vendor/distlib/LICENSE.txt",
+            "virtualenv/seed/wheels/embed/pip-26.3.1-py3-none-any.whl/pip/_vendor/distro/LICENSE",
+            "virtualenv/seed/wheels/embed/pip-26.3.1-py3-none-any.whl/pip/_vendor/idna/LICENSE.md",
+            "virtualenv/seed/wheels/embed/pip-26.3.1-py3-none-any.whl/pip/_vendor/msgpack/COPYING",
+            "virtualenv/seed/wheels/embed/pip-26.3.1-py3-none-any.whl/pip/_vendor/packaging/LICENSE",
+            "virtualenv/seed/wheels/embed/pip-26.3.1-py3-none-any.whl/pip/_vendor/packaging/LICENSE.APACHE",
+            "virtualenv/seed/wheels/embed/pip-26.3.1-py3-none-any.whl/pip/_vendor/packaging/LICENSE.BSD",
+            "virtualenv/seed/wheels/embed/pip-26.3.1-py3-none-any.whl/pip/_vendor/pkg_resources/LICENSE",
+            "virtualenv/seed/wheels/embed/pip-26.3.1-py3-none-any.whl/pip/_vendor/platformdirs/LICENSE",
+            "virtualenv/seed/wheels/embed/pip-26.3.1-py3-none-any.whl/pip/_vendor/pygments/LICENSE",
+            "virtualenv/seed/wheels/embed/pip-26.3.1-py3-none-any.whl/pip/_vendor/pyproject_hooks/LICENSE",
+            "virtualenv/seed/wheels/embed/pip-26.3.1-py3-none-any.whl/pip/_vendor/requests/LICENSE",
+            "virtualenv/seed/wheels/embed/pip-26.3.1-py3-none-any.whl/pip/_vendor/resolvelib/LICENSE",
+            "virtualenv/seed/wheels/embed/pip-26.3.1-py3-none-any.whl/pip/_vendor/rich/LICENSE",
+            "virtualenv/seed/wheels/embed/pip-26.3.1-py3-none-any.whl/pip/_vendor/tomli/LICENSE",
+            "virtualenv/seed/wheels/embed/pip-26.3.1-py3-none-any.whl/pip/_vendor/tomli_w/LICENSE",
+            "virtualenv/seed/wheels/embed/pip-26.3.1-py3-none-any.whl/pip/_vendor/truststore/LICENSE",
+            "virtualenv/seed/wheels/embed/pip-26.3.1-py3-none-any.whl/pip/_vendor/urllib3/LICENSE.txt",
+            "virtualenv/seed/wheels/embed/setuptools-84.2.1-py3-none-any.whl/setuptools-84.2.1.dist-info/licenses/LICENSE",
+            "virtualenv/seed/wheels/embed/setuptools-84.2.1-py3-none-any.whl/setuptools/_vendor/autocommand-2.2.2.dist-info/LICENSE",
+            "virtualenv/seed/wheels/embed/setuptools-84.2.1-py3-none-any.whl/setuptools/_vendor/backports.tarfile-1.2.0.dist-info/LICENSE",
+            "virtualenv/seed/wheels/embed/setuptools-84.2.1-py3-none-any.whl/setuptools/_vendor/importlib_metadata-8.7.1.dist-info/licenses/LICENSE",
+            "virtualenv/seed/wheels/embed/setuptools-84.2.1-py3-none-any.whl/setuptools/_vendor/jaraco.text-4.0.0.dist-info/LICENSE",
+            "virtualenv/seed/wheels/embed/setuptools-84.2.1-py3-none-any.whl/setuptools/_vendor/jaraco_context-6.1.0.dist-info/licenses/LICENSE",
+            "virtualenv/seed/wheels/embed/setuptools-84.2.1-py3-none-any.whl/setuptools/_vendor/jaraco_functools-4.4.0.dist-info/licenses/LICENSE",
+            "virtualenv/seed/wheels/embed/setuptools-84.2.1-py3-none-any.whl/setuptools/_vendor/more_itertools-10.8.0.dist-info/licenses/LICENSE",
+            "virtualenv/seed/wheels/embed/setuptools-84.2.1-py3-none-any.whl/setuptools/_vendor/packaging-26.3.dist-info/licenses/LICENSE",
+            "virtualenv/seed/wheels/embed/setuptools-84.2.1-py3-none-any.whl/setuptools/_vendor/packaging-26.3.dist-info/licenses/LICENSE.APACHE",
+            "virtualenv/seed/wheels/embed/setuptools-84.2.1-py3-none-any.whl/setuptools/_vendor/packaging-26.3.dist-info/licenses/LICENSE.BSD",
+            "virtualenv/seed/wheels/embed/setuptools-84.2.1-py3-none-any.whl/setuptools/_vendor/platformdirs-4.4.0.dist-info/licenses/LICENSE",
+            "virtualenv/seed/wheels/embed/setuptools-84.2.1-py3-none-any.whl/setuptools/_vendor/tomli-2.4.0.dist-info/licenses/LICENSE",
+            "virtualenv/seed/wheels/embed/setuptools-84.2.1-py3-none-any.whl/setuptools/_vendor/wheel-0.46.3.dist-info/licenses/LICENSE.txt",
+            "virtualenv/seed/wheels/embed/setuptools-84.2.1-py3-none-any.whl/setuptools/_vendor/zipp-3.23.0.dist-info/licenses/LICENSE",
+            "virtualenv/seed/wheels/embed/setuptools-84.2.1-py3-none-any.whl/setuptools/config/NOTICE",
+            "virtualenv/seed/wheels/embed/setuptools-84.2.1-py3-none-any.whl/setuptools/config/_validate_pyproject/NOTICE"
+          ],
+          "size": 210430,
+          "sha256": "c4c024ed1a1ce0ddd926f7649ccf2a03f07459b3ca69c09fa0ad745051b53377"
+        }
+      ]
     }
   }
 }

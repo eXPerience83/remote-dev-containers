@@ -83,7 +83,19 @@ common_args=(
   --build-arg "UV_VERSION=$UV_VERSION"
 )
 
+base_options=()
+runtime_options=()
+if [[ "${REMOTE_DEV_CHECK_PUBLICATION_OCI:-}" == 1 ]]; then
+  # Use the normal CI build and local image store to exercise the publication
+  # attestations. No registry export and no additional image build.
+  guide="https://github.com/eXPerience83/remote-dev-containers/blob/$SOURCE_REVISION/third_party/README.md#obtaining-third-party-source-files"
+  attestations=(--builder default --output "type=image,store=true,push=false" --provenance=mode=max --sbom=true)
+  base_options=("${attestations[@]}" --annotation "index:org.opencontainers.image.description=Remote Dev Base - sources and notices: $guide")
+  runtime_options=("${attestations[@]}" --annotation "index:org.opencontainers.image.description=Remote Dev - sources and notices: $guide")
+fi
+
 docker build \
+  "${base_options[@]}" \
   "${common_args[@]}" \
   -t "$remote_dev_base_image" \
   -f "$ROOT/images/base/Dockerfile" \
@@ -94,6 +106,7 @@ remote_dev_tag_compatibility_aliases \
   codex-remote-dev-base:local
 
 docker build \
+  "${runtime_options[@]}" \
   --platform "$PLATFORM" \
   --build-arg "SOURCE_ARCHIVE_PUBLICATION_CHECK=${SOURCE_ARCHIVE_PUBLICATION_CHECK:-}" \
   --build-arg "BASE_IMAGE=$remote_dev_base_image" \

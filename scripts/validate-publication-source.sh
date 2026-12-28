@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# Shared source preflight for the stable, edge and reviewed candidate publishers.
+# Shared source preflight for the stable and edge publishers.
 # Keep channel-specific release/digest/authorization gates in their workflows.
 set -euo pipefail
 
 if (( $# != 1 )); then
-  echo "Usage: bash scripts/validate-publication-source.sh stable|edge|candidate" >&2
+  echo "Usage: bash scripts/validate-publication-source.sh stable|edge" >&2
   exit 2
 fi
 
 case "$1" in
   stable) validate_compose=0 ;;
-  edge|candidate) validate_compose=1 ;;
+  edge) validate_compose=1 ;;
   *)
     echo "ERROR: unsupported publication source validation mode: $1" >&2
     exit 2
@@ -40,7 +40,6 @@ if (( validate_compose == 1 )); then
   done
 fi
 
-# Edge must rebuild when any locally copied Dockerfile input changes.
 if [[ "$1" == edge ]]; then
-  python3 scripts/test_edge_publication_paths.py
+  python3 scripts/validate-release-channel-contract.py --root .
 fi

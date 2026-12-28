@@ -20,7 +20,7 @@ Current high-level ownership:
 - #96 owns the completed Antigravity reviewed/review-pending/damaged runtime-admission model.
 - #83 owns the shipped Antigravity scheduled static discovery plus explicit executable-review automation; it must not gate or revoke an intact admitted runtime merely because review state changes.
 - #103 owns optional explicit Codex runtime updates while preserving the immutable bundled fallback.
-- #120 owns the permanent `dev -> edge -> stable = latest` channel contract.
+- #120 documents channel history. Use local builds and CI for PRs. Public channels follow `edge -> stable = latest`.
 - #168 owns dated edge build identity and grouped-upstream changelog provenance.
 - #189 owns the completed Renovate Ubuntu runtime-image changelog provenance boundary.
 

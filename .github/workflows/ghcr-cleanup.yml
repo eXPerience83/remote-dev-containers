@@ -24,7 +24,7 @@ concurrency:
 
 jobs:
   package-access:
-    if: github.ref == 'refs/heads/maintenance/ghcr-cleanup-temporary' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    if: github.ref == 'refs/heads/maintenance/ghcr-cleanup-temporary' && github.actor_id == '16572400' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
@@ -83,7 +83,7 @@ jobs:
           fi
           echo "Package read access OK; write/admin access and retirement remain unverified."
 
-      - name: Checkout trusted main source
+      - name: Checkout exact read-only maintenance revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
