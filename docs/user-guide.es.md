@@ -55,6 +55,36 @@ Codex y Antigravity comparten una navegación compacta. Los rótulos del menú r
 
 **Auditoría de todo el árbol de menús (#357):** [matriz de navegación, acciones y confirmaciones](menu-interaction-audit.es.md). La opción `6 → 1 → 2` de Context7 ahora pide `y/N` en ambos agentes: aceptar inicia la sonda MCP sobre documentación pública de Requests y cancelar no hace solicitudes. El alta inicial de Context7 también pide y/N en los dos agentes (Codex ofrece a continuación sus opciones de autenticación). Las reparaciones y eliminaciones de Context7 requieren escribir `REINSTALL` y `REMOVE` exactamente, respectivamente. Los presets Guarded persistentes de Antigravity también solicitan `y/N`. El rol Shell de emergencia muestra `0 Exit`, pero acepta el antiguo `4` como alias. Los submenús de autenticación de Context7 de Codex y selección de versión de la CLI también muestran `0 Cancel` (los antiguos 5 / 3 siguen funcionando). Las operaciones de autenticación e instalación siguen usando sus flujos particulares, sin mezclar credenciales.
 
+En ambos agentes, **Manage → 4** o `remote-dev-version --tools` muestra sin red los comandos de la imagen que resuelve el shell, versiones incluidas, estado del agente, Go privado del rol y versión compatible de Chromium. Una ruta de mise puede ser un intermediario. Comprueba la selección efectiva con la configuración del proyecto. Para verificar el navegador usa el menú MCP. Context7 es remoto. Las versiones disponibles en origen quedan sin consultar. Los bloqueos de cada proyecto conservan prioridad.
+
+Usa **MCP integrations → Playwright / Chromium → 3** para consultar sin red el bundle y el navegador. La revisión compatible sale del recibo inmutable. La ausencia del navegador se distingue de un fallo de integridad. Usa la instalación existente para la revisión exacta. Las revisiones anteriores permanecen separadas. En Codex, `remote-dev-codex-runtime available` consulta los metadatos oficiales a petición y muestra la versión candidata y el hash de GitHub sin instalarla.
+
+Usa **Manage → 6** para consultar la versión del proveedor. En Antigravity, `remote-dev-antigravity available` muestra la versión Linux AMD64 del manifiesto de Google. La consulta deja intacta la instalación. La acción de actualización conserva sus comprobaciones de compatibilidad e integridad.
+
+### Toolchain opcional de Go
+
+Usa **Manage → 5 → Optional tools** o la CLI en cualquiera de los dos roles. El montaje privado de mise conserva instalaciones, recibos y cachés. El estado limpio de v0.4.3 se reutiliza sin conversión. Cada rol instala su propia copia. El arranque funciona sin descargas y el PATH de servicios sigue independiente.
+
+```sh
+remote-dev-tools status
+remote-dev-tools available
+remote-dev-tools install 1.27.5
+remote-dev-tools go version
+remote-dev-tools go test ./...
+remote-dev-tools plan
+remote-dev-tools update-all --yes
+```
+
+Consultar versiones disponibles y adquirirlas requiere red. Go se ejecuta en el proyecto actual con `GOTOOLCHAIN=local`. La versión solicitada debe estar admitida e instalada. Se comprueban las declaraciones de módulo, workspace, `.go-version`, `.tool-versions` y mise sin ejecutar tareas del proyecto. Desde un subdirectorio se revisan también los directorios superiores hasta el repositorio o el límite del proyecto en el workspace. Si `mise.lock` fija Go, el artefacto de la plataforma debe coincidir con el aprobado. Los conflictos y las versiones incompatibles detienen la operación. Las dependencias del proyecto pueden requerir su propio acceso a red.
+
+La directiva `go` de `go.mod` o `go.work` fija un mínimo. Por ejemplo, un proyecto con `go 1.26` puede usar Go 1.27.4 activo si no fija una versión exacta. Si la versión activa es demasiado antigua, la versión admitida que exige el proyecto debe estar ya instalada.
+
+Usa `update` para Go. La acción conjunta omite runtimes ausentes e informa de fallos individuales. `rollback` intercambia la versión activa y la anterior tras verificarlas. Un pin del proyecto puede seguir eligiendo la otra versión. `recover` verifica la copia anterior, aísla la copia activa dañada para inspeccionarla y reactiva la anterior. Si la copia activa está dañada o falta y no hay versión anterior, usa Manage → 5 → 10 o `recover --reinstall`. Esta acción descarga explícitamente la misma versión fijada. Si falla la descarga, se conservan los archivos existentes. `clean` despeja la caché y restos identificados. Revisa los pines del proyecto antes de `remove VERSION`. Retirar la anterior elimina esa opción de vuelta atrás.
+
+El estado muestra los bytes asignados a la caché de Go y el tamaño verificado de cada versión. Reserva espacio para ambas versiones al actualizar. El piloto AMD64 usó unos 245 MB por versión, más la caché de compilación y la preparación temporal. Mantén el montaje ejecutable privado de cada rol y comprueba el espacio libre antes de instalar.
+
+Queda por comprobar en TrueNAS el montaje ejecutable, la persistencia tras recreación, la compilación sin red y la recuperación de cada rol.
+
 ## 2. Seleccionar, crear o borrar un proyecto
 
 Las sesiones gestionadas de Codex/Antigravity reciben automáticamente una breve [guía global del entorno Remote Dev](agent-guidance.es.md). Los defaults mecánicos, la guía global, las instrucciones más específicas del repositorio y MCP/plugins tienen responsabilidades separadas. La guía no es una frontera de seguridad y no activa `.venv` ni instala dependencias. La reconciliación automática de `run-codex` / `run-antigravity` ocurre solo antes de sesiones reales elegibles del agente; también puede reconciliarse explícitamente mediante `remote-dev-agent-guidance reconcile codex` o `remote-dev-agent-guidance reconcile antigravity`. Status y Doctor siguen siendo pasivos: no escriben estado ni imprimen instrucciones privadas.

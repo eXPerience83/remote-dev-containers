@@ -35,13 +35,17 @@ The canonical command inventory is [`config/common-tool-baseline.txt`](../config
 | Checks | `shellcheck`, `ruff`, `pytest`, `pre-commit`, `shfmt`, `actionlint` |
 | Structured data | `yq` |
 
-The image bundles the latest reviewed Python **3.14.x** (default for bare `python` and `python3` and for image-administrative scripts) **and Python 3.15.x** (available for explicit project selection), alongside Node 24 LTS and npm 12. Each Python maintenance line is independently pinned in the repository's lock and update inputs; merely installing 3.15 does not change the default for Home Assistant or other existing projects. The existing build-essential package continues to provide additional native compiler/linker commands such as `g++`, but only `gcc` is part of the public command inventory in this phase; package membership alone does not promote every executable into the product API.
+The image bundles the latest reviewed Python **3.14.x** (default for bare `python` and `python3` and for image-administrative scripts) **and Python 3.15.x** (available for explicit project selection), alongside Node 26 LTS and npm 12. Each Python maintenance line is independently pinned in the repository's lock and update inputs; merely installing 3.15 does not change the default for Home Assistant or other existing projects. The existing build-essential package continues to provide additional native compiler/linker commands such as `g++`, but only `gcc` is part of the public command inventory in this phase; package membership alone does not promote every executable into the product API.
 
 “Included” or “bundled” public tools means directly invokable from a normal developer/agent shell without activation or extra startup parameters. The navigation-only launcher is exempt from this baseline and keeps its independent reduced operational checks.
 
 See the [dual-Python runtime contract](python-dual-runtime.md) ([español](python-dual-runtime.es.md)) for exact pins, trusted project selection, offline `uv` virtual environments, regression gates, maintenance, and the measured image-size trade-off.
 
 ## Role-specific commands
+
+Use `remote-dev-version --tools` in a developer shell or **Manage → 4** in either agent menu. The command checks PATH resolution without running project tools. A resolved shim does not prove that the project selected a valid version. The version list comes from image notices, while the agent manager reports its own local state. The browser line identifies the compatible bundle. Use MCP integrations for an explicit integrity check. Context7 is a remote service. Offline status leaves new upstream versions unknown.
+
+Keep Git, native build prerequisites and both Python runtimes available offline. Update the image for structural tools, including mise, uv, gh, ttyd and the bundled Node/npm pair. Use the existing explicit Codex and Antigravity actions for private updates. Keep project locks and environments authoritative. Go, Rust and PowerShell are candidates for optional installs. The prebuilt Go and Rust CLIs already in the image do not require those toolchains at runtime. ShellCheck and actionlint are already included. See [#393](https://github.com/eXPerience83/remote-dev-containers/issues/393) for evidence and measurements.
 
 Doctor checks these separately from the public common baseline. Codex provides `codex`, `run-codex` and its runtime/Context7/boundary managers. Antigravity provides `run-antigravity` and its admission/update/policy managers; vendor `agy` becomes directly invokable only after explicit successful admission into that role's private state. Missing optional runtimes remain unavailable without a silent download. These commands do not belong to the common inventory.
 
@@ -128,11 +132,12 @@ Protected **agent** terminal endpoints use one runtime mechanism: `WEB_PASSWORD`
 | Integration | Bundled runtime/package | Network behavior | Private state | Current scope | Release status |
 |---|---|---|---|---|---|
 | Context7 for Codex | No Context7 runtime/package retained in the image; explicit device login may transiently download the reviewed `ctx7` CLI | Passive status/manual-key/remove paths are offline; explicit device login contacts Context7; explicit test and enabled Codex MCP use may contact the hosted service | Managed Context7 block in Codex config plus optional API key below Codex-private state; transient CLI/XDG/npm/login state removed after device login | Hosted Streamable HTTP MCP plus optional device-code onboarding; Remote Dev does not run `ctx7 setup` or give the transient CLI authority to rewrite Codex skills/`AGENTS.md` | Shipped in experimental `dev`/`edge`; not a stable-release claim yet |
-| Context7 for Antigravity | None | None in current supported Antigravity integration | None | Tracked separately by #95 | Future/optional |
+| Context7 for Antigravity | Hosted MCP, no server binary | Offline status. Explicit tests and agent use may contact the service | Private registration and native OAuth | Google CLI manages optional authentication | Optional |
+| Playwright for both roles | Local npm bundle, version pinned in the image | Local stdio server on demand. Browser acquisition requires an explicit action | Separate browser storage per role | Image update for MCP and Core. Only the exact compatible Chromium revision may be installed | Optional Chromium |
 
 Context7 is an external service operated by Upstash and is not part of the Remote Dev image SBOM. See `docs/context7-codex.md` and `.es.md` for the lifecycle, privacy/terms and credential boundaries.
 
-OpenAI Docs MCP (Unreleased; requires an image revision containing #312): enabled for empty new Codex state; existing installations use manual setup. Context7 remains optional. [Documentation](openai-docs-codex.md).
+OpenAI Docs MCP is a remote service for Codex. New empty Codex state receives the registration. Existing installations use manual setup. [Documentation](openai-docs-codex.md).
 
 ## TrueNAS host tooling
 

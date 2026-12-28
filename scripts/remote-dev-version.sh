@@ -10,6 +10,65 @@ source "$lib_dir/format-short-revision.sh"
 # shellcheck source=/usr/local/lib/remote-dev/remote-dev-image-identity.sh
 source "$lib_dir/remote-dev-image-identity.sh"
 
+show_tools() {
+  local role baseline cmd state=0
+  # shellcheck source=/usr/local/lib/remote-dev/remote-dev-runtime.sh
+  source "$lib_dir/remote-dev-runtime.sh"
+  role="$(remote_dev_resolve_role)" || return 2
+  case "$role" in
+    codex | antigravity | shell) ;;
+    *)
+      echo 'Tool inventory requires a developer role.' >&2
+      return 2
+      ;;
+  esac
+  # shellcheck source=/usr/local/lib/remote-dev/common-tool-baseline.sh
+  source "$lib_dir/common-tool-baseline.sh"
+  baseline="$(remote_dev_read_common_tool_baseline)" || return 1
+  printf 'Image baseline (command lookup in this shell)\n'
+  while IFS= read -r cmd; do
+    if type -P "$cmd" >/dev/null; then
+      printf '%s\tavailable\n' "$cmd"
+    else
+      printf '%s\tmissing\n' "$cmd"
+      state=1
+    fi
+  done <<<"$baseline"
+  printf '\nIncluded versions (image update)\n'
+  REMOTE_DEV_NOTICE_ROOT=/usr/share/doc/remote-dev /usr/local/bin/remote-dev-notices --inventory-json | /usr/bin/jq -er --arg role "$role" '
+    .components[] | select(.version_key and (.image_scope == "both" or ($role == "codex" and .id == "codex-cli"))) |
+    [.name, .version, .source] | @tsv' || return 1
+  printf '\nOptional Chromium (Playwright bundle)\n'
+  /usr/bin/jq -er --arg arch "$(/usr/bin/dpkg --print-architecture)" '
+    .archives[$arch]["chromium-headless-shell"] |
+    select(.revision and .browserVersion) | [.browserVersion, .revision] | @tsv' \
+    "$metadata_dir/browser-archives.json" || return 1
+  printf 'Playwright MCP: local npm bundle, stdio. Check browser integrity in MCP integrations.\n'
+  export REMOTE_DEV_ROLE="$role"
+  case "$role" in
+    codex)
+      "$runtime_manager" status --menu || state=1
+      printf 'Context7: remote MCP, optional API key or anonymous.\n'
+      printf 'OpenAI Developer Docs: remote MCP, no local server binary.\n'
+      ;;
+    antigravity)
+      /usr/local/bin/remote-dev-antigravity status --menu || state=1
+      printf 'Context7: remote MCP, native OAuth or anonymous.\n'
+      ;;
+  esac
+  if [[ "$role" == codex || "$role" == antigravity ]]; then
+    printf '\nOptional toolchains (private to this role)\n'
+    /usr/local/bin/remote-dev-tools status || state=1
+  fi
+  printf 'Available updates: unknown (offline). Project locks take precedence.\n'
+  return "$state"
+}
+
+if [[ "${1:-}" == --tools && $# == 1 ]]; then
+  show_tools
+  exit $?
+fi
+
 read_metadata() {
   local name="$1"
   local path="$metadata_dir/$name"
@@ -90,7 +149,7 @@ case "${1:-}" in
     validate_metadata
     ;;
   *)
-    echo "Usage: remote-dev-version [--menu|--check]" >&2
+    echo "Usage: remote-dev-version [--menu|--check|--tools]" >&2
     exit 2
     ;;
 esac

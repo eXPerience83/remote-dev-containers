@@ -30,6 +30,14 @@ class RenovateOwnershipTests(unittest.TestCase):
         with self.assertRaises(VALIDATOR.OwnershipError):
             VALIDATOR.validate_config(candidate)
 
+    def test_schedule_and_maturity_are_scoped(self):
+        for key, value in (("schedule", ["* * * * *"]), ("updateNotScheduled", True),
+                           ("timezone", "UTC"), ("minimumReleaseAge", "72 hours")):
+            with self.subTest(key=key):
+                self.assert_rejected(lambda cfg: cfg.update({key: value}))
+        self.assert_rejected(lambda cfg: cfg["packageRules"][0].update(minimumReleaseAge="24 hours"))
+        self.assert_rejected(lambda cfg: cfg["packageRules"][0].update(matchUpdateTypes=["digest"]))
+
     def write_fixture_repo(self, root: Path) -> None:
         (root / "images/base").mkdir(parents=True)
         (root / ".github/workflows").mkdir(parents=True)
