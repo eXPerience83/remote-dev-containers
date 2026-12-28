@@ -1,7 +1,8 @@
-"""Dry-run of the one-dispatch contract. No credentials, dispatch, polling or writes."""
+"""Read-only publication preflight. No credentials, dispatch, polling or writes."""
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 import hashlib
+import importlib
 import json
 import re
 
@@ -77,6 +78,24 @@ def validate(request, run, main, observed_images, observed_sha256, *, observed_p
             "Expected exact, distinct source pairs")
     if request.consumer == "Remote" and request.channel == "stable":
         require(accepted_edge == (request.revision, request.images), "Accepted Edge differs")
+
+
+def ubuntu_coverage(pairs, *, retrieve=None):
+    """Bind the required pairs to the published manifests checked in this pass.
+
+    An unavailable catalog or asset is an error, never a request to acquire it.
+    The caller must supply the already reviewed archive-required scope.
+    """
+    archive = importlib.import_module("check-ubuntu-source-archive")
+    required = set(pairs)
+    require(required and len(required) == len(pairs), "Empty or repeated source identity")
+    evidence = {}
+    report = archive.compare(required, retrieve=archive.fetch if retrieve is None else retrieve,
+                             verified_manifests=evidence)
+    require(report["status"] in ("matched", "unmatched"), "Unverified public source coverage")
+    require(required - evidence.keys() == set(map(tuple, report["unmatched_pairs"])),
+            "Source coverage differs from verified manifests")
+    return evidence
 
 
 def assess(request, run, main, images, candidate, catalog, approved, *,

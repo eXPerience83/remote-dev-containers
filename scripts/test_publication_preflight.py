@@ -1,6 +1,9 @@
 """Dry-run failure matrix; no Actions dispatch, registry or App key."""
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
+import hashlib
+import importlib
+import json
 from unittest import TestCase, main
 
 import publication_preflight as check
@@ -34,6 +37,28 @@ class Preflight(TestCase):
 
     def assess(self, **args):
         return check.assess(**{**self.args, **args})
+
+    def test_public_coverage_only_reports_verified_manifests(self):
+        archive = importlib.import_module("check-ubuntu-source-archive")
+        raw = b"bash\t5.3-2ubuntu1\n"
+        manifest = hashlib.sha256(raw).hexdigest()
+        entry = dict(distribution="ubuntu", scope="installed-source-pairs", state="published",
+                     public_download_verified_on="2026-12-05", release_tag="legacy",
+                     archive="sources.tar", manifest_sha256=manifest)
+        entries = [entry]
+        def fetch(url, *, head=False):
+            if url == archive.CATALOG:
+                return json.dumps({"schema_version": 1, "sets": entries}).encode()
+            return None if head else raw
+        covered = ("bash", "5.3-2ubuntu1")
+        self.assertEqual(check.ubuntu_coverage((covered, self.pair), retrieve=fetch), {covered: manifest})
+        entries.append(dict(entry, release_tag="second"))
+        with self.assertRaisesRegex(ValueError, "Unverified"):
+            check.ubuntu_coverage((covered,), retrieve=fetch)
+        entries.pop()
+        entry["manifest_sha256"] = "0" * 64
+        with self.assertRaisesRegex(ValueError, "Unverified"):
+            check.ubuntu_coverage((covered,), retrieve=fetch)
 
     def test_exact_or_missing(self):
         self.assertEqual(self.assess(catalog=self.approved), ("revalidate-all-publication-gates", ()))
