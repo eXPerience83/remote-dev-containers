@@ -351,6 +351,8 @@ def _classify_tagged_roots(
     recent = []
     for sha in reversed(edge_info):
         digest = by_sha.get(sha)
+        if not digest and policy in (REMOTE_PROPOSAL, CHANNEL_REVIEW):
+            raise ValueError("Unresolved recent successful Edge tag")
         if digest and digest not in recent:
             recent.append(digest)
             if len(recent) == policy.edge_count:
