@@ -404,20 +404,33 @@ remote_dev_enter_project() {
   fi
 }
 
-remote_dev_list_projects() {
+remote_dev_list_projects() (
+  set -o pipefail
   local workspace="$1"
   local path=""
   local name=""
 
   workspace="$(remote_dev_assert_project_collection "$workspace")" || return $?
 
-  for path in "$workspace"/*; do
-    [[ -d "$path" && ! -L "$path" ]] || continue
+  # Only disk usage needs proof that enumeration succeeded. Preserve the menu's
+  # existing named creation path when the workspace is searchable but unlistable.
+  if [[ -n "${2:-}" ]]; then
+    if [[ ! "$2" =~ ^/proc/self/fd/[0-9]+/\.$ || ! "$workspace" -ef "$2" ]]; then
+      remote_dev_runtime_error "Project collection descriptor does not match the validated workspace."
+      return 2
+    fi
+    find -P "$2" -mindepth 1 -maxdepth 1 -type d -print0
+  else
+    for path in "$workspace"/*; do
+      [[ -d "$path" && ! -L "$path" ]] || continue
+      printf '%s\0' "$path"
+    done
+  fi | while IFS= read -r -d '' path; do
     name="${path##*/}"
     remote_dev_validate_project_name "$name" >/dev/null 2>&1 || continue
     printf '%s\n' "$name"
   done | LC_ALL=C sort
-}
+)
 
 remote_dev_resolve_project() {
   local workspace="$1"
@@ -544,7 +557,9 @@ remote_dev_assert_no_project_mounts() {
     target="${target//\\011/$'\t'}"
     target="${target//\\012/$'\n'}"
     target="${target//\\134/\\}"
-    if [[ "$target" == "$project" || "$target" == "$project/"* ]]; then
+    # Inventory permits its own workspace bind, but no mounts below it.
+    # Delete always includes the project root in this check.
+    if [[ "$target" == "$project/"* || ( "$target" == "$project" && "${3:-}" != --descendants-only ) ]]; then
       remote_dev_runtime_error "project contains mountpoint; deletion blocked: $target"
       return 2
     fi
@@ -555,6 +570,180 @@ remote_dev_assert_no_project_mounts() {
     return 2
   fi
 }
+
+# Explicit, read-only inventory. Use one du invocation so shared hardlinks
+# are counted once across the measured projects, not once per project.
+remote_dev_project_disk_usage() (
+  local workspace="$1" mountinfo="${2:-/proc/self/mountinfo}"
+  local listing="" name="" project="" identity="" report="" status=0
+  local bytes="" path="" total="" available="" sorted="" human=""
+  local workspace_fd project_fd workspace_ref handle workspace_identity
+  local descriptor_limit
+  local -a projects=() paths=() skipped=() rows=() open_descriptors=()
+  local -A identities=() sizes=() project_paths=()
+
+  workspace="$(remote_dev_validate_workspace_root "$workspace")" || return $?
+  # The subshell owns the descriptors, including on cancellation. Follow
+  # their procfs links as intermediate components only, never project links.
+  workspace_identity="$(stat -c '%d:%i' -- "$workspace")" || return 1
+  exec {workspace_fd}< "$workspace/." || return 1
+  workspace_ref="/proc/self/fd/$workspace_fd/."
+  if [[ "$(stat -Lc '%d:%i' -- "$workspace_ref")" != "$workspace_identity" ]]; then
+    remote_dev_runtime_error "Project collection changed while opening it; disk usage is incomplete."
+    return 1
+  fi
+  listing="$(remote_dev_list_projects "$workspace" "$workspace_ref")" || return $?
+  if [[ "$(stat -c '%d:%i' -- "$workspace")" != "$workspace_identity" ]]; then
+    remote_dev_runtime_error "Project collection changed during enumeration; disk usage is incomplete."
+    return 1
+  fi
+  if [[ -n "$listing" ]]; then
+    mapfile -t projects <<<"$listing"
+  fi
+
+  # Reserve room for Bash, the measurement pipeline and directory traversal.
+  # Respect the inherited limit and keep the error at collection level.
+  descriptor_limit="$(ulimit -Sn)" || return 1
+  open_descriptors=(/proc/self/fd/[0-9]*)
+  if (( ${#projects[@]} > 0 )) && [[ "$descriptor_limit" != unlimited ]] \
+      && (( ${#projects[@]} + ${#open_descriptors[@]} + 12 > descriptor_limit )); then
+    remote_dev_runtime_error "Open descriptor limit is too low for this collection; disk usage is incomplete."
+    return 1
+  fi
+
+  printf 'Checking boundaries for %d project(s)...\n' "${#projects[@]}"
+  # A movable directory can carry a same-device mount between projects.
+  # Do not traverse any project if the workspace has nested mounts.
+  if ! remote_dev_assert_no_project_mounts "$workspace" "$mountinfo" --descendants-only 2>/dev/null; then
+    remote_dev_runtime_error "Cannot exclude a nested mount in the collection; disk usage is incomplete."
+    skipped=("${projects[@]}")
+    status=1
+  fi
+  for name in "${projects[@]}"; do
+    if (( status != 0 )); then
+      break
+    fi
+    if project="$(remote_dev_project_path "$workspace" "$name" 2>/dev/null)" \
+      && identity="$(stat -c '%d:%i' -- "$project" 2>/dev/null)" \
+      && remote_dev_assert_no_project_mounts "$project" "$mountinfo" 2>/dev/null \
+      && exec {project_fd}< "$workspace_ref/$name/."; then
+      if [[ -d "$project" && ! -L "$project" ]] \
+        && [[ "$(stat -Lc '%d:%i' -- "/proc/self/fd/$project_fd/." 2>/dev/null)" == "$identity" ]] \
+        && [[ "$(stat -c '%d:%i' -- "$project" 2>/dev/null)" == "$identity" ]]; then
+        handle="/proc/self/fd/$project_fd/."
+        paths+=("$handle")
+        project_paths["$handle"]="$project"
+        identities["$handle"]="$identity"
+      else
+        exec {project_fd}<&-
+        skipped+=("$name")
+      fi
+    else
+      skipped+=("$name")
+    fi
+  done
+
+  if (( ${#paths[@]} > 0 )); then
+    printf 'Measuring %d project(s); large projects can take time. Ctrl+C to cancel.\n' "${#paths[@]}"
+    # -P ignores symlinks in each tree, -x excludes other filesystems. The mountinfo
+    # guard also rejects same-device binds; concurrent host remounts cannot
+    # be made atomic by this shell helper.
+    report="$(printf '%s\0' "${paths[@]}" | LC_ALL=C du -s -B1 -P -x --total --files0-from=- 2>/dev/null)" || status=$?
+    if (( status == 130 )); then
+      return 130
+    fi
+    if (( status == 0 )); then
+      remote_dev_assert_no_project_mounts "$workspace" "$mountinfo" --descendants-only 2>/dev/null || status=1
+      for handle in "${paths[@]}"; do
+        project="${project_paths[$handle]}"
+        if [[ ! -d "$project" || -L "$project" ]] \
+          || [[ "$(stat -c '%d:%i' -- "$project" 2>/dev/null)" != "${identities[$handle]}" ]] \
+          || ! remote_dev_assert_no_project_mounts "$project" "$mountinfo" 2>/dev/null; then
+          status=1
+          break
+        fi
+      done
+    fi
+    if (( status == 0 )); then
+      # Match only the expected descriptors, then use the validated project names.
+      # Never present a partially read or malformed report as a complete one.
+      while IFS=$'\t' read -r bytes path; do
+        if [[ ! "$bytes" =~ ^[0-9]+$ ]]; then
+          status=1
+          break
+        elif [[ "$path" == total && -z "$total" ]]; then
+          total="$bytes"
+        elif [[ "$path" =~ ^/proc/self/fd/[0-9]+/\.$ && -n "${project_paths[$path]:-}" ]]; then
+          project="${project_paths[$path]}"
+          if [[ -n "${sizes[$project]:-}" ]]; then
+            status=1
+            break
+          fi
+          sizes["$project"]="$bytes"
+        else
+          status=1
+          break
+        fi
+      done <<<"$report"
+      if [[ -z "$total" ]] || (( ${#sizes[@]} != ${#paths[@]} )); then
+        status=1
+      fi
+    fi
+    if (( status != 0 )); then
+      echo 'Measurement incomplete: sizes are unknown (read error or project boundary changed).' >&2
+      for handle in "${paths[@]}"; do
+        project="${project_paths[$handle]}"
+        skipped+=("${project##*/}")
+      done
+      sizes=()
+      total=""
+    fi
+  elif (( status == 0 )); then
+    total=0
+  fi
+
+  printf '\n%-12s %s\n' 'Disk usage' 'Project'
+  for project in "${!sizes[@]}"; do
+    rows+=("${sizes[$project]}"$'\t'"${project##*/}")
+  done
+  if (( ${#rows[@]} > 0 )); then
+    sorted="$(printf '%s\n' "${rows[@]}" | LC_ALL=C sort -k1,1nr -k2,2)" || return $?
+    while IFS=$'\t' read -r bytes name; do
+      human="$(LC_ALL=C numfmt --to=iec-i --suffix=B "$bytes")" || return $?
+      printf '%-12s %s\n' "$human" "$name"
+    done <<<"$sorted"
+  fi
+  for name in "${skipped[@]}"; do
+    printf '%-12s %s\n' 'Unknown' "$name"
+  done
+  if (( ${#projects[@]} == 0 && status == 0 )); then
+    echo 'No projects available.'
+  fi
+
+  if (( ${#skipped[@]} == 0 && status == 0 )); then
+    human="$(LC_ALL=C numfmt --to=iec-i --suffix=B "$total")" || return $?
+    printf '\nTotal project usage: %s\n' "$human"
+  else
+    echo 'Total project usage: unknown (incomplete measurement)'
+    echo 'Unknown projects were not measured safely or could not be read.'
+    status=1
+  fi
+  if available="$(LC_ALL=C df -B1 --output=avail -- "$workspace_ref" 2>/dev/null)"; then
+    available="${available##*$'\n'}"
+    available="${available//[[:space:]]/}"
+    if [[ "$available" =~ ^[0-9]+$ ]] && human="$(LC_ALL=C numfmt --to=iec-i --suffix=B "$available")"; then
+      printf 'Filesystem available: %s\n' "$human"
+    else
+      echo 'Filesystem available: unknown'
+      status=1
+    fi
+  else
+    echo 'Filesystem available: unknown'
+    status=1
+  fi
+  echo 'Allocated bytes in this role workspace; shared hardlinks counted once. Not ZFS physical usage.'
+  return "$status"
+)
 
 remote_dev_delete_project() {
   local workspace="$1"
