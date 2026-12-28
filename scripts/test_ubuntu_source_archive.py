@@ -31,6 +31,16 @@ def retrieve(entries, manifests, *, unavailable=()):
 
 
 class ArchiveTests(unittest.TestCase):
+    def test_inventory_delta_includes_terms_without_version_change(self):
+        old = {"components": [{"id": "demo", "version": "1", "license": "MIT"}, {"id": "gone"}]}
+        new = {"components": [{"id": "demo", "version": "1", "license": "GPL-2.0-only"}, {"id": "new"}]}
+        self.assertEqual(module.inventory_delta(old, old), [])
+        delta = module.inventory_delta(old, new)
+        self.assertEqual([row["status"] for row in delta], ["changed", "removed", "added"])
+        self.assertEqual(delta[0]["fields"], {"license": ["MIT", "GPL-2.0-only"]})
+        with self.assertRaises(ValueError):
+            module.inventory_delta(old, {"components": old["components"] * 2})
+
     def test_direct_sources_and_legacy_tar_share_catalog(self):
         old = "ubuntu-files-" + "a" * 12
         new = "ubuntu-files-" + "b" * 12
