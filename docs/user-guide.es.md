@@ -57,6 +57,8 @@ Codex y Antigravity comparten una navegación compacta. Los rótulos del menú r
 
 Usa **MCP integrations → Playwright / Chromium → 3** para consultar sin red el bundle y el navegador. La revisión compatible sale del recibo inmutable. La ausencia del navegador se distingue de un fallo de integridad. Usa la instalación existente para la revisión exacta. Las revisiones anteriores permanecen separadas. En Codex, `remote-dev-codex-runtime available` consulta los metadatos oficiales a petición y muestra la versión candidata y el hash de GitHub sin instalarla.
 
+Usa **Manage → 6** para consultar la versión del proveedor. En Antigravity, `remote-dev-antigravity available` muestra la versión Linux AMD64 del manifiesto de Google. La consulta deja intacta la instalación. La acción de actualización conserva sus comprobaciones de compatibilidad e integridad.
+
 ## 2. Seleccionar, crear o borrar un proyecto
 
 Las sesiones gestionadas de Codex/Antigravity reciben automáticamente una breve [guía global del entorno Remote Dev](agent-guidance.es.md). Los defaults mecánicos, la guía global, las instrucciones más específicas del repositorio y MCP/plugins tienen responsabilidades separadas. La guía no es una frontera de seguridad y no activa `.venv` ni instala dependencias. La reconciliación automática de `run-codex` / `run-antigravity` ocurre solo antes de sesiones reales elegibles del agente; también puede reconciliarse explícitamente mediante `remote-dev-agent-guidance reconcile codex` o `remote-dev-agent-guidance reconcile antigravity`. Status y Doctor siguen siendo pasivos: no escriben estado ni imprimen instrucciones privadas.

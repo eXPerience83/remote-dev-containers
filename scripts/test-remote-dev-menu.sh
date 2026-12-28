@@ -183,7 +183,7 @@ case "${1:-}" in
     [[ "${2:-}" == --menu ]] || exit 2
     printf '%s\n' 'Codex: bundled 0.147.0'
     ;;
-  update|remove)
+  update|remove|available)
     printf '%s\n' "$1" >> "$REMOTE_DEV_MENU_RUNTIME_INVOCATIONS"
     ;;
   *) exit 2 ;;
@@ -501,6 +501,10 @@ run_menu __unset__ $'5\n0\n0\n' "$output"
 assert_file_lines "$runtime_invocations" 'cancelled manage menu'
 assert_hardening_count 0
 echo 'Codex Manage Back is nonmutating: OK'
+
+run_menu __unset__ $'5\n6\n\n0\n0\n' "$output"
+assert_file_lines "$runtime_invocations" 'read-only Codex version check' available
+assert_hardening_count 0
 
 # Projects now shows the shared 0 Back, but accepts the historical 4 as an alias.
 run_menu __unset__ $'3\n0\n0\n' "$output"
