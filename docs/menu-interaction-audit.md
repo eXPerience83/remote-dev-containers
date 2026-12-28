@@ -21,6 +21,7 @@ Scope: issue #357, follow-up to the **actual TrueNAS Edge screenshots** showing 
 | Main 5 Manage → 1 | Optional Codex update from official OpenAI release | AGY install **only if absent** | Native, provider-specific release and security checks; `y/N` vendor confirmation; harden on invocation |
 | Main 5 → 2 | Optional Codex runtime removal/fallback | AGY update **only if installed/damaged** | Native `y/N`; no dispatch when status unknown or operation unavailable |
 | Main 5 → 3 | Codex device-code sign-in | AGY native sign-in guidance only | Provider-specific; AGY screen does **not** log in or mutate state |
+| Main 5 → 6 | Check official release metadata | Check Google Linux AMD64 manifest | Explicit network query, no installation |
 | Main 5 → 0 Back | No mutation | Same | Return to main |
 | Main 6 MCP → 1 Context7 | Codex private manager | AGY private manager | Shared numbered submenu; specific credential ownership |
 | Context7 → 1 Status and recovery diagnosis | Offline `status` and `plan` | Same | No network, no OAuth/key reads beyond safe status; Enter to return |
