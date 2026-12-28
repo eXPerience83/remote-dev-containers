@@ -37,6 +37,8 @@ class RenovateOwnershipTests(unittest.TestCase):
                 self.assert_rejected(lambda cfg: cfg.update({key: value}))
         self.assert_rejected(lambda cfg: cfg["packageRules"][0].update(minimumReleaseAge="24 hours"))
         self.assert_rejected(lambda cfg: cfg["packageRules"][0].update(matchUpdateTypes=["digest"]))
+        self.assert_rejected(lambda cfg: cfg["packageRules"][0].update(minimumReleaseAgeBehaviour="timestamp-optional"))
+        self.assert_rejected(lambda cfg: cfg["packageRules"][0].update(internalChecksFilter="flexible"))
 
     def write_fixture_repo(self, root: Path) -> None:
         (root / "images/base").mkdir(parents=True)

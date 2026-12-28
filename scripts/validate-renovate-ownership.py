@@ -102,7 +102,9 @@ def validate_config(config: dict[str, Any]) -> None:
     age = [rule for rule in config.get("packageRules", []) if "minimumReleaseAge" in rule]
     require(len(age) == 1 and age[0].get("matchManagers") == EXPECTED_MANAGERS and
             age[0].get("matchUpdateTypes") == ["major", "minor", "patch"] and
-            age[0]["minimumReleaseAge"] == "72 hours", "ordinary version maturity policy changed")
+            age[0]["minimumReleaseAge"] == "72 hours" and
+            age[0].get("minimumReleaseAgeBehaviour") == "timestamp-required" and
+            age[0].get("internalChecksFilter") == "strict", "ordinary version maturity policy changed")
     require(config.get("enabledManagers") == EXPECTED_MANAGERS, "enabledManagers must contain only the approved managers")
 
     managers = config.get("customManagers")

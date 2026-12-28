@@ -53,7 +53,9 @@
       "description": "Allow three days for ordinary version releases with published timestamps",
       "matchManagers": ["dockerfile", "github-actions", "custom.regex"],
       "matchUpdateTypes": ["major", "minor", "patch"],
-      "minimumReleaseAge": "72 hours"
+      "minimumReleaseAge": "72 hours",
+      "minimumReleaseAgeBehaviour": "timestamp-required",
+      "internalChecksFilter": "strict"
     },
     {
       "description": "Deny native Dockerfile ownership unless a later repository rule explicitly allows it",
