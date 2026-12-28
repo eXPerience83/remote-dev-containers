@@ -190,6 +190,17 @@ class Tools(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Unsupported"):
             tools.project_version(project, "1.27.5")
 
+    def test_go_line_is_a_minimum_not_an_exact_pin(self):
+        project = self.scratch / "project"
+        project.mkdir()
+        (project / "go.mod").write_text("module example.org/test\ngo 1.27.4\n")
+        self.assertEqual(tools.project_version(project, "1.27.5"), "1.27.5")
+        (project / "go.work").write_text("go 1.27.5\n")
+        self.assertEqual(tools.project_version(project, "1.27.4"), "1.27.5")
+        (project / ".go-version").write_text("1.27.4\n")
+        with self.assertRaisesRegex(ValueError, "older"):
+            tools.project_version(project, "1.27.5")
+
     def test_platform_lock_and_provider_mismatch(self):
         for arch in ("x86_64", "aarch64"):
             with patch.object(tools.platform, "machine", return_value=arch):

@@ -71,6 +71,8 @@ remote-dev-tools update-all --yes
 
 Consultar versiones disponibles y adquirirlas requiere red. Go se ejecuta en el proyecto actual con `GOTOOLCHAIN=local`. La versión solicitada debe estar admitida e instalada. Se comprueban las declaraciones de módulo, workspace, `.go-version`, `.tool-versions` y mise sin ejecutar tareas del proyecto. Si `mise.lock` fija Go, el artefacto de la plataforma debe coincidir con el aprobado. Los conflictos y las versiones incompatibles detienen la operación. Las dependencias del proyecto pueden requerir su propio acceso a red.
 
+La directiva `go` de `go.mod` o `go.work` fija un mínimo. Si el proyecto no fija una versión exacta, se mantiene la activa cuando cumple ese mínimo. En caso contrario, la versión requerida debe estar ya instalada.
+
 Usa `update` para Go. La acción conjunta omite runtimes ausentes e informa de fallos individuales. `rollback` intercambia la versión activa y la anterior tras verificarlas. Un pin del proyecto puede seguir eligiendo la otra versión. `recover` verifica la copia anterior, aísla la copia activa dañada para inspeccionarla y reactiva la anterior. La siguiente actualización puede instalar una copia nueva. `clean` despeja la caché y restos identificados. Revisa los pines del proyecto antes de `remove VERSION`. Retirar la anterior elimina esa opción de vuelta atrás.
 
 El estado muestra los bytes asignados a la caché de Go y el tamaño verificado de cada versión. Reserva espacio para ambas versiones al actualizar. El piloto AMD64 usó unos 245 MB por versión, más la caché de compilación y la preparación temporal. Mantén el montaje ejecutable privado de cada rol y comprueba el espacio libre antes de instalar.

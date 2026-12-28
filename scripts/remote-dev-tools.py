@@ -185,7 +185,7 @@ def project_version(project, active):
                 require(len(fields) == 2, "Malformed Go declaration")
                 version = fields[1].removeprefix("go")
                 if fields[0] == "go":
-                    require(re.fullmatch(r"1\.27(?:\.\d+)?", version), "Unsupported Go line")
+                    require(re.fullmatch(r"1\.27(?:\.(?:0|[1-9][0-9]*))?", version), "Unsupported Go line")
                     if version.count(".") == 2:
                         minimum.append(version)
                 elif version != "default":
@@ -212,12 +212,14 @@ def project_version(project, active):
                 require(isinstance(tool, str), "Expected exact Go version in mise")
                 requested.add(tool)
     require(len(requested) <= 1, "Conflicting Go declarations")
-    if not requested and minimum:
-        requested.add(max(minimum, key=lambda x: int(x.split(".")[-1])))
     version = next(iter(requested), active)
     require(version in VERSIONS, "No admitted project Go version")
-    require(all(int(version.split(".")[-1]) >= int(item.split(".")[-1]) for item in minimum),
-            "Selected Go version is older than the project requirement")
+    if minimum:
+        required = max(minimum, key=lambda item: int(item.split(".")[-1]))
+        if int(version.split(".")[-1]) < int(required.split(".")[-1]):
+            require(not requested, "Selected Go version is older than the project requirement")
+            require(required in VERSIONS, "No admitted project Go version")
+            version = required
     return version
 
 
