@@ -69,7 +69,7 @@ remote-dev-tools plan
 remote-dev-tools update-all --yes
 ```
 
-Availability and acquisition need provider access. Go runs in the current project with `GOTOOLCHAIN=local`. Exact versions must be installed and admitted. The helper checks module, workspace, `.go-version`, `.tool-versions` and direct mise declarations without evaluating tasks. When `mise.lock` pins Go, its platform artifact must match the admitted lock. Conflicting or unsupported versions stop execution. Project dependencies may require network access.
+Availability and acquisition need provider access. Go runs in the current project with `GOTOOLCHAIN=local`. Exact versions must be installed and admitted. The helper checks module, workspace, `.go-version`, `.tool-versions` and direct mise declarations without evaluating tasks. From a nested package the helper also checks parent directories up to the repository or the project boundary in the workspace. When `mise.lock` pins Go, its platform artifact must match the admitted lock. Conflicting or unsupported versions stop execution. Project dependencies may require network access.
 
 The `go` directive in `go.mod` or `go.work` sets a minimum. Without an exact project pin, the active version stays in use if it meets that minimum. Otherwise the required version must already be installed.
 

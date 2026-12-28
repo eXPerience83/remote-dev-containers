@@ -211,6 +211,28 @@ class Tools(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Unsupported"):
             tools.project_version(project, "1.27.5")
 
+    def test_nested_package_respects_the_project_lock_and_workspace(self):
+        project = self.scratch / "project"
+        nested = project / "cmd" / "demo"
+        nested.mkdir(parents=True)
+        (self.scratch / ".go-version").write_text("1.27.5\n")
+        (project / "mise.lock").write_bytes((self.config / "1.27.4/mise.lock").read_bytes())
+        (project / "go.work").write_text("go 1.27.4\n")
+        with patch.dict(os.environ, {"WORKSPACE": str(self.scratch)}):
+            self.assertEqual(tools.project_version(nested, "1.27.5"), "1.27.4")
+            with patch.object(tools.subprocess, "run", self.fixture):
+                self.command("install", "1.27.4")
+            with patch.object(Path, "cwd", return_value=nested), \
+                    patch.object(tools.subprocess, "run", return_value=tools.subprocess.CompletedProcess([], 0)) as run:
+                self.command("go", "version")
+                self.assertEqual(run.call_args.kwargs["env"]["GOWORK"], str(project / "go.work"))
+                self.assertEqual(run.call_args.kwargs["env"]["GOTOOLCHAIN"], "local")
+            (nested / ".go-version").write_text("1.27.5\n")
+            with self.assertRaisesRegex(ValueError, "Conflicting"):
+                tools.project_version(nested, "1.27.5")
+            (nested / ".git").mkdir()
+            self.assertEqual(tools.project_version(nested, "1.27.4"), "1.27.5")
+
     def test_go_line_is_a_minimum_not_an_exact_pin(self):
         project = self.scratch / "project"
         project.mkdir()

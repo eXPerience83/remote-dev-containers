@@ -180,12 +180,28 @@ def activate(root, role, active, previous):
     Path(out.name).replace(root / "selection.json")
 
 
+def project_directories(project):
+    """Keep declarations within the selected project, including from a nested package."""
+    workspace = Path(os.environ.get("WORKSPACE", "/workspace"))
+    if not workspace.is_absolute() or workspace == Path("/") or not project.is_relative_to(workspace):
+        return [project]
+    folders = []
+    for folder in (project, *project.parents):
+        if folder == workspace:
+            break
+        folders.append(folder)
+        if (folder / ".git").exists() or (folder / ".git").is_symlink():
+            break
+    return folders or [project]
+
+
 def project_version(project, active):
     """Honor exact project selections. Never evaluate project mise configurations."""
     requested = set()
     minimum = []
-    for entry in ("go.work", "go.mod", ".go-version", ".tool-versions", "mise.toml", ".mise.toml", "mise.lock"):
-        path = project / entry
+    entries = ("go.work", "go.mod", ".go-version", ".tool-versions", "mise.toml", ".mise.toml", "mise.lock")
+    for path in (folder / name for folder in project_directories(project) for name in entries):
+        entry = path.name
         if not path.exists() and not path.is_symlink():
             continue
         data = read(path).decode()
@@ -244,8 +260,10 @@ def run_go(root, active, args):
     directory(cache, create=True)
     for subdir in ("build", "modules"):
         directory(cache / subdir, create=True)
+    workspace = next((str(folder / "go.work") for folder in project_directories(project)
+                      if (folder / "go.work").is_file()), "off")
     env = {"GOTOOLCHAIN": "local", "GOENV": "off", "GOROOT": str(tool),
-           "GOWORK": str(project / "go.work") if (project / "go.work").exists() else "off",
+           "GOWORK": workspace,
            "GOPATH": str(cache), "GOCACHE": str(cache / "build"), "GOMODCACHE": str(cache / "modules"),
            "PATH": f"{tool}/bin:/usr/bin:/bin", "TMPDIR": os.environ["TMPDIR"]}
     return subprocess.run([tool / "bin/go", *args], env=env, check=False).returncode

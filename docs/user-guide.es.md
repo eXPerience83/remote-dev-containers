@@ -69,7 +69,7 @@ remote-dev-tools plan
 remote-dev-tools update-all --yes
 ```
 
-Consultar versiones disponibles y adquirirlas requiere red. Go se ejecuta en el proyecto actual con `GOTOOLCHAIN=local`. La versión solicitada debe estar admitida e instalada. Se comprueban las declaraciones de módulo, workspace, `.go-version`, `.tool-versions` y mise sin ejecutar tareas del proyecto. Si `mise.lock` fija Go, el artefacto de la plataforma debe coincidir con el aprobado. Los conflictos y las versiones incompatibles detienen la operación. Las dependencias del proyecto pueden requerir su propio acceso a red.
+Consultar versiones disponibles y adquirirlas requiere red. Go se ejecuta en el proyecto actual con `GOTOOLCHAIN=local`. La versión solicitada debe estar admitida e instalada. Se comprueban las declaraciones de módulo, workspace, `.go-version`, `.tool-versions` y mise sin ejecutar tareas del proyecto. Desde un subdirectorio se revisan también los directorios superiores hasta el repositorio o el límite del proyecto en el workspace. Si `mise.lock` fija Go, el artefacto de la plataforma debe coincidir con el aprobado. Los conflictos y las versiones incompatibles detienen la operación. Las dependencias del proyecto pueden requerir su propio acceso a red.
 
 La directiva `go` de `go.mod` o `go.work` fija un mínimo. Si el proyecto no fija una versión exacta, se mantiene la activa cuando cumple ese mínimo. En caso contrario, la versión requerida debe estar ya instalada.
 
