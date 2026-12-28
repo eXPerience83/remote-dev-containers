@@ -94,6 +94,38 @@ class LifecycleApplyTests(unittest.TestCase):
                     batch_size=size, check_identity=identity)
         self.assertEqual(calls, [])
 
+    def test_changed_revision_or_new_run_stops_the_next_write_inside_a_batch(self):
+        plan, inventory, graph, root = fixture()
+        second = digest("second")
+        row = dict(plan["candidates"][0], version_id=124, digest=second, deletion_order=2)
+        plan["candidates"].append(row)
+        del plan["plan_sha256"]
+        cutoff = plan.pop("generated_at")
+        plan["plan_sha256"] = hashlib.sha256(json.dumps(plan, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        plan["generated_at"] = cutoff
+        inventory["remote-dev"][second] = dict(version_id=124, tags=tuple(row["tags"]))
+        actual = copy.deepcopy(inventory)
+        writes = []
+
+        def request(method, vid):
+            if method == "DELETE":
+                writes.append(vid)
+                del actual["remote-dev"][root if vid == 123 else second]
+                return 204
+            return 404
+
+        def quiet():
+            if writes:
+                raise ValueError("revision changed")
+
+        with self.assertRaisesRegex(ValueError, "revision changed"):
+            retirement.apply_lifecycle_batch(plan, plan["plan_sha256"], [123, 124], inventory, graph,
+                lambda: copy.deepcopy(actual), quiet, lambda: None, lambda _: True, request,
+                lambda _: True, batch_size=10, check_identity=lambda vid: next(
+                    (d, rec) for d, rec in actual["remote-dev"].items() if rec["version_id"] == vid))
+        self.assertEqual(writes, [123])
+        self.assertIn(second, actual["remote-dev"])
+
     def test_base_parent_and_child_are_retired_in_dependency_order(self):
         parent, child = digest('base-parent'), digest('base-child')
         rows = [dict(package='remote-dev-base', version_id=version_id, digest=d,

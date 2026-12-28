@@ -69,8 +69,12 @@ def assert_snapshot(expected, fresh):
             "inventory changed; stop and obtain a new preview")
 
 
-def check_orphans(read_json):
+def check_deadline():
     require(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()) < EXPIRES, "maintenance expired")
+
+
+def check_orphans(read_json):
+    check_deadline()
     for number, (workflow, path, event, branch, head, created) in ORPHANS.items():
         root = f"repos/{REPOSITORY}/actions/runs/{number}"
         run = read_json(["gh", "api", "--method", "GET", root], 30, "queued run GET")
@@ -92,9 +96,24 @@ def check_orphans(read_json):
                 and entry["state"] == "deleted", "historical dispatcher or worker is available")
 
 
-def quiet(read_json, revision, run_id):
+def check_live_refs(revision):
+    """Fetch both public refs together without spending the package job's REST quota."""
+    refs = {"refs/heads/main": MAIN_SHA, TEMP_REF: revision}
+    try:
+        result = subprocess.run(["git", "ls-remote", "--refs", f"https://github.com/{REPOSITORY}.git", *refs],
+                                capture_output=True, text=True, timeout=30, check=True)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ValueError("could not check live revisions") from exc
+    expected = sorted(f"{sha}\t{ref}" for ref, sha in refs.items())
+    require(sorted(result.stdout.splitlines()) == expected, "revision changed; new preview required")
+
+
+def quiet(read_json, revision, run_id, *, check_refs=None):
     """No other observed active repository runs; not a global registry lock."""
     def check_main():
+        if check_refs is not None:
+            check_refs(revision)
+            return
         for ref, sha in (("refs/heads/main", MAIN_SHA), (TEMP_REF, revision)):
             data = read_json(["gh", "api", "--hostname", "github.com", "--method", "GET",
                               f"repos/{REPOSITORY}/git/ref/{ref.removeprefix('refs/')}"], 30, "ref GET")
@@ -131,11 +150,18 @@ def quiet(read_json, revision, run_id):
 
 def check_window(read_json):
     """Recheck the recorded publisher states during the one-off maintenance window."""
-    for path in ("publish-edge-amd64.yml", "release-stable-amd64.yml", "publish-amd64.yml"):
-        info = read_json(["gh", "api", "--method", "GET",
-                          f"repos/{REPOSITORY}/actions/workflows/{path}"], 30, "publisher GET")
-        require(info["path"] == ".github/workflows/" + path
-                and info["state"] == "disabled_manually", "publisher is not paused")
+    data = read_json(["gh", "api", "--method", "GET",
+                      f"repos/{REPOSITORY}/actions/workflows?per_page=100"], 30, "publisher GET")
+    rows = data.get("workflows")
+    require(isinstance(rows, list) and len(rows) == data.get("total_count") <= 100,
+            "incomplete workflow inventory")
+    expected = {318911668: "publish-edge-amd64.yml", 436266769: "release-stable-amd64.yml",
+                318438492: "publish-amd64.yml"}
+    for workflow, path in expected.items():
+        matches = [row for row in rows if row["id"] == workflow or row["path"] == ".github/workflows/" + path]
+        require(len(matches) == 1 and matches[0]["id"] == workflow
+                and matches[0]["path"] == ".github/workflows/" + path
+                and matches[0]["state"] == "disabled_manually", "publisher is not paused")
 
 
 def protected_roots(records, pins):
@@ -342,7 +368,8 @@ def wait_for_request_budget(read_json, inventories, *, now=time.time, sleep=time
     No DELETE is attempted while the budget is insufficient.
     """
     pages = sum(len(records) // 100 + 1 for records in inventories.values())
-    required = 3 * pages + 150  # three inventories, quiet checks, readback and reserve
+    # Each batch has up to ten full writer checks, identity checks and readbacks.
+    required = 3 * pages + 210
     waited = False
     while True:
         data = read_json(["gh", "api", "--method", "GET", "rate_limit"], 30, "rate limit GET")
@@ -434,16 +461,17 @@ def apply_lifecycle_batch(plan, approved, selection, inventories, runtime_graph,
         # Each individual write still requires identity, referrer and absence checks.
         if not pending:
             wait_budget(expected)
-            check_quiet()
             require(fresh() == expected, "inventory changed before retirement")
         require(check_referrers(digest), "referrer evidence changed")
         if check_identity is None:
-            check_quiet()
             require(fresh() == expected, "inventory changed before retirement")
         else:
             require(check_identity(row["version_id"]) == (digest, record), "selection identity changed")
         if not check_candidate(row):
             continue
+        # Ref movement and new active runs must stop the very next write.
+        check_quiet()
+        check_deadline()
         require(request("DELETE", row["version_id"]) == 204, "retirement not confirmed; stop")
         report("DELETE HTTP 204", row)
         del expected[package][digest]

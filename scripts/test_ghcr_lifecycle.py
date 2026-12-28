@@ -84,6 +84,37 @@ def by_digest(plan, pkg):
 
 
 class GhcrLifecycleTests(unittest.TestCase):
+    def test_planner_distinguishes_ordinary_evidence_and_annotation_orphans(self):
+        orphan = digest("orphan")
+        missing = digest("absent-subject")
+        doc = att_manifest(missing)
+        del doc["subject"]
+        doc["annotations"] = {"vnd.docker.reference.digest": missing}
+        inventory = {pkg: [[{"id": 1, "name": orphan, "metadata": {"container": {"tags": []}}}]]
+                     for pkg in planner.PACKAGES}
+        with (mock.patch.object(planner, "fetch_releases", return_value=[]),
+              mock.patch.object(planner, "fetch_edge_runs", return_value=[]),
+              mock.patch.object(planner, "latest_published_main", return_value=None),
+              mock.patch.object(planner, "fetch_open_prs", return_value={}),
+              mock.patch.object(planner, "inspect_package_manifests", return_value=({orphan: doc}, "auth")),
+              mock.patch.object(planner, "fetch_referrers_for_package", return_value={orphan: "api-empty"}),
+              mock.patch.object(planner.graph, "get", return_value=(404, {}, b"")) as get,
+              mock.patch.object(planner, "classify_lifecycle", return_value={}) as classify):
+            planner.run_lifecycle_plan(inventory)
+            self.assertIsNone(classify.call_args.kwargs["extraordinary"])
+            planner.run_lifecycle_plan(inventory, extraordinary=True)
+            self.assertEqual(classify.call_args.kwargs["extraordinary"], retirement.MAIN_SHA)
+            self.assertEqual(classify.call_args.kwargs["missing_subjects"],
+                             {pkg: {missing} for pkg in planner.PACKAGES})
+            self.assertTrue(all(call.args[0].endswith(missing) for call in get.call_args_list))
+
+    def test_expired_window_refuses_the_actual_write(self):
+        with (mock.patch.object(retirement.time, "strftime", return_value=retirement.EXPIRES),
+              mock.patch.object(planner.subprocess, "run") as request):
+            with self.assertRaisesRegex(ValueError, "expired"):
+                planner.lifecycle_request("DELETE", 123)
+            request.assert_not_called()
+
     def test_extraordinary_preview_is_independent_of_the_normal_age_policy(self):
         names = [digest(str(n)) for n in range(5)]
         shas = [str(n) * 40 for n in range(4)]
@@ -673,6 +704,7 @@ class GhcrLifecycleTests(unittest.TestCase):
               mock.patch.object(planner, "inventory", side_effect=[pages, pages, pages2]),
               mock.patch.object(planner, "run_lifecycle_plan", return_value=(plan, {pkg: r1 for pkg in planner.PACKAGES}))):
             self.assertEqual(planner.main(), 1)
+            self.assertTrue(planner.run_lifecycle_plan.call_args.kwargs["extraordinary"])
 
     def test_determinism_csv_export_and_read_only_apply_block(self):
         d1 = digest("pr-old")

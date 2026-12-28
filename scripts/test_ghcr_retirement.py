@@ -190,12 +190,29 @@ class RetirementTests(unittest.TestCase):
 
     def test_window_rejects_reenabled_or_misidentified_publisher(self):
         def read(argv, *_):
-            return {"path": ".github/workflows/" + argv[-1].split("/")[-1],
-                    "state": "disabled_manually"}
+            files = {318911668: "publish-edge-amd64.yml", 436266769: "release-stable-amd64.yml",
+                     318438492: "publish-amd64.yml"}
+            return {"total_count": len(files), "workflows": [
+                {"id": key, "path": ".github/workflows/" + name, "state": "disabled_manually"}
+                for key, name in files.items()]}
         retirement.check_window(read)
-        for field, value in (("state", "active"), ("path", "other.yml")):
+        for field, value in (("state", "active"), ("path", "other.yml"), ("id", 1)):
             with self.subTest(field=field), self.assertRaises(ValueError):
-                retirement.check_window(lambda argv, *args: {**read(argv), field: value})
+                data = read([])
+                data["workflows"][0][field] = value
+                retirement.check_window(lambda *_: data)
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            retirement.check_window(lambda *_: {**read([]), "total_count": 101})
+
+    def test_live_ref_check_requires_both_exact_public_refs(self):
+        refs = f"{retirement.MAIN_SHA}\trefs/heads/main\n{self.revision}\t{retirement.TEMP_REF}\n"
+        with patch.object(retirement.subprocess, "run") as git:
+            git.return_value.stdout = refs
+            retirement.check_live_refs(self.revision)
+            for value in (refs.splitlines()[0], refs + refs, refs.replace(self.revision, "e" * 40)):
+                git.return_value.stdout = value
+                with self.assertRaisesRegex(ValueError, "revision changed"):
+                    retirement.check_live_refs(self.revision)
 
     def test_quiet_checks_main_and_active_runs(self):
         def read(argv, *_):
