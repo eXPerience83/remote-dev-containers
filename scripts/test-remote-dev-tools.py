@@ -114,6 +114,29 @@ class Tools(unittest.TestCase):
         self.command("remove", "1.27.5")
         self.assertIn("active: none", self.command("status"))
 
+    def test_preserve_foreign_files_and_report_cache_size(self):
+        with patch.object(tools.subprocess, "run", self.fixture):
+            self.command("install", "1.27.4")
+        cache = self.root / "cache"
+        cache.mkdir()
+        (cache / "build").mkdir()
+        self.assertRegex(self.command("status"), r"Go cache: \d+ allocated bytes")
+        unrelated = cache / "unrelated"
+        unrelated.write_text("keep")
+        with self.assertRaisesRegex(ValueError, "cache contents"):
+            self.command("clean")
+        self.assertTrue(unrelated.is_file())
+        bundle = self.root / "1.27.4"
+        (bundle / "unrelated").write_text("keep")
+        with self.assertRaisesRegex(ValueError, "Unexpected files"):
+            self.command("remove", "1.27.4")
+        self.assertTrue((bundle / "unrelated").is_file())
+        (bundle / "unrelated").unlink()
+        (bundle / "go").rename(self.scratch / "outside")
+        (bundle / "go").symlink_to(self.scratch / "outside")
+        with self.assertRaisesRegex(ValueError, "directory"):
+            self.command("status")
+
     def test_exact_project_selection_without_trust_or_mutation(self):
         project = self.scratch / "project"
         project.mkdir()
@@ -142,6 +165,24 @@ class Tools(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Unadmitted"):
             tools.locked_release("../other")
 
+    def test_admitted_metadata_changes_fail_without_installation(self):
+        release = {"stable": True, "version": "go1.27.5", "files": []}
+        filename, digest = tools.locked_release("1.27.5")
+        release["files"] = [{"filename": filename, "sha256": digest}]
+
+        class Reply(io.BytesIO):
+            url = "https://go.dev/dl/?mode=json"
+
+        def metadata(*args, **kwargs):
+            return Reply(tools.json.dumps([release]).encode())
+
+        with patch.object(tools.urllib.request, "urlopen", metadata):
+            self.assertIn("matches image lock", self.command("available"))
+            release["files"][0]["sha256"] = "0" * 64
+            with self.assertRaisesRegex(ValueError, "provider digest"):
+                self.command("available")
+        self.assertFalse(self.root.exists())
+
     def test_batch_is_explicit_and_never_installs_absent_agents(self):
         os.environ["REMOTE_DEV_ROLE"] = "antigravity"
         manager = "/usr/local/bin/remote-dev-antigravity"
@@ -157,6 +198,12 @@ class Tools(unittest.TestCase):
         with patch.object(tools.subprocess, "run", side_effect=[installed, failed]) as calls:
             self.assertEqual(tools.main(["update-all", "--yes"]), 1)
             self.assertEqual(calls.call_args.args[0], [manager, "update", "--yes"])
+
+    def test_combined_skips_inactive_codex_runtime(self):
+        inactive = tools.subprocess.CompletedProcess([], 0, "Codex runtime: 0.178.0 installed (bundled 0.179.0 active)\n")
+        with patch.object(tools.subprocess, "run", return_value=inactive) as calls:
+            self.assertIn("bundled version active", self.command("update-all", "--yes"))
+            self.assertEqual(calls.call_count, 1)
 
 
 if __name__ == "__main__":

@@ -73,6 +73,8 @@ Consultar versiones disponibles y adquirirlas requiere red. Go se ejecuta en el 
 
 Usa `update` para Go. La acción conjunta omite runtimes ausentes e informa de fallos individuales. `rollback` intercambia la versión activa y la anterior. Un pin del proyecto puede seguir eligiendo la otra versión. `recover` reactiva la copia anterior verificada tras un fallo. `clean` despeja la caché y restos identificados. Revisa los pines del proyecto antes de `remove VERSION`. Retirar la anterior elimina esa opción de vuelta atrás.
 
+El estado muestra los bytes asignados a la caché de Go y el tamaño verificado de cada versión. Reserva espacio para ambas versiones al actualizar. El piloto AMD64 usó unos 245 MB por versión, más la caché de compilación y la preparación temporal. Mantén el montaje ejecutable privado de cada rol y comprueba el espacio libre antes de instalar.
+
 Queda por comprobar en TrueNAS el montaje ejecutable, la persistencia tras recreación, la compilación sin red y la recuperación de cada rol.
 
 ## 2. Seleccionar, crear o borrar un proyecto

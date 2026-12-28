@@ -136,6 +136,8 @@ def verify(root, version):
     name, digest = locked_release(version)
     bundle = root / version
     directory(bundle)
+    require({file.name for file in bundle.iterdir()} == {"go", "receipt.json"},
+            "Unexpected files in the toolchain bundle")
     receipt = json.loads(read(bundle / "receipt.json"))
     require(receipt == {"version": version, "archive": name, "sha256": digest, **tree(bundle / "go")},
             "Toolchain integrity error; recovery required")
@@ -232,13 +234,16 @@ def update_all(root, role, active, *, apply):
     installed = re.fullmatch(re.escape(prefix) + r"\d+\.\d+\.\d+ \(.*\)", status.stdout.strip())
     absent = status.stdout.startswith("Codex: bundled ") if role == "codex" else (
         status.stdout.strip() == "Antigravity: not installed")
-    if role == "codex" and status.stdout.startswith("Codex runtime: damaged"):
-        installed = None
+    inactive = role == "codex" and re.fullmatch(
+        r"Codex runtime: \d+\.\d+\.\d+ installed \(bundled \d+\.\d+\.\d+ active\)", status.stdout.strip())
+    absent = absent or inactive
     failed = status.returncode != 0 or not (installed or absent)
     if failed:
         print(f"{role}: unavailable or damaged; inspect before retrying")
     elif installed:
         print(f"{role}: check for a compatible update through the existing manager")
+    elif inactive:
+        print("Codex: bundled version active; optional runtime skipped")
     else:
         print(f"{role}: optional runtime absent; skipped")
     if active and active != LATEST:
@@ -273,9 +278,12 @@ def operate(root, role, action, version, args):
         if active:
             require((root / active).is_dir(), "Active version missing; recovery required")
             print("Go update: " + ("current image choice" if active == LATEST else f"admitted {LATEST}"))
-        if (root / "cache").exists():
-            directory(root / "cache")
-            print(f"Go cache: {root / 'cache'}")
+        cache = root / "cache"
+        if cache.exists() or cache.is_symlink():
+            directory(cache)
+            size = subprocess.check_output(
+                ["/usr/bin/du", "-sxB1", "--", cache], text=True, timeout=30).split("\t", 1)[0]
+            print(f"Go cache: {int(size)} allocated bytes at {cache}")
         if any(root.glob(".install-*")):
             print("Incomplete staging detected; inspect before explicit cleanup")
         return 0
@@ -310,6 +318,9 @@ def operate(root, role, action, version, args):
         cache = root / "cache"
         if cache.exists() or cache.is_symlink():
             directory(cache)
+            require({d.name for d in cache.iterdir()} <= {"modules", "build"}, "Unexpected Go cache contents")
+            for entry in cache.iterdir():
+                directory(entry)
             shutil.rmtree(cache)
         for stage in root.glob(".install-*"):
             directory(stage)

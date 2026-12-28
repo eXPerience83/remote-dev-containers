@@ -73,6 +73,8 @@ Availability and acquisition need provider access. Go runs in the current projec
 
 Use `update` for Go alone. The combined action skips absent runtimes and reports individual failures. `rollback` swaps active and previous versions. A project pin can still select the other version. `recover` reactivates a verified previous copy after corruption. `clean` clears the tool's cache and identified staging remnants. Check project pins before `remove VERSION`. Removing the previous version discards that rollback option.
 
+The status command reports allocated Go cache bytes and verified toolchain sizes. Allow space for both versions during an update. The AMD64 pilot used about 245 MB per version, plus build cache and temporary staging. Keep the executable mount private to the role. Check its free space before acquisition.
+
 Verify executable storage, offline rebuilds and recovery across container recreation for both roles on TrueNAS before acceptance.
 
 ## 2. Select, create or delete a project
