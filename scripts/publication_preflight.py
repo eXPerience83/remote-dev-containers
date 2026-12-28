@@ -58,7 +58,7 @@ def validate(request, run, main, observed_images, observed_sha256, *, observed_p
             and run["actor"]["id"] == run["triggering_actor"]["id"] == OWNER
             and run["event"] == "workflow_dispatch" and run["head_branch"] == "main"
             and run["head_repository"]["full_name"] == "eXPerience83/" + REPOSITORY[request.consumer]
-            and run["path"] == ".github/workflows/" + workflow, "Invalid owner dispatch")
+            and run["path"].split("@")[0] == ".github/workflows/" + workflow, "Invalid owner dispatch")
     created = datetime.fromisoformat(run["created_at"])
     require(created.tzinfo and now.tzinfo and timedelta(0) <= now - created <= timedelta(hours=24),
             "Stale publication")
@@ -77,7 +77,9 @@ def validate(request, run, main, observed_images, observed_sha256, *, observed_p
                     for name, version in request.sources),
             "Expected exact, distinct source pairs")
     if request.consumer == "Remote" and request.channel == "stable":
-        require(accepted_edge == (request.revision, request.images), "Accepted Edge differs")
+        require(isinstance(accepted_edge, (list, tuple)) and len(accepted_edge) == 2
+                and accepted_edge[0] == request.revision and isinstance(accepted_edge[1], (list, tuple))
+                and tuple(accepted_edge[1]) == request.images, "Accepted Edge differs")
 
 
 def ubuntu_coverage(pairs, *, retrieve=None):

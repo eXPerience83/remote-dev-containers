@@ -124,6 +124,13 @@ class Preflight(TestCase):
             self.assess(request=req, run=run)
         self.assertEqual(self.assess(request=req, run=run, catalog=self.approved,
             accepted_edge=(req.revision, req.images))[0], "revalidate-all-publication-gates")
+        edge = json.loads(json.dumps((req.revision, req.images)))
+        run["path"] += "@refs/heads/main"
+        self.assertEqual(self.assess(request=req, run=run, catalog=self.approved,
+            accepted_edge=edge)[0], "revalidate-all-publication-gates")
+        edge[1].reverse()
+        with self.assertRaises(ValueError):
+            self.assess(request=req, run=run, catalog=self.approved, accepted_edge=edge)
 
     def test_debian_channels_cannot_request_app(self):
         for channel in ("edge", "beta", "stable"):
