@@ -84,6 +84,85 @@ def by_digest(plan, pkg):
 
 
 class GhcrLifecycleTests(unittest.TestCase):
+    def test_simulation_cannot_authorize_current_policy(self):
+        packages = {key: {} for key in lc.PACKAGES}
+        for arg in ({"model_external_confirmation": True}, {"legacy_publications": {"tag": "x"}},
+                    {"missing_subjects": {"remote-dev": {"missing"}}}):
+            with self.assertRaises(ValueError):
+                lc.classify_lifecycle(packages, packages, **arg)
+
+    def test_historical_tag_and_missing_subject_require_package_evidence(self):
+        pkg = lc.NEWS_PROPOSAL.runtime
+        old, artifact, root = digest("old"), digest("artifact"), digest("root")
+        subject = digest("missing")
+        records = {old: make_rec(1, old, ["sha-abcdef0"]), artifact: make_rec(2, artifact, []),
+                   root: make_rec(3, root, ["stable"])}
+        docs = {old: img_manifest([digest("layer")]), artifact: att_manifest(subject),
+                root: img_manifest([digest("stable")])}
+        args = dict(policy=lc.NEWS_PROPOSAL, pins={root}, now=NOW,
+                    referrers={pkg: {d: "api-and-fallback-unavailable" for d in records}},
+                    legacy_publications={"sha-abcdef0": "abcdef0" + "0" * 33},
+                    missing_subjects={pkg: {subject}})
+        result = lc.classify_lifecycle({pkg: records}, {pkg: docs}, **args)
+        self.assertEqual(len(result["candidates"]), 0)
+        result = lc.classify_lifecycle({pkg: records}, {pkg: docs}, **args, model_external_confirmation=True)
+        self.assertEqual({row["digest"] for row in result["candidates"]}, {old, artifact})
+        self.assertNotIn("plan_sha256", result)
+        self.assertFalse(result["base_retirement_scope"])
+        args["legacy_publications"] = {"sha-abcdef0": "a" * 40}
+        args["missing_subjects"] = {"other": {subject}}
+        result = lc.classify_lifecycle({pkg: records}, {pkg: docs}, **args, model_external_confirmation=True)
+        self.assertEqual(len(result["hold"]), 2)
+
+    def test_single_package_simulation_distinct_edges_and_exact_grace(self):
+        policy = lc.NEWS_PROPOSAL
+        pkg = policy.runtime
+        a, b, c, exact, later, no_date, orphan, beta = [digest(str(i)) for i in range(8)]
+        shas = ["a" * 40, "b" * 40, "c" * 40, "d" * 40]
+        runs = [{"head_sha": sha, "status": "completed", "conclusion": "success",
+                 "created_at": f"2026-12-0{i+1}T00:00:00Z"} for i, sha in enumerate(shas)]
+        records = {
+            a: make_rec(1, a, ["sha-" + shas[0]]),
+            b: make_rec(2, b, ["sha-" + shas[1]]),
+            c: make_rec(3, c, ["edge", "sha-" + shas[2], "sha-" + shas[3]]),
+            exact: make_rec(4, exact, [], "2026-12-22T12:00:00Z"),
+            later: make_rec(5, later, [], "2026-12-22T11:59:59Z"),
+            no_date: make_rec(6, no_date, [], "2026-12-21T00:00:00"),
+            orphan: make_rec(7, orphan, []),
+            beta: make_rec(8, beta, ["beta-0.3.0b1-" + "e" * 40]),
+        }
+        docs = {d: img_manifest([digest(d)]) for d in records}
+        docs[orphan] = att_manifest(digest("missing-subject"))
+        plan = lc.classify_lifecycle({pkg: records}, {pkg: docs}, edge_runs=runs,
+            referrers={pkg: {d: "api-empty" for d in records}}, now=NOW, policy=policy)
+        rows = by_digest(plan, pkg)
+        self.assertEqual({d for d in rows if rows[d]["status"] == lc.CANDIDATE}, {a, later})
+        self.assertEqual(rows[b]["reason"], "rollback-pin")
+        self.assertEqual(rows[exact]["reason"], "recent-version")
+        self.assertEqual(rows[no_date]["status"], lc.HOLD)
+        self.assertEqual(rows[orphan]["reason"], "unverified-orphan")
+        self.assertEqual(rows[beta]["reason"], "beta-release")
+        self.assertTrue(plan["simulation_only"])
+        self.assertNotIn("plan_sha256", plan)
+        self.assertEqual(plan["base_retirement_scope"], [])
+
+    def test_simulation_requires_pr_and_referrer_evidence(self):
+        pkg = lc.NEWS_PROPOSAL.runtime
+        a, b, c, d = (digest(name) for name in "abcd")
+        records = {
+            a: make_rec(1, a, ["candidate-pr-3-aaaaaaaaaaaa"]),
+            b: make_rec(2, b, ["candidate-pr-3-bbbbbbbbbbbb"], "2026-12-01T00:00:00Z"),
+            c: make_rec(3, c, ["candidate-pr-4-cccccccccccc"]),
+            d: make_rec(4, d, []),
+        }
+        docs = {k: img_manifest([digest(k)]) for k in records}
+        plan = lc.classify_lifecycle({pkg: records}, {pkg: docs}, policy=lc.NEWS_PROPOSAL,
+            referrers={pkg: {a: "api-empty", c: "api-empty", d: "api-and-fallback-unavailable"}},
+            prs={3: {"state": "open", "head": {"sha": "b" * 40}}}, pins={b}, now=NOW)
+        rows = by_digest(plan, pkg)
+        self.assertEqual([rows[k]["status"] for k in (a, b, c, d)],
+                         [lc.CANDIDATE, lc.PROTECTED, lc.HOLD, lc.HOLD])
+
     def test_any_open_pr_tag_protects_the_version(self):
         d = digest("multiple-pr-tags")
         records = {d: make_rec(1, d, ["candidate-pr-1-aaaaaaaaaaaa", "candidate-pr-2-bbbbbbbbbbbb"])}

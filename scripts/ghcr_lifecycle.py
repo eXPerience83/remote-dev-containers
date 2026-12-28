@@ -1,6 +1,7 @@
 """Deterministic lifecycle retention classifier and plan builder for GHCR."""
 
 import csv
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
@@ -16,6 +17,19 @@ CANDIDATE = "CANDIDATE"
 HOLD = "HOLD"
 
 PACKAGES = ("remote-dev-base", "remote-dev")
+
+
+@dataclass(frozen=True)
+class RetentionPolicy:
+    runtime: str
+    base: str | None
+    grace: timedelta
+    edge_count: int = 2
+
+
+CURRENT = RetentionPolicy("remote-dev", "remote-dev-base", timedelta(days=RETENTION_DAYS))
+REMOTE_PROPOSAL = RetentionPolicy("remote-dev", "remote-dev-base", timedelta(hours=24))
+NEWS_PROPOSAL = RetentionPolicy("news-bulletin-playlist", None, timedelta(hours=24))
 ABSENT_REFERRERS = {"api-empty", "fallback-empty"}
 # A double 404 needs the additional pin and observed-graph checks below.
 
@@ -323,9 +337,33 @@ def _classify_tagged_roots(
     edge_info,
     prs,
     pins,
+    policy,
+    legacy_publications,
 ):
     classifications = {}
-    aliases_map = CHANNEL_ALIASES[package]
+    aliases_map = CHANNEL_ALIASES[package if package == policy.base else "remote-dev"]
+    # Resolve distinct present digests, not separate runs or tags for one image.
+    by_sha = {tag[4:]: digest for digest, rec in records.items()
+              for tag in rec["tags"] if SHA_TAG_RE.fullmatch(tag)}
+    recent = []
+    for sha in reversed(edge_info):
+        digest = by_sha.get(sha)
+        if digest and digest not in recent:
+            recent.append(digest)
+            if len(recent) == policy.edge_count:
+                break
+    newest_pr = {}
+    for digest, rec in records.items():
+        for tag in rec["tags"]:
+            match = PR_CANDIDATE_TAG_RE.fullmatch(tag)
+            if policy != CURRENT and match and prs and int(match[1]) in prs:
+                number = int(match[1])
+                try:
+                    created = parse_iso_datetime(rec["created_at"])
+                except (KeyError, ValueError):
+                    _set_hold(classifications, digest, "missing-created-at")
+                    continue
+                newest_pr[number] = max(newest_pr.get(number, created), created)
 
     for digest, rec in sorted(records.items()):
         tags = rec["tags"]
@@ -341,22 +379,33 @@ def _classify_tagged_roots(
                 _set_protection(classifications, digest, "beta-release", ref=f"release:{tag}")
             elif STABLE_TAG_RE.fullmatch(tag) or BETA_TAG_RE.fullmatch(tag):
                 _set_protection(classifications, digest, "version-tag", ref=f"tag:{tag}")
-
-        if classifications.get(digest, {}).get("status") == PROTECTED:
-            continue
+            elif policy != CURRENT and re.fullmatch(r"beta-[0-9][A-Za-z0-9.]*-[0-9a-f]{40}", tag):
+                _set_protection(classifications, digest, "beta-release", ref=f"tag:{tag}")
+            elif (policy.runtime == NEWS_PROPOSAL.runtime and re.fullmatch(r"sha-[0-9a-f]{7}", tag)
+                  and re.fullmatch(r"[0-9a-f]{40}", legacy_publications.get(tag, ""))
+                  and legacy_publications[tag].startswith(tag[4:])):
+                # The historical container workflow used seven hex digits. Only
+                # a unique successful run resolves this tag; it was not Edge.
+                continue
+            elif policy != CURRENT and not (SHA_TAG_RE.fullmatch(tag) or PR_CANDIDATE_TAG_RE.fullmatch(tag)):
+                _set_hold(classifications, digest, "unknown-tag", ref=f"tag:{tag}")
 
         # Check Edge sha-<40hex> and PR candidate-pr-<n>-<sha> tags
         edge_shas = [m.group(1) for tag in tags if (m := SHA_TAG_RE.fullmatch(tag))]
         pr_nums = {int(m.group(1)) for tag in tags if (m := PR_CANDIDATE_TAG_RE.fullmatch(tag))}
 
+        if policy == CURRENT and classifications.get(digest, {}).get("status") == PROTECTED:
+            continue
         for sha in edge_shas:
             info = edge_info.get(sha)
-            if info and info["role"] in {"current-edge", "rollback-pin"}:
-                _set_protection(classifications, digest, info["role"], ref=f"edge:{sha}")
+            if info and (digest in recent if policy != CURRENT else info["role"] in {"current-edge", "rollback-pin"}):
+                reason = info["role"] if policy == CURRENT else ("current-edge" if digest == recent[0] else "rollback-pin")
+                _set_protection(classifications, digest, reason, ref=f"edge:{sha}")
+            elif not info and policy != CURRENT:
+                _set_hold(classifications, digest, "unverified-publication", ref=f"edge:{sha}")
 
-        if classifications.get(digest, {}).get("status") == PROTECTED:
+        if policy == CURRENT and classifications.get(digest, {}).get("status") == PROTECTED:
             continue
-
         # The publisher encodes the PR number. Open status is current evidence;
         # historical commit association is unnecessary for older candidates.
         if pr_nums and prs is None:
@@ -365,8 +414,22 @@ def _classify_tagged_roots(
         for pr_num in sorted(pr_nums):
             pr = prs.get(pr_num)
             if isinstance(pr, dict) and pr.get("state") == "open":
+                if policy != CURRENT:
+                    if not rec.get("created_at") or not pr.get("head", {}).get("sha"):
+                        _set_hold(classifications, digest, "unverified-pr-head", pr_number=pr_num)
+                        continue
+                    if not re.fullmatch(r"[0-9a-f]{40}", pr["head"]["sha"]):
+                        _set_hold(classifications, digest, "unverified-pr-head", pr_number=pr_num)
+                        continue
+                    if f"candidate-pr-{pr_num}-{pr['head']['sha'][:12]}" not in tags:
+                        if parse_iso_datetime(rec["created_at"]) < newest_pr[pr_num]:
+                            continue
+                        _set_hold(classifications, digest, "unverified-pr-head", pr_number=pr_num)
+                        continue
                 _set_protection(classifications, digest, "open-pr", ref=f"pr:{pr_num}")
                 classifications[digest]["pr_number"] = pr_num
+            elif policy != CURRENT and (not pr or pr.get("state") != "closed"):
+                _set_hold(classifications, digest, "unverified-pr-state", pr_number=pr_num)
 
     return classifications
 
@@ -538,6 +601,10 @@ def classify_lifecycle(
     latest_main_sha=None,
     now=None,
     revision="",
+    policy=CURRENT,
+    legacy_publications=None,
+    missing_subjects=None,
+    model_external_confirmation=False,
 ):
     """Classify all versions in both packages and build a deterministic retirement plan."""
     now_dt = parse_iso_datetime(now) if isinstance(now, str) else (now or datetime.now(timezone.utc))
@@ -549,9 +616,16 @@ def classify_lifecycle(
     stable_tags, beta_tags = _build_release_sets(releases)
     edge_info = _build_edge_timeline(edge_runs)
     pins_set = set(pins or ())
-    pins_confirmed = bool(pins_set) and pins_set <= set(inventories["remote-dev"])
+    runtime, base = policy.runtime, policy.base
+    if policy == CURRENT and (legacy_publications or missing_subjects or model_external_confirmation):
+        raise ValueError("Simulation evidence cannot authorize a live plan")
+    missing_subjects = missing_subjects or {}
+    packages = (runtime, base) if base else (runtime,)
+    if set(inventories) != set(packages) or set(manifests) != set(packages):
+        raise ValueError("inventory and manifest packages must match local policy")
+    pins_confirmed = bool(pins_set) and pins_set <= set(inventories[runtime])
     base_pins_confirmed = (pins_confirmed and base_pins is not None
-                           and set(base_pins) <= inventories["remote-dev-base"].keys())
+                           and base and set(base_pins) <= inventories[base].keys())
     referrers = referrers or {}
     graph_complete = graph_complete or {}
 
@@ -559,7 +633,7 @@ def classify_lifecycle(
     pkg_cls = {}
     pkg_complete = {}
 
-    for package in PACKAGES:
+    for package in packages:
         records = inventories[package]
         pkg_graphs[package] = _inspect_package_manifests(records, manifests.get(package, {}))
         pkg_complete[package] = bool(
@@ -572,8 +646,16 @@ def classify_lifecycle(
             beta_tags,
             edge_info,
             prs,
-            pins_set if package == "remote-dev" else set(base_pins or ()),
+            pins_set if package == runtime else set(base_pins or ()),
+            policy,
+            legacy_publications or {},
         )
+        if policy != CURRENT:
+            for digest, info in pkg_graphs[package]["details"].items():
+                if (info["subject"] and info["subject"] not in records
+                        and info["subject"] not in missing_subjects.get(package, ())):
+                    _set_hold(pkg_cls[package], digest, "unverified-orphan",
+                              ref="subject:" + info["subject"])
         # The latest successful main build is protected when a matching image
         # was published under its immutable source-SHA tag.
         if latest_main_sha and re.fullmatch(r"[0-9a-f]{40}", latest_main_sha):
@@ -588,11 +670,15 @@ def classify_lifecycle(
             except (TypeError, ValueError):
                 _set_hold(pkg_cls[package], digest, "missing-created-at")
                 continue
-            if now_dt - created <= timedelta(days=RETENTION_DAYS) and pkg_cls[package].get(digest, {}).get("status") != HOLD:
+            if policy != CURRENT and (created > now_dt or not re.search(r"(?:Z|[+-]\d\d:\d\d)$", rec["created_at"])):
+                _set_hold(pkg_cls[package], digest, "uncertain-created-at")
+                continue
+            if now_dt - created <= policy.grace and pkg_cls[package].get(digest, {}).get("status") != HOLD:
                 _set_protection(pkg_cls[package], digest, "recent-version")
             elif digest not in pkg_cls[package]:
                 pkg_cls[package][digest] = {
-                    "status": CANDIDATE, "reason": "older-than-30-days",
+                    "status": CANDIDATE, "reason": f"older-than-{policy.grace.days}-days"
+                    if policy.grace == CURRENT.grace else "older-than-24-hours",
                     "relevant_references": set(), "pr_number": None,
                     "lifecycle_event_at": None,
                 }
@@ -600,45 +686,46 @@ def classify_lifecycle(
 
     # Finalize Runtime first so any Runtime moved to HOLD still protects its Base
     _finalize_package_classifications(
-        "remote-dev",
-        inventories["remote-dev"],
-        pkg_graphs["remote-dev"],
-        pkg_cls["remote-dev"],
-        referrers.get("remote-dev", {}),
-        pkg_complete["remote-dev"],
-        runtime_graph_complete=pkg_complete["remote-dev"],
-        pins_confirmed=pins_confirmed,
+        runtime,
+        inventories[runtime],
+        pkg_graphs[runtime],
+        pkg_cls[runtime],
+        referrers.get(runtime, {}),
+        pkg_complete[runtime],
+        runtime_graph_complete=pkg_complete[runtime],
+        pins_confirmed=pins_confirmed and (policy == CURRENT or model_external_confirmation),
     )
-    _propagate_closure(inventories["remote-dev"], pkg_graphs["remote-dev"], pkg_cls["remote-dev"])
+    _propagate_closure(inventories[runtime], pkg_graphs[runtime], pkg_cls[runtime])
 
-    # Cross-package Runtime -> Base protection (after Runtime finalization & closure)
-    _protect_required_bases(
-        inventories["remote-dev"],
-        pkg_graphs["remote-dev"],
-        pkg_cls["remote-dev"],
-        inventories["remote-dev-base"],
-        pkg_graphs["remote-dev-base"],
-        pkg_cls["remote-dev-base"],
-        all_runtime_retained=all_runtime_retained,
-    )
-    _propagate_closure(
-        inventories["remote-dev-base"],
-        pkg_graphs["remote-dev-base"],
-        pkg_cls["remote-dev-base"],
-    )
+    if base:
+        # Cross-package Runtime -> Base protection (after Runtime finalization & closure)
+        _protect_required_bases(
+            inventories[runtime],
+            pkg_graphs[runtime],
+            pkg_cls[runtime],
+            inventories[base],
+            pkg_graphs[base],
+            pkg_cls[base],
+            all_runtime_retained=all_runtime_retained,
+        )
+        _propagate_closure(
+            inventories[base],
+            pkg_graphs[base],
+            pkg_cls[base],
+        )
 
-    # Finalize untagged objects & referrer checks for Base
-    _finalize_package_classifications(
-        "remote-dev-base",
-        inventories["remote-dev-base"],
-        pkg_graphs["remote-dev-base"],
-        pkg_cls["remote-dev-base"],
-        referrers.get("remote-dev-base", {}),
-        pkg_complete["remote-dev-base"],
-        runtime_graph_complete=pkg_complete["remote-dev"],
-        pins_confirmed=base_pins_confirmed,
-    )
-    _propagate_closure(inventories["remote-dev-base"], pkg_graphs["remote-dev-base"], pkg_cls["remote-dev-base"])
+        # Finalize untagged objects & referrer checks for Base
+        _finalize_package_classifications(
+            base,
+            inventories[base],
+            pkg_graphs[base],
+            pkg_cls[base],
+            referrers.get(base, {}),
+            pkg_complete[base],
+            runtime_graph_complete=pkg_complete[runtime],
+            pins_confirmed=base_pins_confirmed and (policy == CURRENT or model_external_confirmation),
+        )
+        _propagate_closure(inventories[base], pkg_graphs[base], pkg_cls[base])
 
     candidates_out = []
     protected_out = []
@@ -646,7 +733,7 @@ def classify_lifecycle(
     summary_by_package = {}
     order_counter = 1
 
-    for package in ("remote-dev", "remote-dev-base"):
+    for package in packages:
         records = inventories[package]
         p_graph = pkg_graphs[package]
         p_cls = pkg_cls[package]
@@ -707,7 +794,7 @@ def classify_lifecycle(
     # The reviewed plan includes the exact old Base identities that may become
     # eligible after Runtime retirement. HOLD and recent versions are excluded.
     base_scope = []
-    for row in candidates_out + protected_out:
+    for row in (candidates_out + protected_out if base and policy == CURRENT else []):
         # An uninspected manifest may conceal relationships to other objects,
         # so an incomplete original graph cannot authorize a Base scope.
         if not pkg_complete["remote-dev"] or not pkg_complete["remote-dev-base"]:
@@ -741,6 +828,12 @@ def classify_lifecycle(
         "protected": protected_out,
         "hold": hold_out,
     }
+    if policy != CURRENT:
+        # Simulations cannot supply an approval hash or a Base deletion scope.
+        canonical_payload["retention_policy"] = {"grace_hours": policy.grace // timedelta(hours=1),
+                                                  "edge_count": policy.edge_count}
+        return {**canonical_payload, "simulation_only": True, "generated_at": generated_at,
+                "hypothetical_external_confirmation": model_external_confirmation}
     plan_sha256 = hashlib.sha256(
         json.dumps(canonical_payload, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
