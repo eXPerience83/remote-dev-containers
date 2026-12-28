@@ -884,10 +884,15 @@ class CodexRuntimeTests(unittest.TestCase):
                     self.m.publish(self.package(root), asset, asset["url"])
                     replaced = self.m.state(full_hash=True)
                     self.assertNotEqual(initial["binary"], replaced["binary"])
-                    for expected in (initial, replaced):
-                        with self.assertRaisesRegex(self.m.ManagerError, "changed during update"):
-                            self.m.publish(self.package(root), asset, asset["url"], expected_runtime=expected)
-                        self.assertEqual(self.m.state(full_hash=True), replaced)
+                    newer = self.asset("0.149.0")
+                    package = self.package(root, newer["version"])
+                    with self.assertRaisesRegex(self.m.ManagerError, "changed during update"):
+                        self.m.publish(package, newer, newer["url"], expected_runtime=initial)
+                    with self.assertRaisesRegex(self.m.ManagerError, "changed during update"):
+                        self.m.publish(self.package(root), asset, asset["url"], expected_runtime=replaced)
+                    self.assertEqual(self.m.state(full_hash=True), replaced)
+                    self.m.publish(package, newer, newer["url"], expected_runtime=replaced)
+                    self.assertEqual(self.m.state(full_hash=True)["runtime"], "0.149.0")
                     self.m.remove_runtime(yes=True)
             self.assertEqual(bundled.read_bytes(), before)
             self.assertFalse((self.m.ROOT / "current").exists())
