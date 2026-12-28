@@ -60,7 +60,7 @@ Until multi-architecture runtime publication is supported, the generic channel t
 
 Use CI or local builds of the exact revision. The `dev` / `dev-amd64` and `candidate-pr-<PR>-<short-sha>` references are historical. Keep their digests and delivery evidence. PR comments no longer publish images.
 
-Historical selectors such as `dev-amd64` can stop resolving when obsolete candidates are retired. Before relying on a new pull or redeployment, verify the intended revision and switch to `REMOTE_DEV_IMAGE=ghcr.io/experience83/remote-dev:edge-amd64` for integrated experimental builds or pin a retained image with `ghcr.io/experience83/remote-dev@sha256:<digest>`.
+An existing `dev-amd64` selector stays on the last candidate. After verifying the intended revision, use `REMOTE_DEV_IMAGE=ghcr.io/experience83/remote-dev:edge-amd64` for integrated experimental builds or `ghcr.io/experience83/remote-dev@sha256:<digest>` to pin an exact image.
 
 ## Edge — integrated main
 

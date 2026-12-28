@@ -84,253 +84,6 @@ def by_digest(plan, pkg):
 
 
 class GhcrLifecycleTests(unittest.TestCase):
-    def test_missing_fixed_pin_stops_planning_before_registry_inspection(self):
-        records = [[{"id": 1, "name": digest("other"), "metadata": {"container": {"tags": []}}}]]
-        with mock.patch.object(planner, "fetch_releases") as releases:
-            with self.assertRaisesRegex(ValueError, "recorded Runtime pin missing"):
-                planner.run_lifecycle_plan({pkg: records for pkg in planner.PACKAGES})
-            releases.assert_not_called()
-
-    def test_truncated_edge_history_is_not_a_published_channel(self):
-        with mock.patch.object(planner, "read_json", return_value=[{"total_count": 1, "workflow_runs": []}]):
-            with self.assertRaisesRegex(ValueError, "incomplete"):
-                planner.fetch_edge_runs()
-
-    def test_explicit_pin_must_still_exist_before_registry_inspection(self):
-        records = [[{"id": 1, "name": digest("other"), "metadata": {"container": {"tags": []}}}]]
-        with (mock.patch.object(planner, "extra_pins", return_value={"remote-dev": {digest("pin")},
-                                                                     "remote-dev-base": set()}),
-              mock.patch.object(planner, "fetch_releases") as releases):
-            with self.assertRaisesRegex(ValueError, "extra pin missing"):
-                planner.run_lifecycle_plan({pkg: records for pkg in planner.PACKAGES}, simulation=True)
-            releases.assert_not_called()
-
-    def test_channel_review_keeps_distinct_edges_and_does_not_authorize_deletion(self):
-        runs = [dict(head_sha=str(i)*40, status="completed", conclusion="success",
-                     created_at=f"2026-12-0{i}T00:00:00Z") for i in range(1, 4)]
-        records = {digest(k): make_rec(i, digest(k), tags, "2026-12-22T00:00:00Z")
-                   for i, (k, tags) in enumerate((
-                       ("stable", ["v1.0.0"]), ("beta", ["v1.1.0-beta.1"]), ("latest", ["latest"]),
-                       ("old", ["sha-" + "1"*40, "dev"]), ("previous", ["sha-" + "2"*40]),
-                       ("edge", ["sha-" + "3"*40, "edge-amd64"]), ("child", [])), 1)}
-        docs = {d: img_manifest([digest("layer:" + d)]) for d in records}
-        docs[digest("previous")] = idx_manifest([digest("child")])
-        inventories = {pkg: records for pkg in lc.PACKAGES}
-        manifests = {pkg: docs for pkg in lc.PACKAGES}
-        refs = {pkg: dict.fromkeys(records, "api-and-fallback-unavailable") for pkg in lc.PACKAGES}
-        args = dict(inventories=inventories, manifests=manifests, referrers=refs, edge_runs=runs, now=NOW)
-        plan = lc.classify_lifecycle(**args, policy=lc.CHANNEL_REVIEW)
-        self.assertEqual({row["digest"] for row in plan["candidates"]}, {digest("old")})
-        self.assertEqual(len(plan["protected"]), 12)
-        self.assertTrue(plan["simulation_only"])
-        self.assertNotIn("plan_sha256", plan)
-        self.assertFalse(plan["base_retirement_scope"])
-        self.assertFalse(lc.classify_lifecycle(**args, policy=lc.REMOTE_PROPOSAL)["candidates"])
-        with self.assertRaises(ValueError):
-            lc.classify_lifecycle(**{**args, "edge_runs": runs[:2]}, policy=lc.CHANNEL_REVIEW)
-        with self.assertRaises(ValueError):
-            lc.classify_lifecycle(**args, policy=lc.CHANNEL_REVIEW, pins={digest("old")})
-        records[digest("old-pr")] = make_rec(8, digest("old-pr"), ["candidate-pr-3-aaaaaaaaaaaa"],
-                                              "2026-12-21T00:00:00Z")
-        records[digest("new-pr")] = make_rec(9, digest("new-pr"), ["candidate-pr-3-bbbbbbbbbbbb"],
-                                              "2026-12-22T00:00:00Z")
-        for key in ("old-pr", "new-pr"):
-            docs[digest(key)] = img_manifest([digest("layer:" + key)])
-            for pkg in lc.PACKAGES:
-                refs[pkg][digest(key)] = "api-and-fallback-unavailable"
-        pending = {3: {"state": "open", "head": {"sha": "b" * 40}}}
-        plan = lc.classify_lifecycle(**args, policy=lc.CHANNEL_REVIEW, prs=pending)
-        rows = by_digest(plan, "remote-dev")
-        self.assertEqual(rows[digest("old-pr")]["status"], lc.HOLD)
-        self.assertEqual(rows[digest("new-pr")]["status"], lc.PROTECTED)
-        incomplete = dict(records)
-        incomplete[digest("previous")] = make_rec(5, digest("previous"), [])
-        for policy in (lc.REMOTE_PROPOSAL, lc.CHANNEL_REVIEW):
-            with self.assertRaisesRegex(ValueError, "Unresolved recent successful Edge"):
-                lc.classify_lifecycle(**{**args, "inventories": {pkg: incomplete for pkg in lc.PACKAGES}},
-                                      policy=policy)
-
-    def test_weekly_simulation_checks_only_unlisted_subjects_and_rejects_auth_failures(self):
-        absent, present = digest("absent"), digest("present")
-        docs = {digest("a"): att_manifest(absent), digest("b"): att_manifest(absent),
-                digest("c"): att_manifest(present)}
-        args = ("remote-dev", {present: {}}, docs, "fixture")
-        with mock.patch.object(planner.graph, "get", return_value=(404, {}, b"")) as lookup:
-            self.assertEqual(planner.confirmed_missing_subjects(*args), {absent})
-            lookup.assert_called_once_with("/v2/experience83/remote-dev/manifests/" + absent,
-                                           "fixture", planner.graph.ACCEPT, repo="experience83/remote-dev")
-        with mock.patch.object(planner.graph, "get", side_effect=ValueError("registry HTTP 503")):
-            self.assertEqual(planner.confirmed_missing_subjects(*args), set())
-        with mock.patch.object(planner.graph, "get", side_effect=ValueError("registry auth HTTP 403")):
-            with self.assertRaisesRegex(ValueError, "403"):
-                planner.confirmed_missing_subjects(*args)
-
-    def test_weekly_simulation_cannot_issue_approval_or_use_a_changed_inventory(self):
-        revision = "f" * 40
-        runtime = "remote-dev"
-        base = "remote-dev-base"
-        pin = digest("pin")
-        pages = {runtime: [[{"id": 1, "name": pin, "metadata": {"container": {"tags": ["stable"]}},
-                             "created_at": "2026-01-01T00:00:00Z"}]],
-                 base: [[{"id": 2, "name": digest("base"), "metadata": {"container": {"tags": ["stable"]}},
-                          "created_at": "2026-01-01T00:00:00Z"}]]}
-        args = ["ghcr-cleanup-plan.py", "--runtime-reference-review", "--weekly-simulation",
-                "--evidence-revision", revision]
-        with (mock.patch.object(planner, "PRESERVED_RUNTIME_PINS", {pin}),
-              mock.patch.object(planner, "inventory", side_effect=lambda pkg: pages[pkg]),
-              mock.patch.object(planner, "fetch_open_prs", return_value={}),
-              mock.patch.object(planner, "fetch_releases", return_value=[]),
-              mock.patch.object(planner, "fetch_edge_runs", return_value=[]),
-              mock.patch.object(planner, "inspect_package_manifests",
-                                side_effect=lambda pkg, ids: ({d: img_manifest([]) for d in ids}, "fixture")),
-              mock.patch.object(planner, "fetch_referrers_for_package", return_value={}),
-              mock.patch.object(planner.subprocess, "run", return_value=mock.Mock(stdout=revision)),
-              mock.patch.object(planner, "write_plan_artifacts") as export,
-              mock.patch.object(planner, "lifecycle_request") as write,
-              mock.patch("builtins.print") as output,
-              mock.patch.object(sys, "argv", args)):
-            self.assertEqual(planner.main(), 0)
-            self.assertIn("Runtime", str(output.call_args))
-            self.assertNotIn("SHA256", str(output.call_args_list))
-            changed = [[dict(pages[runtime][0][0], id=3)]]
-            with mock.patch.object(planner, "inventory", side_effect=[pages[base], pages[runtime], pages[base], changed]):
-                self.assertEqual(planner.main(), 1)
-            for mode in ("--retirement-preview", "--retirement-apply"):
-                with mock.patch.object(sys, "argv", args + [mode]), self.assertRaises(SystemExit):
-                    planner.main()
-            export.assert_not_called()
-            write.assert_not_called()
-
-    def test_private_maintenance_evidence_uses_the_preview_plan_and_cannot_apply(self):
-        revision = "f" * 40
-        pages = {pkg: [[{"id": 1, "name": digest(pkg), "metadata": {"container": {"tags": []}}}]]
-                 for pkg in planner.PACKAGES}
-        inventories = {pkg: lc.parse_inventory_details(data)[0] for pkg, data in pages.items()}
-        plan = dict(revision=revision, plan_sha256="a" * 64, summary=dict.fromkeys(pages, {}),
-                    candidates=[], protected=[], hold=[])
-        with (tempfile.TemporaryDirectory() as temp,
-              mock.patch.object(planner.subprocess, "run", return_value=mock.Mock(stdout=revision)),
-              mock.patch.object(planner, "inventory", side_effect=pages.get),
-              mock.patch.object(planner, "quiet") as quiet,
-              mock.patch.object(planner, "maintenance_plan", return_value=(plan, inventories)) as preview,
-              mock.patch.object(planner, "lifecycle_request") as write,
-              mock.patch.object(planner.os, "umask"),
-              mock.patch("builtins.print")):
-            out = Path(temp, "review")
-            args = ["ghcr-cleanup-plan.py", "--runtime-reference-review", "--maintenance-evidence",
-                    "--evidence-revision", revision, "--output-dir", str(out)]
-            with mock.patch.object(sys, "argv", args):
-                self.assertEqual(planner.main(), 0)
-                self.assertEqual(json.loads((out / "retirement-plan.json").read_text()), plan)
-                with self.assertRaises(SystemExit):
-                    planner.main()
-            preview.assert_called_once_with(pages, revision)
-            self.assertEqual(quiet.call_args_list, [mock.call(planner.read_json, revision, 0)] * 2)
-            with mock.patch.object(sys, "argv", args + ["--retirement-apply"]), self.assertRaises(SystemExit):
-                planner.main()
-            write.assert_not_called()
-
-    def test_simulation_cannot_authorize_current_policy(self):
-        packages = {key: {} for key in lc.PACKAGES}
-        self.assertEqual(lc.REMOTE_PROPOSAL.grace, timedelta(days=30))
-        self.assertNotEqual(lc.REMOTE_PROPOSAL, lc.CURRENT)
-        proposal = lc.classify_lifecycle(packages, packages, policy=lc.REMOTE_PROPOSAL, now=NOW)
-        self.assertTrue(proposal["simulation_only"])
-        self.assertNotIn("plan_sha256", proposal)
-        for arg in ({"model_external_confirmation": True}, {"legacy_publications": {"tag": "x"}},
-                    {"missing_subjects": {"remote-dev": {"missing"}}}, {"partial_promotions": {"remote-dev": {"x"}}}):
-            with self.assertRaises(ValueError):
-                lc.classify_lifecycle(packages, packages, **arg)
-
-    def test_unreconciled_promotions_preserve_the_graph_even_with_external_confirmation(self):
-        pkg = lc.NEWS_PROPOSAL.runtime
-        root, child, other = (digest(k) for k in ("partial", "child", "unused"))
-        records = {d: make_rec(n, d, []) for n, d in enumerate((root, child, other), 1)}
-        docs = {root: idx_manifest([child]), child: img_manifest([]), other: img_manifest([])}
-        args = dict(policy=lc.NEWS_PROPOSAL, now=NOW, referrers={pkg: dict.fromkeys(records, "api-empty")},
-                    model_external_confirmation=True)
-        result = lc.classify_lifecycle({pkg: records}, {pkg: docs}, partial_promotions={pkg: {root}}, **args)
-        rows = by_digest(result, pkg)
-        self.assertEqual(rows[root]["status"], lc.HOLD)
-        self.assertEqual(rows[root]["reason"], "incomplete-promotion")
-        self.assertEqual(rows[child]["status"], lc.PROTECTED)
-        self.assertEqual(rows[other]["status"], lc.CANDIDATE)
-        for invalid in ({"other": {root}}, {pkg: {digest("absent")}}):
-            with self.assertRaises(ValueError):
-                lc.classify_lifecycle({pkg: records}, {pkg: docs}, partial_promotions=invalid, **args)
-
-    def test_historical_tag_and_missing_subject_require_package_evidence(self):
-        pkg = lc.NEWS_PROPOSAL.runtime
-        old, artifact, root = digest("old"), digest("artifact"), digest("root")
-        subject = digest("missing")
-        records = {old: make_rec(1, old, ["sha-abcdef0"]), artifact: make_rec(2, artifact, []),
-                   root: make_rec(3, root, ["stable"])}
-        docs = {old: img_manifest([digest("layer")]), artifact: att_manifest(subject),
-                root: img_manifest([digest("stable")])}
-        args = dict(policy=lc.NEWS_PROPOSAL, pins={root}, now=NOW,
-                    referrers={pkg: {d: "api-and-fallback-unavailable" for d in records}},
-                    legacy_publications={"sha-abcdef0": "abcdef0" + "0" * 33},
-                    missing_subjects={pkg: {subject}})
-        result = lc.classify_lifecycle({pkg: records}, {pkg: docs}, **args)
-        self.assertEqual(len(result["candidates"]), 0)
-        result = lc.classify_lifecycle({pkg: records}, {pkg: docs}, **args, model_external_confirmation=True)
-        self.assertEqual({row["digest"] for row in result["candidates"]}, {old, artifact})
-        self.assertNotIn("plan_sha256", result)
-        self.assertFalse(result["base_retirement_scope"])
-        args["legacy_publications"] = {"sha-abcdef0": "a" * 40}
-        args["missing_subjects"] = {"other": {subject}}
-        result = lc.classify_lifecycle({pkg: records}, {pkg: docs}, **args, model_external_confirmation=True)
-        self.assertEqual(len(result["hold"]), 2)
-
-    def test_single_package_simulation_distinct_edges_and_exact_grace(self):
-        policy = lc.NEWS_PROPOSAL
-        pkg = policy.runtime
-        a, b, c, exact, later, no_date, orphan, beta = [digest(str(i)) for i in range(8)]
-        shas = ["a" * 40, "b" * 40, "c" * 40, "d" * 40]
-        runs = [{"head_sha": sha, "status": "completed", "conclusion": "success",
-                 "created_at": f"2026-12-0{i+1}T00:00:00Z"} for i, sha in enumerate(shas)]
-        records = {
-            a: make_rec(1, a, ["sha-" + shas[0]]),
-            b: make_rec(2, b, ["sha-" + shas[1]]),
-            c: make_rec(3, c, ["edge", "sha-" + shas[2], "sha-" + shas[3]]),
-            exact: make_rec(4, exact, [], "2026-11-23T12:00:00Z"),
-            later: make_rec(5, later, [], "2026-11-23T11:59:59Z"),
-            no_date: make_rec(6, no_date, [], "2026-12-21T00:00:00"),
-            orphan: make_rec(7, orphan, []),
-            beta: make_rec(8, beta, ["beta-0.3.0b1-" + "e" * 40]),
-        }
-        docs = {d: img_manifest([digest(d)]) for d in records}
-        docs[orphan] = att_manifest(digest("missing-subject"))
-        plan = lc.classify_lifecycle({pkg: records}, {pkg: docs}, edge_runs=runs,
-            referrers={pkg: {d: "api-empty" for d in records}}, now=NOW, policy=policy)
-        rows = by_digest(plan, pkg)
-        self.assertEqual({d for d in rows if rows[d]["status"] == lc.CANDIDATE}, {a, later})
-        self.assertEqual(rows[b]["reason"], "rollback-pin")
-        self.assertEqual(rows[exact]["reason"], "recent-version")
-        self.assertEqual(rows[no_date]["status"], lc.HOLD)
-        self.assertEqual(rows[orphan]["reason"], "unverified-orphan")
-        self.assertEqual(rows[beta]["reason"], "beta-release")
-        self.assertTrue(plan["simulation_only"])
-        self.assertNotIn("plan_sha256", plan)
-        self.assertEqual(plan["base_retirement_scope"], [])
-
-    def test_simulation_requires_pr_and_referrer_evidence(self):
-        pkg = lc.NEWS_PROPOSAL.runtime
-        a, b, c, d = (digest(name) for name in "abcd")
-        records = {
-            a: make_rec(1, a, ["candidate-pr-3-aaaaaaaaaaaa"]),
-            b: make_rec(2, b, ["candidate-pr-3-bbbbbbbbbbbb"], "2026-12-01T00:00:00Z"),
-            c: make_rec(3, c, ["candidate-pr-4-cccccccccccc"]),
-            d: make_rec(4, d, []),
-        }
-        docs = {k: img_manifest([digest(k)]) for k in records}
-        plan = lc.classify_lifecycle({pkg: records}, {pkg: docs}, policy=lc.NEWS_PROPOSAL,
-            referrers={pkg: {a: "api-empty", c: "api-empty", d: "api-and-fallback-unavailable"}},
-            prs={3: {"state": "open", "head": {"sha": "b" * 40}}}, pins={b}, now=NOW)
-        rows = by_digest(plan, pkg)
-        self.assertEqual([rows[k]["status"] for k in (a, b, c, d)],
-                         [lc.CANDIDATE, lc.PROTECTED, lc.HOLD, lc.HOLD])
-
     def test_any_open_pr_tag_protects_the_version(self):
         d = digest("multiple-pr-tags")
         records = {d: make_rec(1, d, ["candidate-pr-1-aaaaaaaaaaaa", "candidate-pr-2-bbbbbbbbbbbb"])}
@@ -514,7 +267,6 @@ class GhcrLifecycleTests(unittest.TestCase):
         self.assertEqual(by_digest(after, 'remote-dev-base')[base]['reason'], 'required-base-image')
         self.assertEqual(after['base_runtime_policy'], 'all-survivors')
 
-    @mock.patch.object(retirement, "check_deadline", new=lambda: None)
     def test_subject_reference_does_not_create_retirement_cycle(self):
         subject, att = digest('candidate-subject'), digest('candidate-attestation')
         records = {subject: make_rec(1, subject, []), att: make_rec(2, att, [])}
@@ -681,9 +433,9 @@ class GhcrLifecycleTests(unittest.TestCase):
 
         inventories = {
             "remote-dev-base": {
-                d_base_idx: make_rec(101, d_base_idx, []),
+                d_base_idx: make_rec(101, d_base_idx, ["sha-" + "1" * 40]),
                 d_base_child: make_rec(102, d_base_child, []),
-                d_base_exp_idx: make_rec(103, d_base_exp_idx, []),
+                d_base_exp_idx: make_rec(103, d_base_exp_idx, ["sha-" + "2" * 40]),
                 d_base_exp_child: make_rec(104, d_base_exp_child, []),
             },
             "remote-dev": {
@@ -822,7 +574,7 @@ class GhcrLifecycleTests(unittest.TestCase):
         self.assertEqual(by_digest(plan, "remote-dev")[old]["status"], lc.CANDIDATE)
         self.assertEqual(by_digest(plan, "remote-dev")[current]["status"], lc.PROTECTED)
 
-    def test_two_distinct_present_edges_survive_regardless_of_age(self):
+    def test_old_sha_tag_uses_age(self):
         old, current = digest("old-tagged-rebuild"), digest("current")
         sha, later = "a" * 40, "b" * 40
         records = {old: make_rec(1, old, ["sha-" + sha]),
@@ -837,7 +589,7 @@ class GhcrLifecycleTests(unittest.TestCase):
         plan = lc.classify_lifecycle({"remote-dev": records, "remote-dev-base": {}},
                                      {"remote-dev": docs, "remote-dev-base": {}},
                                      referrers={"remote-dev": {old: "api-empty"}}, edge_runs=runs, now=NOW)
-        self.assertEqual(by_digest(plan, "remote-dev")[old]["reason"], "rollback-pin")
+        self.assertEqual(by_digest(plan, "remote-dev")[old]["reason"], "older-than-30-days")
 
     def test_closed_pr_without_commit_history_and_unconfirmed_referrers(self):
         pr, orphan = digest("unverified-pr"), digest("unverified-referrers")
@@ -864,27 +616,6 @@ class GhcrLifecycleTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             lc.parse_inventory_details([[{"id": i, "name": digest(str(i)), "metadata": {"container": {"tags": []}}} for i in range(1, 102)]])
 
-    def test_manual_plan_is_bound_to_both_revisions_and_does_not_expand_base(self):
-        manual = "a" * 40
-        rows = [{"package": "remote-dev-base", "version_id": 1, "digest": digest("base")},
-                {"package": "remote-dev", "version_id": 2, "digest": digest("runtime")}]
-        plan = dict(simulation_only=True, revision=manual, base_retirement_scope=[],
-                    retention_policy={"grace_hours": None, "edge_count": 2}, candidates=rows,
-                    hypothetical_external_confirmation=False, summary={pkg: {"graph_complete": True}
-                                                                          for pkg in planner.PACKAGES})
-        with mock.patch.object(planner, "run_lifecycle_plan",
-                               side_effect=lambda *a, **k: (dict(plan, retention_policy=plan["retention_policy"].copy()),
-                                                            {}, {}, {}, {})):
-            approved, *_ = planner.maintenance_plan({}, manual)
-            self.assertEqual(approved["retention_policy"]["main"], retirement.MAIN_SHA)
-            self.assertEqual(approved["base_retirement_scope"], [{"version_id": 1, "digest": digest("base")}])
-            self.assertNotIn("plan_sha256", plan)
-            with self.assertRaises(ValueError):
-                planner.maintenance_plan({}, "b" * 40)
-            plan["retention_policy"]["grace_hours"] = 720
-            with self.assertRaises(ValueError):
-                planner.maintenance_plan({}, manual)
-
     def test_inventory_drift_and_ghost_run_state_change_stop(self):
         orphan = 47900148398
         def fake_read_json(argv, timeout, label):
@@ -907,7 +638,7 @@ class GhcrLifecycleTests(unittest.TestCase):
               mock.patch.object(planner, "owner_context", return_value="a" * 40),
               mock.patch.object(planner, "quiet"),
               mock.patch.object(planner, "inventory", side_effect=[pages, pages, pages2]),
-              mock.patch.object(planner, "maintenance_plan", return_value=(plan, {pkg: r1 for pkg in planner.PACKAGES}))):
+              mock.patch.object(planner, "run_lifecycle_plan", return_value=(plan, {pkg: r1 for pkg in planner.PACKAGES}))):
             self.assertEqual(planner.main(), 1)
 
     def test_determinism_csv_export_and_read_only_apply_block(self):
@@ -953,7 +684,7 @@ class GhcrLifecycleTests(unittest.TestCase):
                 d_rt_hold: make_rec(2, d_rt_hold, ["candidate-pr-55-abcdabcdabcd"]),
             },
             "remote-dev-base": {
-                d_base_req: make_rec(3, d_base_req, []),
+                d_base_req: make_rec(3, d_base_req, ["sha-" + "e" * 40]),
             },
         }
         manifests = {

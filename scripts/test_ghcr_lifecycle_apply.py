@@ -30,11 +30,6 @@ def fixture():
 
 
 class LifecycleApplyTests(unittest.TestCase):
-    def setUp(self):
-        clock = patch.object(retirement.time, "strftime", return_value="2026-12-28T12:00:00Z")
-        clock.start()
-        self.addCleanup(clock.stop)
-
     def test_quota_waits_for_reset_and_rechecks_before_continuing(self):
         states = iter([{"resources": {"core": {"remaining": 1, "limit": 5000, "reset": 110}}},
                        {"resources": {"core": {"remaining": 5000, "limit": 5000, "reset": 3700}}}])
@@ -87,88 +82,6 @@ class LifecycleApplyTests(unittest.TestCase):
         self.assertEqual(phases, [('DELETE HTTP 204', 123), ('verified absent', 123)])
         self.assertEqual(actual['remote-dev-base'], original['remote-dev-base'])
 
-    def test_batched_readback_rejects_identity_change_and_requires_a_bound(self):
-        plan, inventory, graph, root = fixture()
-        calls = []
-        for size, identity in ((11, lambda vid: None), (2, None),
-                               (2, lambda vid: (digest("changed"), inventory["remote-dev"][root]))):
-            with self.subTest(size=size), self.assertRaises(ValueError):
-                retirement.apply_lifecycle_batch(plan, plan["plan_sha256"], [123], inventory, graph,
-                    lambda: copy.deepcopy(inventory), lambda: None, lambda: None,
-                    lambda _: True, lambda *args: calls.append(args), lambda _: True,
-                    batch_size=size, check_identity=identity)
-        self.assertEqual(calls, [])
-
-    def test_changed_revision_or_new_run_stops_the_next_write_inside_a_batch(self):
-        self.assert_batch_stops_after_first_write("revision changed")
-
-    def test_unavailable_survivor_stops_the_next_write_inside_a_batch(self):
-        self.assert_batch_stops_after_first_write("protected manifest unavailable")
-
-    def assert_batch_stops_after_first_write(self, failure):
-        plan, inventory, graph, root = fixture()
-        second = digest("second")
-        row = dict(plan["candidates"][0], version_id=124, digest=second, deletion_order=2)
-        plan["candidates"].append(row)
-        del plan["plan_sha256"]
-        cutoff = plan.pop("generated_at")
-        plan["plan_sha256"] = hashlib.sha256(json.dumps(plan, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-        plan["generated_at"] = cutoff
-        inventory["remote-dev"][second] = dict(version_id=124, tags=tuple(row["tags"]))
-        actual = copy.deepcopy(inventory)
-        writes = []
-
-        def request(method, vid):
-            if method == "DELETE":
-                writes.append(vid)
-                del actual["remote-dev"][root if vid == 123 else second]
-                return 204
-            return 404
-
-        def quiet():
-            if writes and failure == "revision changed":
-                raise ValueError("revision changed")
-
-        reconciled = []
-        def verify_survivors():
-            reconciled.append(set(actual["remote-dev"]))
-            if len(reconciled) == 2 and failure == "protected manifest unavailable":
-                raise ValueError(failure)
-
-        budgets = []
-        with self.assertRaisesRegex(ValueError, failure):
-            retirement.apply_lifecycle_batch(plan, plan["plan_sha256"], [123, 124], inventory, graph,
-                lambda: copy.deepcopy(actual), quiet, verify_survivors,
-                lambda _: True, request, lambda _: True, batch_size=10,
-                wait_budget=lambda current: budgets.append(set(current["remote-dev"])),
-                check_identity=lambda vid: next(
-                    (d, rec) for d, rec in actual["remote-dev"].items() if rec["version_id"] == vid))
-        self.assertEqual(writes, [123])
-        self.assertIn(second, actual["remote-dev"])
-        self.assertEqual(reconciled, [{root, second}, {second}, {second}])
-        expected_budgets = [{root, second}, {root, second}]
-        if failure == "revision changed":
-            expected_budgets.append({second})
-        self.assertEqual(budgets, expected_budgets)
-
-    def test_pr_reopened_during_writer_check_skips_the_write(self):
-        plan, inventory, graph, root = fixture()
-        checks = []
-        requests = []
-
-        def quiet():
-            checks.append("writers")
-
-        def eligible(row):
-            return len(checks) < 2
-
-        retirement.apply_lifecycle_batch(plan, plan["plan_sha256"], [123], inventory, graph,
-            lambda: copy.deepcopy(inventory), quiet, lambda: None, lambda _: True,
-            lambda *args: requests.append(args), lambda _: True, check_candidate=eligible)
-        self.assertGreaterEqual(len(checks), 2)
-        self.assertFalse(requests)
-        self.assertIn(root, inventory["remote-dev"])
-
     def test_base_parent_and_child_are_retired_in_dependency_order(self):
         parent, child = digest('base-parent'), digest('base-child')
         rows = [dict(package='remote-dev-base', version_id=version_id, digest=d,
@@ -194,9 +107,7 @@ class LifecycleApplyTests(unittest.TestCase):
             return 404
         retirement.apply_lifecycle_batch(plan, plan['plan_sha256'], [201, 200], inventory,
             dependencies, lambda: copy.deepcopy(actual), lambda: None, lambda: None,
-            lambda _: True, request, lambda _: True, package='remote-dev-base',
-            batch_size=10, check_identity=lambda vid: next(
-                (d, rec) for d, rec in actual['remote-dev-base'].items() if rec['version_id'] == vid))
+            lambda _: True, request, lambda _: True, package='remote-dev-base')
         self.assertEqual(calls, [('DELETE', 200), ('GET', 200), ('DELETE', 201), ('GET', 201)])
 
     def test_reopened_pr_and_its_child_are_skipped_independently(self):

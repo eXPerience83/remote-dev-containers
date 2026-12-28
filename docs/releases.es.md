@@ -60,7 +60,7 @@ Mientras no exista publicación runtime multi-arquitectura, los tags genéricos 
 
 Utiliza CI o builds locales de la revisión exacta. Las referencias `dev` / `dev-amd64` y `candidate-pr-<PR>-<short-sha>` son históricas. Conserva los digests y las evidencias de entrega. Los comentarios de PR ya no publican imágenes.
 
-Los selectores históricos como `dev-amd64` pueden dejar de resolver al retirar candidatos obsoletos. Antes de volver a descargar o desplegar, verifica la revisión prevista y cambia a `REMOTE_DEV_IMAGE=ghcr.io/experience83/remote-dev:edge-amd64` para builds experimentales integrados o fija una imagen conservada con `ghcr.io/experience83/remote-dev@sha256:<digest>`.
+Un selector `dev-amd64` existente seguirá apuntando al último candidato. Tras verificar la revisión prevista, utiliza `REMOTE_DEV_IMAGE=ghcr.io/experience83/remote-dev:edge-amd64` para builds experimentales integrados o `ghcr.io/experience83/remote-dev@sha256:<digest>` para fijar una imagen exacta.
 
 ## Edge — main integrado
 
