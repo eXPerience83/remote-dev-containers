@@ -414,8 +414,12 @@ remote_dev_list_projects() (
 
   # Only disk usage needs proof that enumeration succeeded. Preserve the menu's
   # existing named creation path when the workspace is searchable but unlistable.
-  if [[ "${2:-}" == --complete ]]; then
-    find -P "$workspace" -mindepth 1 -maxdepth 1 -type d -print0
+  if [[ -n "${2:-}" ]]; then
+    if [[ ! "$2" =~ ^/proc/self/fd/[0-9]+/\.$ || ! "$workspace" -ef "$2" ]]; then
+      remote_dev_runtime_error "Project collection descriptor does not match the validated workspace."
+      return 2
+    fi
+    find -P "$2" -mindepth 1 -maxdepth 1 -type d -print0
   else
     for path in "$workspace"/*; do
       [[ -d "$path" && ! -L "$path" ]] || continue
@@ -581,8 +585,15 @@ remote_dev_project_disk_usage() (
   workspace_identity="$(stat -c '%d:%i' -- "$workspace")" || return 1
   exec {workspace_fd}< "$workspace/." || return 1
   workspace_ref="/proc/self/fd/$workspace_fd/."
-  [[ "$(stat -Lc '%d:%i' -- "$workspace_ref")" == "$workspace_identity" ]] || return 1
-  listing="$(remote_dev_list_projects "$workspace" --complete)" || return $?
+  if [[ "$(stat -Lc '%d:%i' -- "$workspace_ref")" != "$workspace_identity" ]]; then
+    remote_dev_runtime_error "Project collection changed while opening it; disk usage is incomplete."
+    return 1
+  fi
+  listing="$(remote_dev_list_projects "$workspace" "$workspace_ref")" || return $?
+  if [[ "$(stat -c '%d:%i' -- "$workspace")" != "$workspace_identity" ]]; then
+    remote_dev_runtime_error "Project collection changed during enumeration; disk usage is incomplete."
+    return 1
+  fi
   if [[ -n "$listing" ]]; then
     mapfile -t projects <<<"$listing"
   fi
