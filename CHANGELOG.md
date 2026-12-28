@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- Show allocated disk usage per project and filesystem availability in both Projects menus. Count shared hardlinks once and withhold the total if a scan is incomplete (#466).
 - Show the offline tool inventory in both agent Manage menus and with `remote-dev-version --tools` (#393).
 - Report compatible Chromium and installed browser status offline, and query the latest Codex package metadata explicitly (#500).
 
