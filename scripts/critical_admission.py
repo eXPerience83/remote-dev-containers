@@ -23,7 +23,8 @@ def decision(comment, digest, now, *, after=None):
     """Match the original, unedited owner comment and use UTC with an exclusive expiry."""
     user = comment["user"]
     match = DECISION.fullmatch(comment["body"])
-    if (user.get("id") != OWNER_ID or user.get("login") != OWNER or user.get("type") != "User"
+    if (not isinstance(user, dict) or user.get("id") != OWNER_ID
+            or user.get("login") != OWNER or user.get("type") != "User"
             or comment.get("author_association") != "OWNER" or not match or match[1] != digest
             or not match[3].strip() or comment["created_at"] != comment["updated_at"]):
         raise ValueError("An exact, justified owner decision is required")

@@ -273,7 +273,7 @@ def test_expiring_image_admission():
                                ("GITHUB_ACTOR_ID", "0"), ("GITHUB_REF", "refs/heads/other")):
                 with patch.dict(os.environ, {key: value}):
                     rejected(run)
-            for changed in ({"user": {**comment["user"], "id": 0}}, {"updated_at": expiry},
+            for changed in ({"user": None}, {"user": {**comment["user"], "id": 0}}, {"updated_at": expiry},
                             {"body": comment["body"] + "."}, {"issue_url": "other"}):
                 read.return_value = {**comment, **changed}
                 rejected(run)
