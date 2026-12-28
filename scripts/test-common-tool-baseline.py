@@ -125,6 +125,11 @@ class CommonBaselineTests(unittest.TestCase):
                 self.assertIn("unknown (offline)", result.stdout)
                 self.assertEqual("remote-dev-codex-runtime" in result.stdout, role == "codex")
                 self.assertEqual("remote-dev-antigravity" in result.stdout, role == "antigravity")
+                self.assertIn("Playwright MCP: local npm bundle", result.stdout)
+                self.assertEqual("OpenAI Developer Docs: remote MCP" in result.stdout, role == "codex")
+                self.assertEqual("OpenAI Codex CLI" in result.stdout, role == "codex")
+                self.assertEqual("native OAuth" in result.stdout, role == "antigravity")
+                self.assertEqual("optional API key" in result.stdout, role == "codex")
 
     def test_base_verify_consumes_manifest_and_fails_closed(self):
         self.manifest.write_text('contract-probe\n')

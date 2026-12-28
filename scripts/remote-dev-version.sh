@@ -16,8 +16,11 @@ show_tools() {
   source "$lib_dir/remote-dev-runtime.sh"
   role="$(remote_dev_resolve_role)" || return 2
   case "$role" in
-    codex|antigravity|shell) ;;
-    *) echo 'Tool inventory requires a developer role.' >&2; return 2 ;;
+    codex | antigravity | shell) ;;
+    *)
+      echo 'Tool inventory requires a developer role.' >&2
+      return 2
+      ;;
   esac
   # shellcheck source=/usr/local/lib/remote-dev/common-tool-baseline.sh
   source "$lib_dir/common-tool-baseline.sh"
@@ -32,24 +35,25 @@ show_tools() {
     fi
   done <<<"$baseline"
   printf '\nIncluded versions (image update)\n'
-  REMOTE_DEV_NOTICE_ROOT=/usr/share/doc/remote-dev /usr/local/bin/remote-dev-notices --inventory-json | /usr/bin/jq -er '
-    .components[] | select(.version_key and .image_scope == "both") |
+  REMOTE_DEV_NOTICE_ROOT=/usr/share/doc/remote-dev /usr/local/bin/remote-dev-notices --inventory-json | /usr/bin/jq -er --arg role "$role" '
+    .components[] | select(.version_key and (.image_scope == "both" or ($role == "codex" and .id == "codex-cli"))) |
     [.name, .version, .source] | @tsv' || return 1
   printf '\nOptional Chromium (Playwright bundle)\n'
   /usr/bin/jq -er --arg arch "$(/usr/bin/dpkg --print-architecture)" '
     .archives[$arch]["chromium-headless-shell"] |
     select(.revision and .browserVersion) | [.browserVersion, .revision] | @tsv' \
     "$metadata_dir/browser-archives.json" || return 1
-  printf 'Use MCP integrations to verify the installed browser.\n'
+  printf 'Playwright MCP: local npm bundle, stdio. Check browser integrity in MCP integrations.\n'
   export REMOTE_DEV_ROLE="$role"
   case "$role" in
     codex)
       "$runtime_manager" status --menu || state=1
-      printf 'Context7: remote MCP, no local server binary.\n'
+      printf 'Context7: remote MCP, optional API key or anonymous.\n'
+      printf 'OpenAI Developer Docs: remote MCP, no local server binary.\n'
       ;;
     antigravity)
       /usr/local/bin/remote-dev-antigravity status --menu || state=1
-      printf 'Context7: remote MCP, no local server binary.\n'
+      printf 'Context7: remote MCP, native OAuth or anonymous.\n'
       ;;
   esac
   printf 'Available updates: unknown (offline). Project locks take precedence.\n'

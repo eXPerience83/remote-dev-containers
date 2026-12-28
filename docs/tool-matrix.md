@@ -132,11 +132,12 @@ Protected **agent** terminal endpoints use one runtime mechanism: `WEB_PASSWORD`
 | Integration | Bundled runtime/package | Network behavior | Private state | Current scope | Release status |
 |---|---|---|---|---|---|
 | Context7 for Codex | No Context7 runtime/package retained in the image; explicit device login may transiently download the reviewed `ctx7` CLI | Passive status/manual-key/remove paths are offline; explicit device login contacts Context7; explicit test and enabled Codex MCP use may contact the hosted service | Managed Context7 block in Codex config plus optional API key below Codex-private state; transient CLI/XDG/npm/login state removed after device login | Hosted Streamable HTTP MCP plus optional device-code onboarding; Remote Dev does not run `ctx7 setup` or give the transient CLI authority to rewrite Codex skills/`AGENTS.md` | Shipped in experimental `dev`/`edge`; not a stable-release claim yet |
-| Context7 for Antigravity | None | None in current supported Antigravity integration | None | Tracked separately by #95 | Future/optional |
+| Context7 for Antigravity | Hosted MCP, no server binary | Offline status. Explicit tests and agent use may contact the service | Private registration and native OAuth | Google CLI manages optional authentication | Optional |
+| Playwright for both roles | Local npm bundle, version pinned in the image | Local stdio server on demand. Browser acquisition requires an explicit action | Separate browser storage per role | Image update for MCP and Core. Only the exact compatible Chromium revision may be installed | Optional Chromium |
 
 Context7 is an external service operated by Upstash and is not part of the Remote Dev image SBOM. See `docs/context7-codex.md` and `.es.md` for the lifecycle, privacy/terms and credential boundaries.
 
-OpenAI Docs MCP (Unreleased; requires an image revision containing #312): enabled for empty new Codex state; existing installations use manual setup. Context7 remains optional. [Documentation](openai-docs-codex.md).
+OpenAI Docs MCP is a remote service for Codex. New empty Codex state receives the registration. Existing installations use manual setup. [Documentation](openai-docs-codex.md).
 
 ## TrueNAS host tooling
 
