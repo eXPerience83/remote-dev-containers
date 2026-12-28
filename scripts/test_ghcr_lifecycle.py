@@ -102,11 +102,26 @@ class GhcrLifecycleTests(unittest.TestCase):
               mock.patch.object(planner, "classify_lifecycle", return_value={}) as classify):
             planner.run_lifecycle_plan(inventory)
             self.assertIsNone(classify.call_args.kwargs["extraordinary"])
+            self.assertEqual(classify.call_args.kwargs["pins"], planner.PRESERVED_RUNTIME_PINS)
+            self.assertEqual(len(classify.call_args.kwargs["pins"]), 10)
             planner.run_lifecycle_plan(inventory, extraordinary=True)
             self.assertEqual(classify.call_args.kwargs["extraordinary"], retirement.MAIN_SHA)
+            self.assertEqual(classify.call_args.kwargs["pins"], planner.EXTRAORDINARY_RUNTIME_PINS)
+            self.assertEqual(len(classify.call_args.kwargs["pins"]), 2)
             self.assertEqual(classify.call_args.kwargs["missing_subjects"],
                              {pkg: {missing} for pkg in planner.PACKAGES})
             self.assertTrue(all(call.args[0].endswith(missing) for call in get.call_args_list))
+            second = digest("another-attestation")
+            planner.inspect_package_manifests.return_value = ({orphan: doc, second: doc}, "auth")
+            get.reset_mock()
+            get.side_effect = ValueError("registry HTTP 503")
+            planner.run_lifecycle_plan(inventory, extraordinary=True)
+            self.assertEqual(get.call_count, len(planner.PACKAGES))
+            self.assertEqual(classify.call_args.kwargs["missing_subjects"],
+                             {pkg: set() for pkg in planner.PACKAGES})
+            get.side_effect = ValueError("registry auth HTTP 403")
+            with self.assertRaisesRegex(ValueError, "registry auth HTTP 403"):
+                planner.run_lifecycle_plan(inventory, extraordinary=True)
 
     def test_expired_window_refuses_the_actual_write(self):
         with (mock.patch.object(retirement.time, "strftime", return_value=retirement.EXPIRES),
@@ -329,7 +344,8 @@ class GhcrLifecycleTests(unittest.TestCase):
         self.assertEqual(by_digest(after, 'remote-dev-base')[base]['reason'], 'required-base-image')
         self.assertEqual(after['base_runtime_policy'], 'all-survivors')
 
-    def test_subject_reference_does_not_create_retirement_cycle(self):
+    @mock.patch.object(retirement.time, "strftime", return_value="2026-12-28T12:00:00Z")
+    def test_subject_reference_does_not_create_retirement_cycle(self, _clock):
         subject, att = digest('candidate-subject'), digest('candidate-attestation')
         records = {subject: make_rec(1, subject, []), att: make_rec(2, att, [])}
         docs = {subject: img_manifest([digest('layer')]), att: att_manifest(subject)}

@@ -467,10 +467,11 @@ def apply_lifecycle_batch(plan, approved, selection, inventories, runtime_graph,
             require(fresh() == expected, "inventory changed before retirement")
         else:
             require(check_identity(row["version_id"]) == (digest, record), "selection identity changed")
+        # A PR may reopen without generating a workflow run. Check its current
+        # eligibility after the blocking writer and revision reads.
+        check_quiet()
         if not check_candidate(row):
             continue
-        # Ref movement and new active runs must stop the very next write.
-        check_quiet()
         check_deadline()
         require(request("DELETE", row["version_id"]) == 204, "retirement not confirmed; stop")
         report("DELETE HTTP 204", row)

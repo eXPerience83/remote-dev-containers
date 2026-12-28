@@ -62,11 +62,24 @@ IMAGE_TYPES = {
 
 
 
-# The TrueNAS digest and preceding rollback reference in #468 receipt 7765085015.
-# Release aliases and their dependencies are resolved by the classifier.
-PRESERVED_RUNTIME_PINS = {
+# Only the explicitly reviewed maintenance preview and apply may use the
+# owner-confirmed #468 deployment and rollback as the external pin set.
+# All release aliases and OCI dependencies remain protected independently.
+EXTRAORDINARY_RUNTIME_PINS = {
     "sha256:a329a8ad96f2bdcb1411ebc8bbcdbd2479b4f69c9656a0d3acc96bec8009e5eb",
     "sha256:4c55be5e06a747102bc7dbb86596db460b8e2922639bebc72d0a0d8dc4f888c6",
+}
+
+# Preserve the full #269 receipt 7762220635 for ordinary diagnostics.
+PRESERVED_RUNTIME_PINS = EXTRAORDINARY_RUNTIME_PINS | {
+    "sha256:e8eae8a47844627f800c750bc0c5414e282d28d1f79de5dc485b43896b338e2f",
+    "sha256:b0969a9f8efdcae41378f18bf11f36f281fd556b56e99c69bd145c46141ad8f5",
+    "sha256:d850210e5a1c3f61024e140d276a56f14a71f0dbafde2b113721f8b81316c1f5",
+    "sha256:67452561324c12a00b708818432ab149c2e1ac6b6bd5109ce2da8919938e2839",
+    "sha256:3d979b7066dc4696bf6f4250c4add48058f176e7c7b29fd149546f2b21aba18a",
+    "sha256:3e714079d1a82468cbd3ffd31ba85374e1f47f76ba172b724073873249ffe8ab",
+    "sha256:76f26c70293624f060c02fae4888b61bbe1786c9d6293dbcec65a2c6d891ab14",
+    "sha256:ee4ad5c56621936a65210bd50a9979d701768c6f6c529d2dc6dc52d29d9b9e4e",
 }
 
 def require(condition, message):
@@ -391,16 +404,20 @@ def run_lifecycle_plan(pages_by_pkg, revision="", now=None, include_evidence=Fal
         )
         repo = "experience83/" + package
         missing_subjects[package] = set()
+        checked_subjects = set()
         for doc in pkg_manifests.values():
             if "__error__" in doc:
                 continue
             subject = graph.manifest_details(doc)["subject"]
-            if not subject or subject in inventories[package] or subject in missing_subjects[package]:
+            if not subject or subject in inventories[package] or subject in checked_subjects:
                 continue
             require(graph.is_digest(subject), "invalid subject")
+            checked_subjects.add(subject)
             try:
                 status, _, _ = graph.get(f"/v2/{repo}/manifests/{subject}", auth, graph.ACCEPT, repo=repo)
-            except ValueError:
+            except ValueError as exc:
+                if str(exc).startswith("registry auth HTTP"):
+                    raise
                 continue
             if status == 404:
                 missing_subjects[package].add(subject)
@@ -417,7 +434,8 @@ def run_lifecycle_plan(pages_by_pkg, revision="", now=None, include_evidence=Fal
         releases=releases,
         edge_runs=edge_runs,
         prs=prs,
-        pins=PRESERVED_RUNTIME_PINS | additional_pins["remote-dev"],
+        pins=(EXTRAORDINARY_RUNTIME_PINS if extraordinary else PRESERVED_RUNTIME_PINS)
+        | additional_pins["remote-dev"],
         base_pins=additional_pins["remote-dev-base"],
         all_runtime_retained=all_runtime_retained,
         latest_main_sha=latest_main_sha,
@@ -527,7 +545,7 @@ def main():
                     check_window(read_json)
                     quiet(read_json, revision, int(run_id), check_refs=check_live_refs)
                 runtime_auth = graph.pull_token()
-                runtime_pins = PRESERVED_RUNTIME_PINS | extra["remote-dev"]
+                runtime_pins = EXTRAORDINARY_RUNTIME_PINS | extra["remote-dev"]
                 base_repo = "experience83/remote-dev-base"
                 base_auth = graph.pull_token(repo=base_repo)
                 pinned_rows = {(row["package"], row["digest"]) for row in plan["protected"]}

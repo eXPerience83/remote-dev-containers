@@ -30,6 +30,11 @@ def fixture():
 
 
 class LifecycleApplyTests(unittest.TestCase):
+    def setUp(self):
+        clock = patch.object(retirement.time, "strftime", return_value="2026-12-28T12:00:00Z")
+        clock.start()
+        self.addCleanup(clock.stop)
+
     def test_quota_waits_for_reset_and_rechecks_before_continuing(self):
         states = iter([{"resources": {"core": {"remaining": 1, "limit": 5000, "reset": 110}}},
                        {"resources": {"core": {"remaining": 5000, "limit": 5000, "reset": 3700}}}])
@@ -125,6 +130,24 @@ class LifecycleApplyTests(unittest.TestCase):
                     (d, rec) for d, rec in actual["remote-dev"].items() if rec["version_id"] == vid))
         self.assertEqual(writes, [123])
         self.assertIn(second, actual["remote-dev"])
+
+    def test_pr_reopened_during_writer_check_skips_the_write(self):
+        plan, inventory, graph, root = fixture()
+        checks = []
+        requests = []
+
+        def quiet():
+            checks.append("writers")
+
+        def eligible(row):
+            return len(checks) < 2
+
+        retirement.apply_lifecycle_batch(plan, plan["plan_sha256"], [123], inventory, graph,
+            lambda: copy.deepcopy(inventory), quiet, lambda: None, lambda _: True,
+            lambda *args: requests.append(args), lambda _: True, check_candidate=eligible)
+        self.assertGreaterEqual(len(checks), 2)
+        self.assertFalse(requests)
+        self.assertIn(root, inventory["remote-dev"])
 
     def test_base_parent_and_child_are_retired_in_dependency_order(self):
         parent, child = digest('base-parent'), digest('base-child')
