@@ -130,6 +130,7 @@ def assert_agent_menu_contract() -> None:
         1: "${manage_choice1}",
         2: "${manage_choice2}",
         3: "${manage_choice3}",
+        5: "Optional tools...",
         0: "Back",
     }:
         raise AssertionError(f"shared agent Manage labels drifted: {rendered_manage}")

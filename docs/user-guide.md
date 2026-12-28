@@ -55,6 +55,26 @@ Codex and Antigravity now use the same compact navigation. The menu is in Englis
 
 **Complete menu-tree audit (#357):** see the [full navigation, actions, and consent matrix](menu-interaction-audit.md). Context7 `6 → 1 → 2` now asks `y/N` in both agents; accepting invokes the hosted MCP probe for public Requests documentation and declining makes no network call. Context7 initial registration requires the same y/N consent in both agents (Codex then shows its native authentication choices). Context7 selective repair/removal require the exact words `REINSTALL`/`REMOVE`, respectively. Persistent Antigravity Guarded preset changes also ask `y/N`. The emergency Shell menu shows `0 Exit` but accepts its former `4` alias. The nested Codex Context7 authentication wizard and official CLI version picker now also show `0 Cancel` (the old 5 / 3 aliases are still accepted). Provider-native install/auth flows remain distinct and credential-isolated.
 
+### Optional Go toolchain
+
+Use **Manage → 5 → Optional tools** or the CLI in either agent role. The existing private mise mount holds installations, receipts and caches. A clean v0.4.3 state needs no conversion. Each role installs its own copy. Startup stays offline and the service PATH stays independent.
+
+```sh
+remote-dev-tools status
+remote-dev-tools available
+remote-dev-tools install 1.27.5
+remote-dev-tools go version
+remote-dev-tools go test ./...
+remote-dev-tools plan
+remote-dev-tools update-all --yes
+```
+
+Availability and acquisition need provider access. Go runs in the current project with `GOTOOLCHAIN=local`. Exact versions must be installed and admitted. The helper checks module, workspace, `.go-version`, `.tool-versions` and direct mise declarations without evaluating tasks. Conflicting or unsupported versions stop execution. Project dependencies may require network access.
+
+Use `update` for Go alone. The combined action skips absent runtimes and reports individual failures. `rollback` swaps active and previous versions. A project pin can still select the other version. `recover` reactivates a verified previous copy after corruption. `clean` clears the tool's cache and identified staging remnants. Check project pins before `remove VERSION`. Removing the previous version discards that rollback option.
+
+Verify executable storage, offline rebuilds and recovery across container recreation for both roles on TrueNAS before acceptance.
+
 ## 2. Select, create or delete a project
 
 Managed Codex/Antigravity sessions receive a brief [global Remote Dev environment guide](agent-guidance.md) automatically. Mechanical environment defaults, global guidance, more-specific repository instructions and MCP/plugins have separate responsibilities. This guidance is not a security boundary and does not activate `.venv` or install dependencies. Automatic reconciliation by `run-codex` / `run-antigravity` occurs only before eligible real agent sessions; explicit reconciliation is also available through `remote-dev-agent-guidance reconcile codex` or `remote-dev-agent-guidance reconcile antigravity`. Status and Doctor remain passive: they do not write state or print private instructions.
