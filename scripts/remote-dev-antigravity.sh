@@ -92,6 +92,7 @@ main() {
   case "$command" in
     install|update) install_or_update "$command" "$assume_yes" ;;
     status) status_command "$menu" ;;
+    available) available_command ;;
     verify) verify_command ;;
     path) printf '%s\n' "$binary" ;;
     -h|--help|help) usage ;;
