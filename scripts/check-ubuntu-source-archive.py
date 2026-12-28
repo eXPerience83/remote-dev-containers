@@ -302,7 +302,7 @@ def native_installed_scope():
     return merge_scopes([rows, historical_rows(legacy, evidence)])
 
 
-def candidate_installed_scope(images=LOCAL_IMAGES, *, notice_changes=None):
+def candidate_installed_scope(images=LOCAL_IMAGES, *, notice_changes=None, notice_hashes=None):
     """Read exact images with the trusted capture script; no network or elevated capabilities."""
     states = []
     script = CAPTURE.read_text(encoding="utf-8")
@@ -322,6 +322,18 @@ def candidate_installed_scope(images=LOCAL_IMAGES, *, notice_changes=None):
              'if [ -e "$1" ]; then exec /bin/cat "$1"; fi', "notice", LAYER_NOTICES],
             text=True, timeout=60)
         states.append(historical_rows(legacy, evidence))
+        if notice_hashes is not None:
+            root = Path("third_party/components/native")
+            directory = "/usr/share/doc/remote-dev/third_party/components/native"
+            files = ("GO-NOTICES.txt", "RUST-NOTICES.txt")
+            expected = {name: hashlib.sha256((root / name).read_bytes()).hexdigest() for name in files}
+            paths = [f"{directory}/{name}" for name in files]
+            actual = subprocess.check_output(
+                [*common, "--entrypoint", "/usr/bin/sha256sum", image, *paths],
+                text=True, timeout=60)
+            if actual.splitlines() != [f"{expected[name]}  {path}" for name, path in zip(files, paths)]:
+                raise ValueError(f"{image}: native notice content differs from the reviewed checkout")
+            notice_hashes[image] = expected
     if notice_changes is not None:
         for state in states:
             for line in state.splitlines():
@@ -382,6 +394,7 @@ def main():
     strict = args.native_installed or args.candidate_images
     notice_only = set()
     notice_changes = set()
+    notice_hashes = {}
     if strict:
         if args.indexes or args.image_ref or args.reviewed_base or (args.native_installed and args.candidate_images):
             parser.error("Choose one publication check without SPDX indexes")
@@ -399,7 +412,9 @@ def main():
         if args.image_ref:
             if len(args.image_ref) != 2:
                 parser.error("Two exact image references are required")
-            native, notice_only = candidate_installed_scope(args.image_ref, notice_changes=notice_changes)
+            native, notice_only = candidate_installed_scope(
+                args.image_ref, notice_changes=notice_changes,
+                notice_hashes=notice_hashes if args.reviewed_base else None)
             if not required <= native:
                 raise ValueError("SPDX source identities differ from native image evidence")
             required = native
@@ -409,6 +424,7 @@ def main():
     if args.reviewed_base:
         report["review_delta"] = reviewed_delta(args.reviewed_base)
         report["review_delta"]["notice_rule_differences"] = sorted(notice_changes)
+        report["review_delta"]["native_notice_sha256"] = notice_hashes
         report["review_delta"]["archive_required"] = sorted(required - notice_only)
     if strict or args.image_ref:
         report["scope"] = "Ubuntu source identities and notice-only evidence at original, first APT and final installed states"

@@ -247,6 +247,30 @@ class ArchiveTests(unittest.TestCase):
                 "sys.argv", ["check-ubuntu-source-archive.py", "--candidate-images"]):
             self.assertEqual(module.main(), 1)
 
+    def test_candidate_notice_hashes_require_both_exact_files_in_both_images(self):
+        names = ("GO-NOTICES.txt", "RUST-NOTICES.txt")
+        expected = {name: hashlib.sha256(name.encode()).hexdigest() for name in names}
+        output = "".join(
+            f"{expected[name]}  /usr/share/doc/remote-dev/third_party/components/native/{name}\n"
+            for name in names
+        )
+        native = ["installed\tbash\t1.0\n", "installed\tbash\t1.0\n", ""]
+        with mock.patch.object(module.Path, "read_bytes", lambda path: path.name.encode()):
+            hashes = {}
+            with mock.patch.object(module.subprocess, "check_output",
+                                   side_effect=[*native, output] * 2) as run:
+                module.candidate_installed_scope(notice_hashes=hashes)
+                self.assertEqual(hashes, dict.fromkeys(module.LOCAL_IMAGES, expected))
+                for call in run.call_args_list[3::4]:
+                    self.assertIn("--read-only", call.args[0])
+                    self.assertIn("none", call.args[0])
+                    self.assertIn("/usr/bin/sha256sum", call.args[0])
+            for invalid in (output.splitlines()[0], output.replace(expected[names[0]], "0" * 64)):
+                with mock.patch.object(module.subprocess, "check_output",
+                                       side_effect=[*native, output, *native, invalid]):
+                    with self.assertRaisesRegex(ValueError, "notice content differs"):
+                        module.candidate_installed_scope(notice_hashes={})
+
     def test_historical_notice_sidecar_preserves_legacy_inventory(self):
         pair = ("expat", "2.7.4-1ubuntu0.5")
         legacy = "\t".join(("installed", *pair)) + "\n"
