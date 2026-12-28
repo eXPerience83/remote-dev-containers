@@ -236,6 +236,12 @@ class Tools(unittest.TestCase):
     def test_go_line_is_a_minimum_not_an_exact_pin(self):
         project = self.scratch / "project"
         project.mkdir()
+        for minimum in ("1.21", "1.26.9", "1.27", "1.27.3"):
+            (project / "go.mod").write_text(f"module example.org/test\ngo {minimum}\n")
+            self.assertEqual(tools.project_version(project, "1.27.4"), "1.27.4")
+        (project / "go.mod").write_text("module example.org/test\ngo 1.27.6\n")
+        with self.assertRaisesRegex(ValueError, "Unsupported Go line"):
+            tools.project_version(project, "1.27.5")
         (project / "go.mod").write_text("module example.org/test\ngo 1.27.4\n")
         self.assertEqual(tools.project_version(project, "1.27.5"), "1.27.5")
         (project / "go.work").write_text("go 1.27.5\n")

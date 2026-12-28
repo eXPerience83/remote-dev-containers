@@ -213,9 +213,9 @@ def project_version(project, active):
                 require(len(fields) == 2, "Malformed Go declaration")
                 version = fields[1].removeprefix("go")
                 if fields[0] == "go":
-                    require(re.fullmatch(r"1\.27(?:\.(?:0|[1-9][0-9]*))?", version), "Unsupported Go line")
-                    if version.count(".") == 2:
-                        minimum.append(version)
+                    require(re.fullmatch(r"1\.(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*))?", version),
+                            "Unsupported Go line")
+                    minimum.append(tuple(map(int, version.split("."))))
                 elif version != "default":
                     requested.add(version)
         elif entry == ".go-version":
@@ -243,11 +243,12 @@ def project_version(project, active):
     version = next(iter(requested), active)
     require(version in VERSIONS, "No admitted project Go version")
     if minimum:
-        required = max(minimum, key=lambda item: int(item.split(".")[-1]))
-        if int(version.split(".")[-1]) < int(required.split(".")[-1]):
+        required = max(minimum)
+        require(required <= tuple(map(int, LATEST.split("."))), "Unsupported Go line")
+        if tuple(map(int, version.split("."))) < required:
             require(not requested, "Selected Go version is older than the project requirement")
-            require(required in VERSIONS, "No admitted project Go version")
-            version = required
+            version = ".".join(map(str, required))
+            require(version in VERSIONS, "No admitted project Go version")
     return version
 
 
