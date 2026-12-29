@@ -60,7 +60,7 @@ Until multi-architecture runtime publication is supported, the generic channel t
 
 Use CI or local builds of the exact revision. The `dev` / `dev-amd64` and `candidate-pr-<PR>-<short-sha>` references are historical. Keep their digests and delivery evidence. PR comments no longer publish images.
 
-An existing `dev-amd64` selector stays on the last candidate. After verifying the intended revision, use `REMOTE_DEV_IMAGE=ghcr.io/experience83/remote-dev:edge-amd64` for integrated experimental builds or `ghcr.io/experience83/remote-dev@sha256:<digest>` to pin an exact image.
+Historical selectors such as `dev-amd64` can stop resolving when obsolete candidates are retired. Before relying on a new pull or redeployment, verify the intended revision and switch to `REMOTE_DEV_IMAGE=ghcr.io/experience83/remote-dev:edge-amd64` for integrated experimental builds or pin a retained image with `ghcr.io/experience83/remote-dev@sha256:<digest>`.
 
 ## Edge — integrated main
 
@@ -357,11 +357,13 @@ Then recreate all stack services from that exact reference.
 
 Rollback must not broaden mounts or silently copy/migrate state. If a newer release changes an on-disk contract, follow the explicitly documented migration/rollback procedure for that contract rather than assuming an older image can safely reinterpret newer persistent data.
 
-### Automatic Edge source recovery (#453)
+### Edge and Stable source recovery (#453)
 
-Recovery only requests source archiving after the original owner dispatch fails its pre-export source gate. The SHA-pinned action checks the exact incident, requests the archive workflow on `third-party-sources/main` with blank inputs, waits up to 48 minutes for the returned run ID and checks the catalog again. Remote Dev does not poll for incidents. If recovery times out, check the linked Sources run and catalog before starting another dispatch. Once sources are available, start a fresh manual Edge dispatch from main. GitHub retains the original actor's privileges on reruns, so the publisher rejects all reruns.
+A source check failure before export wakes inspection of the original manual owner dispatch. The pinned action checks the Edge or Stable run ID and the catalog. If sources are missing, it sends only that ID as `publication_run` to `third-party-sources/main`. Sources checks the same incident and remaining pairs before writing. Remote Dev validates the returned run ID and records the link. If recovery is still pending, the runner exits. Sources verifies the public files before appending the catalog. Check the linked run and the public catalog for the exact pairs before proceeding. The next publication validates coverage again. The owner must review publication state before dispatching again. The publisher rejects reruns.
 
 If a push failed, keep the logs and check the Runtime index by digest and its `index-sha256-<hex>` alias. Compare `sha-<commit>`, `edge` and `edge-amd64` with the recorded values. Reconcile any changed tags first. If the upload was incomplete and tags are unchanged, keep the uploaded index and recheck sources before a fresh owner dispatch. For historical two-digest incidents also verify the Base index, content alias and tags. Use the digest and receipt for delivery identity.
+
+The private Source-Recovery App must be installed only on `eXPerience83/third-party-sources` with Actions read/write and Metadata read-only. Configure `SOURCE_RECOVERY_CLIENT_ID` and `SOURCE_RECOVERY_PRIVATE_KEY` in Remote Dev and the exact bot ID variable `SOURCE_RECOVERY_APP_ACTOR_ID` in Sources. The App token is short-lived, explicitly limited to the archive repository and Actions write, revoked by the pinned official token action. No credentials in PRs or logs. The owner-only manual run of **Recover missing sources after a manual publication attempt** on main checks the explicitly scoped installation token's repository list, then performs an App-authenticated `dry_run: true` dispatch and verifies that the archive job was skipped. It never requests an Edge retry. This proves key/token capability and the issued token's repository scope, not the full installation scope or every granted App permission. Verify the complete installation and permission configuration in GitHub settings. No full-installation token is minted. The [24 December 2026 evidence](publication-evidence/2026-12-24.md) covers the historical second attempt. The current workflow binds recovery to `publication_run` and requires a fresh manual dispatch.
 
 ## GHCR maintenance: first bounded retirement (#269)
 

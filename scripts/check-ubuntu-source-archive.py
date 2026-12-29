@@ -99,12 +99,13 @@ def direct_source_pairs(entry, retrieve, asset_checks, required):
     return set(records)
 
 
-def compare(required, retrieve=fetch, *, notice_only=()):
+def compare(required, retrieve=fetch, *, notice_only=(), verified_manifests=None):
     notice_only = set(notice_only)
     if not notice_only <= required:
         raise ValueError("Notice-only evidence is outside the required source set")
     archive_required = required - notice_only
     available = set()
+    evidence = {}
     checked = []
     manifest_checked = False
     asset_checks = {}
@@ -141,11 +142,20 @@ def compare(required, retrieve=fetch, *, notice_only=()):
             available.update(pairs)
             if pairs:
                 checked.append(tag)
+                if verified_manifests is not None:
+                    for identity in pairs:
+                        if identity in evidence:
+                            raise ValueError("Ambiguous published source identity")
+                        evidence[identity] = entry["manifest_sha256"]
     except (OSError, HTTPException, ValueError, KeyError, TypeError, AttributeError):
         unavailable += 1
     unmatched = archive_required - available
     status = "unknown" if unavailable or not manifest_checked else ("unmatched" if unmatched else "matched")
     archived = archive_required & available
+    if verified_manifests is not None:
+        verified_manifests.clear()
+        if status != "unknown":
+            verified_manifests.update(evidence)
     return {"scope": "installed Ubuntu source identity and reviewed notice-only comparison",
             "status": status, "checked_release_tags": sorted(checked),
             "unavailable_sets_or_catalog": unavailable,

@@ -190,6 +190,7 @@ jobs:
           python3 scripts/test_chromium_sbom_evidence.py
           python3 scripts/test_ubuntu_source_index.py
           python3 scripts/test_ubuntu_source_archive.py
+          python3 scripts/test_publication_preflight.py
           python3 scripts/validate-playwright-lock.py
           python3 scripts/test-validate-playwright-lock.py
           python3 scripts/test_playwright_upstream.py
