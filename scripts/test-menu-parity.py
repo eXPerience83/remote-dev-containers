@@ -354,14 +354,16 @@ def assert_full_nested_menu_contract() -> None:
                             2: "Install reviewed browser into dedicated storage",
                             3: "Show bundle and installed browser (offline)", 0: "Back"}:
         raise AssertionError("browser submenu drifted")
-    for marker in ("menu_confirm_yes_no", "run_browser_action --verify",
-                   "run_browser_action --install-external",
+    for marker in ("menu_confirm_yes_no", "remote_dev_browser_action --verify",
+                   "remote_dev_browser_action --install-external", "remote_dev_browser_action --status",
                    "no download requested", 'read -r -p "> " choice || return 0'):
         if marker not in browser:
             raise AssertionError(f"browser menu lost {marker}")
     if "2) show_browser_menu" not in integrations:
         raise AssertionError("browser submenu routing is missing")
-    if "/usr/bin/env -i" not in function("run_browser_action"):
+    runtime = (SOURCE.parent / "lib/remote-dev-runtime.sh").read_text(encoding="utf-8")
+    action = runtime.split("remote_dev_browser_action() {", 1)[1].split("\n}", 1)[0]
+    if "/usr/bin/env -i" not in action or 'REMOTE_DEV_ROLE="$REMOTE_DEV_ROLE"' not in action:
         raise AssertionError("browser action lost clean environment")
 
     # A nonmutating remote *test* is y/N in both menus, even though the

@@ -1308,15 +1308,6 @@ MENU
   done
 }
 
-run_browser_action() {
-  local arch
-  arch="$(/usr/bin/dpkg --print-architecture)" || return 1
-  /usr/bin/env -i PATH=/usr/bin:/bin LANG=C.UTF-8 HOME=/ \
-    REMOTE_DEV_ROLE="$role" PLAYWRIGHT_BROWSERS_PATH=/opt/remote-dev/playwright-browsers \
-    /usr/local/lib/remote-dev/python -I -B \
-    /usr/local/bin/install-verified-playwright-browser --arch "$arch" "$@"
-}
-
 show_browser_menu() {
   local choice=""
   while true; do
@@ -1337,12 +1328,12 @@ MENU
     case "$choice" in
       1)
         if run_interactive_and_harden_to "Press Enter to return to the browser menu..." \
-          "Chromium integrity" run_browser_action --verify; then :; fi
+          "Chromium integrity" remote_dev_browser_action --verify; then :; fi
         ;;
       2)
         if menu_confirm_yes_no "Download the reviewed Chromium directly from the vendor?"; then
           if run_interactive_and_harden_to "Press Enter to return to the browser menu..." \
-            "Chromium installation" run_browser_action --install-external; then :; fi
+            "Chromium installation" remote_dev_browser_action --install-external; then :; fi
         else
           echo 'Chromium installation cancelled; no download requested.'
           pause_for_menu "Press Enter to return to the browser menu..."
@@ -1350,7 +1341,7 @@ MENU
         ;;
       3)
         if run_interactive_and_harden_to "Press Enter to return to the browser menu..." \
-          "Chromium status" run_browser_action --status; then :; fi
+          "Chromium status" remote_dev_browser_action --status; then :; fi
         ;;
       0) return 0 ;;
       *)
