@@ -55,7 +55,7 @@ def test_login_action_pin_parser() -> None:
         raise AssertionError(f"unsafe docker/login-action pin accepted: {case!r}")
 
 
-def test_notification_retry(text: str) -> None:
+def test_notification_retry(text: str, *, retry: bool) -> None:
     """A delivered mention survives a failed body edit. A later recurrence still notifies."""
     script = textwrap.dedent(text.split("      - name: Create, update or close", 1)[1].split("run: |\n", 1)[1])
     with tempfile.TemporaryDirectory() as tmp:
@@ -63,12 +63,19 @@ def test_notification_retry(text: str) -> None:
         evidence = root / "periodic-rescan-evidence"
         evidence.mkdir()
         state = evidence / "periodic-rescan-state.json"
-        state.write_text(json.dumps({"actionable": True, "finding_fingerprint_sha256": "b" * 64}))
-        (evidence / "periodic-rescan-alert.md").write_text("new report")
+        report = evidence / "periodic-rescan-alert.md"
+
+        def scan(finding: str, run: int) -> str:
+            fingerprint = finding * 64
+            state.write_text(json.dumps({"actionable": True, "finding_fingerprint_sha256": fingerprint}))
+            body = ("<!-- remote-dev-periodic-rescan-alert -->\n"
+                    f"<!-- review-fingerprint:{fingerprint} -->\nRun {run}")
+            report.write_text(body)
+            return body
+
         issue = {"title": "[security] published image vulnerability alert",
                  "number": 123, "state": "open", "user": {"login": "github-actions[bot]"},
-                 "body": "<!-- remote-dev-periodic-rescan-alert -->\n"
-                         f"<!-- review-fingerprint:{'a' * 64} -->\nprevious report"}
+                 "body": scan("a", 41)}
         (root / "issues").write_text(json.dumps([issue]))
         gh = root / "gh"
         gh.write_text("""#!/bin/bash
@@ -83,7 +90,9 @@ elif [[ "$2" == comment ]]; then
   jq -nc --arg body "$7" '{user:{login:"github-actions[bot]"},body:$body}' >> comments
 elif [[ "$2" == edit ]]; then
   [[ ! -e fail-edit ]]
-  echo edit >> edits
+  [[ "$6" == --body-file ]]
+  jq --rawfile body "$7" '.[0].body = $body' issues > updated
+  mv updated issues
 else
   exit 1
 fi
@@ -92,33 +101,39 @@ fi
         (root / "comments").touch()
         env = {"PATH": f"{root}:{os.environ['PATH']}", "GITHUB_REPOSITORY": "fixture/remote",
                "GITHUB_RUN_ID": "42", "CHANNEL": "edge-amd64"}
+        def check_delivery(count: int, expected: str) -> None:
+            require(len((root / "comments").read_text().splitlines()) == count,
+                    "unexpected notification count")
+            require(json.loads((root / "issues").read_text())[0]["body"] == expected,
+                    "wrong issue body after delivery")
+
+        first = scan("b", 42)
         (root / "fail-edit").touch()
         failed = subprocess.run(["bash", "-c", script], cwd=root, env=env, capture_output=True)
-        require(failed.returncode != 0 and len((root / "comments").read_text().splitlines()) == 1,
-                "failed edit must leave one delivered notification: " + failed.stderr.decode())
+        require(failed.returncode != 0, "edit should have failed")
+        check_delivery(1, issue["body"])
         (root / "fail-edit").unlink()
-        subprocess.run(["bash", "-c", script], cwd=root, env=env, check=True)
-        require(len((root / "comments").read_text().splitlines()) == 1 and (root / "edits").exists(),
-                "retry must complete the edit without another mention")
-        # A stale A body, an intervening successful A and a recurrence of B.
-        state.write_text(json.dumps({"actionable": True, "finding_fingerprint_sha256": "a" * 64}))
+        if retry:
+            subprocess.run(["bash", "-c", script], cwd=root, env=env, check=True)
+            check_delivery(1, first)
+        # A can follow either a stale body or a successfully retried B.
+        intervening = scan("a", 43)
         env["GITHUB_RUN_ID"] = "43"
-        (root / "edits").unlink()
         subprocess.run(["bash", "-c", script], cwd=root, env=env, check=True)
-        require((root / "edits").exists() and len((root / "comments").read_text().splitlines()) == 2,
-                "intervening A must be recorded despite the unchanged body")
-        issue["body"] += " refreshed in run 43"
-        (root / "issues").write_text(json.dumps([issue]))
-        state.write_text(json.dumps({"actionable": True, "finding_fingerprint_sha256": "b" * 64}))
+        check_delivery(2, intervening)
+        recurrence = scan("b", 44)
         env["GITHUB_RUN_ID"] = "44"
         subprocess.run(["bash", "-c", script], cwd=root, env=env, check=True)
-        require(len((root / "comments").read_text().splitlines()) == 3, "recurrence must notify")
+        check_delivery(3, recurrence)
+        subprocess.run(["bash", "-c", script], cwd=root, env=env, check=True)
+        check_delivery(3, recurrence)
 
 
 def main() -> None:
     test_login_action_pin_parser()
     text = WORKFLOW.read_text(encoding="utf-8")
-    test_notification_retry(text)
+    test_notification_retry(text, retry=False)
+    test_notification_retry(text, retry=True)
 
     require_text(text, 'cron: "23 4 * * 1"', "weekly schedule")
     require_text(text, "workflow_dispatch:", "manual dispatch")
