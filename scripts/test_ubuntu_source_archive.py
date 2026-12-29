@@ -1,4 +1,6 @@
+import contextlib
 import hashlib
+import io
 from http.client import IncompleteRead
 import importlib.util
 import json
@@ -340,6 +342,27 @@ class ArchiveTests(unittest.TestCase):
         with mock.patch.object(module.subprocess, "check_output",
                                side_effect=[evidence, legacy, evidence, evidence, legacy, ""]):
             self.assertEqual(module.candidate_installed_scope(), ({pair}, set()))
+
+    def test_development_diagnostic_distinguishes_gap_from_unverified_catalog(self):
+        pair = ("sqlite3", "3.46.1-9ubuntu0.7")
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "sources.json"
+            path.write_text(json.dumps({"dpkg_source_records_verified": True,
+                                        "sources": [{"name": pair[0], "version": pair[1]}]}))
+            for status in ("unmatched", "unknown"):
+                report = {"status": status, "matched_pairs": 0, "unmatched_pairs": [pair]}
+                with self.subTest(status=status), mock.patch.object(
+                        module, "compare", return_value=report), mock.patch(
+                        "sys.argv", ["checker", str(path), "--output", str(Path(directory) / "report.json")]), \
+                        contextlib.redirect_stdout(io.StringIO()) as output:
+                    self.assertEqual(module.main(), 0)
+                message = output.getvalue()
+                self.assertIn("Publication requires complete coverage", message)
+                if status == "unmatched":
+                    self.assertIn("sqlite3 3.46.1-9ubuntu0.7", message)
+                else:
+                    self.assertIn("Coverage unverified", message)
+                    self.assertNotIn("Missing Ubuntu sources", message)
 
     def test_native_publication_gate(self):
         required = {("bash", "1.0")}

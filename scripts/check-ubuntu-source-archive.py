@@ -453,7 +453,12 @@ def main():
         for name, version in report["unmatched_pairs"]:
             print(f"Unmatched source: {name}\t{version}")
         return 1
-    print(f"::warning::{summary}; see {args.output.name}")
+    if report["status"] == "unmatched":
+        missing = ", ".join(f"{name} {version}" for name, version in report["unmatched_pairs"])
+        detail = f"Missing Ubuntu sources: {missing}. Verify recovery before publication."
+    else:
+        detail = "Coverage unverified. Check catalog and asset access before requesting recovery."
+    print(f"::warning::{summary}. {detail} Development check only. Publication requires complete coverage.")
     return 0
 
 
