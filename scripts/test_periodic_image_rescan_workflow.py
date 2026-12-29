@@ -1,7 +1,12 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import json
+import os
 import re
+import subprocess
+import tempfile
+import textwrap
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -50,9 +55,85 @@ def test_login_action_pin_parser() -> None:
         raise AssertionError(f"unsafe docker/login-action pin accepted: {case!r}")
 
 
+def test_notification_retry(text: str, *, retry: bool) -> None:
+    """A delivered mention survives a failed body edit. A later recurrence still notifies."""
+    script = textwrap.dedent(text.split("      - name: Create, update or close", 1)[1].split("run: |\n", 1)[1])
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        evidence = root / "periodic-rescan-evidence"
+        evidence.mkdir()
+        state = evidence / "periodic-rescan-state.json"
+        report = evidence / "periodic-rescan-alert.md"
+
+        def scan(finding: str, run: int) -> str:
+            fingerprint = finding * 64
+            state.write_text(json.dumps({"actionable": True, "finding_fingerprint_sha256": fingerprint}))
+            body = ("<!-- remote-dev-periodic-rescan-alert -->\n"
+                    f"<!-- review-fingerprint:{fingerprint} -->\nRun {run}")
+            report.write_text(body)
+            return body
+
+        issue = {"title": "[security] published image vulnerability alert",
+                 "number": 123, "state": "open", "user": {"login": "github-actions[bot]"},
+                 "body": scan("a", 41)}
+        (root / "issues").write_text(json.dumps([issue]))
+        gh = root / "gh"
+        gh.write_text("""#!/bin/bash
+set -euo pipefail
+if [[ "$1" == api ]]; then
+  if [[ "$*" == *"/comments?"* ]]; then
+    jq -s '[.]' comments
+  else
+    cat issues
+  fi
+elif [[ "$2" == comment ]]; then
+  jq -nc --arg body "$7" '{user:{login:"github-actions[bot]"},body:$body}' >> comments
+elif [[ "$2" == edit ]]; then
+  [[ ! -e fail-edit ]]
+  [[ "$6" == --body-file ]]
+  jq --rawfile body "$7" '.[0].body = $body' issues > updated
+  mv updated issues
+else
+  exit 1
+fi
+""")
+        gh.chmod(0o700)
+        (root / "comments").touch()
+        env = {"PATH": f"{root}:{os.environ['PATH']}", "GITHUB_REPOSITORY": "fixture/remote",
+               "GITHUB_RUN_ID": "42", "CHANNEL": "edge-amd64"}
+        def check_delivery(count: int, expected: str) -> None:
+            require(len((root / "comments").read_text().splitlines()) == count,
+                    "unexpected notification count")
+            require(json.loads((root / "issues").read_text())[0]["body"] == expected,
+                    "wrong issue body after delivery")
+
+        first = scan("b", 42)
+        (root / "fail-edit").touch()
+        failed = subprocess.run(["bash", "-c", script], cwd=root, env=env, capture_output=True)
+        require(failed.returncode != 0, "edit should have failed")
+        check_delivery(1, issue["body"])
+        (root / "fail-edit").unlink()
+        if retry:
+            subprocess.run(["bash", "-c", script], cwd=root, env=env, check=True)
+            check_delivery(1, first)
+        # A can follow either a stale body or a successfully retried B.
+        intervening = scan("a", 43)
+        env["GITHUB_RUN_ID"] = "43"
+        subprocess.run(["bash", "-c", script], cwd=root, env=env, check=True)
+        check_delivery(2, intervening)
+        recurrence = scan("b", 44)
+        env["GITHUB_RUN_ID"] = "44"
+        subprocess.run(["bash", "-c", script], cwd=root, env=env, check=True)
+        check_delivery(3, recurrence)
+        subprocess.run(["bash", "-c", script], cwd=root, env=env, check=True)
+        check_delivery(3, recurrence)
+
+
 def main() -> None:
     test_login_action_pin_parser()
     text = WORKFLOW.read_text(encoding="utf-8")
+    test_notification_retry(text, retry=False)
+    test_notification_retry(text, retry=True)
 
     require_text(text, 'cron: "23 4 * * 1"', "weekly schedule")
     require_text(text, "workflow_dispatch:", "manual dispatch")
@@ -62,7 +143,7 @@ def main() -> None:
     require(text.count("if: github.ref == 'refs/heads/main'") == 1, "scan main-branch guard")
     require_text(
         text,
-        "always() && github.ref == 'refs/heads/main' && needs.scan.outputs.rendered == 'true'",
+        "github.ref == 'refs/heads/main' && !cancelled() && (needs.scan.result == 'success' || needs.scan.result == 'failure')",
         "writer main-branch/output guard",
     )
 
@@ -76,7 +157,7 @@ def main() -> None:
     # Keep that auth confined to the main-only scan job, before digest resolution.
     scan_job = text.split("\n  reconcile-alert:", 1)[0]
     login_name = "      - name: Authenticate GHCR for read-only image rescans"
-    resolve_name = "      - name: Resolve mutable edge tags to exact digests"
+    resolve_name = "      - name: Resolve supported channel to exact digests"
     require(scan_job.count(login_name) == 1, "exactly one read-only GHCR login")
     require(scan_job.count(resolve_name) == 1, "exactly one digest resolve step")
     require(scan_job.index(login_name) < scan_job.index(resolve_name), "login must precede digest resolution")
@@ -113,30 +194,30 @@ def main() -> None:
     require_text(scan_job, "password: ${{ github.token }}", "scoped automatic token")
     require("docker/login-action@" not in text.split("\n  reconcile-alert:", 1)[1], "alert writer must not receive registry auth")
 
+    require("remote-dev-base" not in text and "trivy-published-base" not in text,
+            "only the public Runtime is scanned")
     require_text(
         text,
-        "ghcr.io/experience83/remote-dev-base edge-amd64",
-        "base edge digest resolution",
-    )
-    require_text(
-        text,
-        "ghcr.io/experience83/remote-dev edge-amd64",
+        'ghcr.io/experience83/remote-dev "$CHANNEL"',
         "runtime edge digest resolution",
-    )
-    require_text(
-        text,
-        "image-ref: ${{ steps.resolve.outputs.base_ref }}",
-        "exact base scan reference",
     )
     require_text(
         text,
         "image-ref: ${{ steps.resolve.outputs.runtime_ref }}",
         "exact runtime scan reference",
     )
-    require(text.count("cache: false") == 2, "both Trivy scans must disable restored DB cache")
+    require(text.count("cache: false") == 1, "Trivy scans must disable restored DB cache")
     require_text(text, "trivy --version > trivy-version.txt", "scanner/DB metadata capture")
     require_text(text, "retention-days: 30", "evidence retention")
-    require_text(text, "scripts/enforce-trivy-gate.sh", "existing project vulnerability gate")
+    require(text.count("channel: [edge-amd64, stable-amd64]") == 2, "supported channel coverage")
+    require(text.count("--report-only --expect-image") == 2 and "--publication" not in text,
+            "monitoring must validate the exact digest without deciding publication")
+    require("UBUNTU_VERSION" not in text and "versions.env" not in text,
+            "published images must use their own Ubuntu release for validation")
+    require(text.count("--kev ") == 2 and "kev.json" in text, "missing KEV revalidation")
+    require_text(text, "gh issue comment", "notification on a materially changed finding")
+    require_text(text, "review-fingerprint:", "deduplication of unchanged digests and findings")
+    require_text(text, "@eXPerience83", "owner mention")
 
     require_text(
         text,
@@ -167,6 +248,11 @@ def main() -> None:
     require_text(text, "gh issue edit", "alert update")
     require_text(text, "gh issue reopen", "alert reopen")
     require_text(text, "gh issue close", "clean alert closure")
+    require(text.index("gh issue reopen") < text.index("rescan-delivery:") <
+            text.index("Identical findings") < text.index("gh issue comment") < text.index("gh issue edit"),
+            "reopen unchanged findings without a false notification and commit changes after delivery")
+    require(text.rindex("--report-only --expect-image") < text.index("gh issue create"),
+            "revalidate each channel before issue writes")
 
     lowered = text.lower()
     for forbidden in (
@@ -174,7 +260,9 @@ def main() -> None:
         "buildx build --push",
         ":stable",
         ":latest",
-        "stable-amd64",
+        "release-stable-amd64.yml",
+        "gh workflow run",
+        "docker buildx imagetools create",
     ):
         require(forbidden not in lowered, f"forbidden publication surface in rescan workflow: {forbidden}")
 

@@ -16,7 +16,7 @@ from pathlib import Path
 
 VERSION = re.compile(r"^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
 DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
-IMAGE = re.compile(r"^ghcr\.io/experience83/remote-dev(?:-base)?@sha256:[0-9a-f]{64}$")
+IMAGE = re.compile(r"^ghcr\.io/experience83/remote-dev@sha256:[0-9a-f]{64}$")
 NAMESPACE = "ghcr.io/experience83"
 
 
@@ -101,8 +101,6 @@ def compare(old: str, new: str) -> bool:
 def read_aliases(tag: str) -> dict:
     # Read all tags *before* any write. A failed lookup is not permission to overwrite.
     return {
-        "base-version": read_tag("remote-dev-base", tag),
-        "base-stable-amd64": read_tag("remote-dev-base", "stable-amd64"),
         "runtime-version": read_tag("remote-dev", tag),
         "runtime-stable": read_tag("remote-dev", "stable"),
         "runtime-stable-amd64": read_tag("remote-dev", "stable-amd64"),
@@ -111,25 +109,17 @@ def read_aliases(tag: str) -> dict:
 
 
 def validate_fresh_aliases(tag: str, tags: dict) -> str | None:
-    demand(tags["base-version"] is None and tags["runtime-version"] is None,
+    demand(tags["runtime-version"] is None,
            "version tag already published; reconcile instead of rebuilding")
     alias_values = [tags[k] for k in (
         "runtime-stable", "runtime-stable-amd64", "runtime-latest")]
     demand(len(set(alias_values)) == 1, "existing stable aliases disagree")
     old_digest = alias_values[0]
     if old_digest is None:
-        demand(tags["base-stable-amd64"] is None,
-               "base stable tag exists without runtime stable")
-        previous = None
-    else:
-        demand(tags["base-stable-amd64"] is not None,
-               "runtime stable exists without base stable")
-        previous = image_release(f"{NAMESPACE}/remote-dev@{old_digest}")
-        old_base_version = image_release(
-            f"{NAMESPACE}/remote-dev-base@{tags['base-stable-amd64']}")
-        demand(old_base_version == previous, "base/runtime stable version mismatch")
-        demand(compare(previous, tag),
-               f"release rollback or same-version overwrite forbidden: {previous} -> {tag}")
+        return None
+    previous = image_release(f"{NAMESPACE}/remote-dev@{old_digest}")
+    demand(compare(previous, tag),
+           f"release rollback or same-version overwrite forbidden: {previous} -> {tag}")
     return previous
 
 
@@ -138,49 +128,37 @@ def preflight_only(tag: str) -> None:
     validate_fresh_aliases(tag, read_aliases(tag))
 
 
-def check_content_aliases(base_digest: str, runtime_digest: str) -> None:
-    for image, digest in (("remote-dev-base", base_digest), ("remote-dev", runtime_digest)):
-        # Keep image aliases distinct from the OCI referrers fallback tag.
-        staged = read_tag(image, "index-" + digest.replace(":", "-"))
-        demand(staged in (None, digest), "content tag points at another index")
+def check_content_aliases(runtime_ref: str) -> str:
+    demand(bool(IMAGE.fullmatch(runtime_ref)), "invalid immutable runtime candidate")
+    digest = runtime_ref.split("@")[1]
+    # Keep the content alias distinct from the OCI referrers fallback tag.
+    staged = read_tag("remote-dev", "index-" + digest.replace(":", "-"))
+    demand(staged in (None, digest), "content tag points at another index")
+    return digest
 
 
-def candidate_digests(base_ref: str, runtime_ref: str) -> tuple[str, str]:
-    demand(bool(IMAGE.fullmatch(base_ref)) and "/remote-dev-base@" in base_ref,
-           "invalid immutable base candidate")
-    demand(bool(IMAGE.fullmatch(runtime_ref)) and "/remote-dev@" in runtime_ref,
-           "invalid immutable runtime candidate")
-    return base_ref.split("@")[1], runtime_ref.split("@")[1]
-
-
-def validate(tag: str, base_ref: str, runtime_ref: str) -> dict:
+def validate(tag: str, runtime_ref: str) -> dict:
     demand(VERSION.fullmatch(tag) is not None, "tag must be canonical vMAJOR.MINOR.PATCH")
-    base_digest, runtime_digest = candidate_digests(base_ref, runtime_ref)
+    runtime_digest = check_content_aliases(runtime_ref)
     tags = read_aliases(tag)
-    existing_base, existing_runtime = tags["base-version"], tags["runtime-version"]
-    demand((existing_base is None) == (existing_runtime is None),
-           "partial version-tag publication needs manual reconciliation")
-    if existing_runtime is not None:
-        demand(existing_base == base_digest and existing_runtime == runtime_digest,
+    if tags["runtime-version"] is not None:
+        demand(tags["runtime-version"] == runtime_digest,
                "immutable SemVer tag exists with another image digest: no overwrite")
-        demand(tags["base-stable-amd64"] == base_digest and
-               all(tags[k] == runtime_digest for k in (
+        demand(all(tags[k] == runtime_digest for k in (
                    "runtime-stable", "runtime-stable-amd64", "runtime-latest")),
                "rerun is not idempotent: aliases changed; manual reconciliation needed")
         mode = "idempotent"
+        previous = tag
     else:
         previous = validate_fresh_aliases(tag, tags)
-        check_content_aliases(base_digest, runtime_digest)
         mode = "fresh"
-    return {"mode": mode, "tag": tag, "base_candidate": base_ref,
-            "runtime_candidate": runtime_ref, "before": tags,
-            "previous_version": previous if mode == "fresh" else tag}
+    return {"mode": mode, "tag": tag, "runtime_candidate": runtime_ref, "before": tags,
+            "previous_version": previous}
 
 
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--tag")
-    p.add_argument("--base")
     p.add_argument("--runtime")
     p.add_argument("--journal", type=Path)
     modes = p.add_mutually_exclusive_group()
@@ -188,24 +166,24 @@ def main() -> int:
     modes.add_argument("--content-only", action="store_true")
     args = p.parse_args()
     if args.content_only:
-        if not (args.base and args.runtime) or args.tag is not None or args.journal is not None:
-            p.error("--content-only requires just --base and --runtime")
+        if not args.runtime or args.tag is not None or args.journal is not None:
+            p.error("--content-only requires just --runtime")
     elif not args.tag:
         p.error("--tag is required for Stable")
     elif args.preflight_only:
-        if any(value is not None for value in (args.base, args.runtime, args.journal)):
+        if any(value is not None for value in (args.runtime, args.journal)):
             p.error("--preflight-only takes no candidate or journal arguments")
-    elif any(value is None for value in (args.base, args.runtime, args.journal)):
-        p.error("--base, --runtime and --journal are required for promotion")
+    elif any(value is None for value in (args.runtime, args.journal)):
+        p.error("--runtime and --journal are required for promotion")
     try:
         if args.content_only:
-            check_content_aliases(*candidate_digests(args.base, args.runtime))
+            check_content_aliases(args.runtime)
             return 0
         if args.preflight_only:
             preflight_only(args.tag)
             print("Stable publication preflight: fresh")
             return 0
-        record = validate(args.tag, args.base, args.runtime)
+        record = validate(args.tag, args.runtime)
     except (ValueError, subprocess.TimeoutExpired, OSError) as exc:
         print("ERROR: promotion preflight: " + str(exc))
         return 1
