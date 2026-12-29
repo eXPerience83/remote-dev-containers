@@ -96,6 +96,17 @@ class GhcrLifecycleTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "incomplete"):
                 planner.fetch_edge_runs()
 
+    def test_weekly_history_rejects_active_promotions(self):
+        for path in ("publish-edge-amd64.yml", "release-stable-amd64.yml"):
+            for status in ("queued", "in_progress"):
+                run = dict(id=1, status=status, head_branch="main", path=f".github/workflows/{path}",
+                           head_sha="a"*40, created_at="2026-12-01T00:00:00Z")
+                with mock.patch.object(planner, "read_json",
+                                       return_value=[{"total_count": 1, "workflow_runs": [run]}]) as read:
+                    with self.assertRaisesRegex(ValueError, "active"):
+                        planner.fetch_publisher_runs(path)
+                    self.assertNotIn("status=completed", read.call_args.args[0][-1])
+
     def test_explicit_pin_must_still_exist_before_registry_inspection(self):
         records = [[{"id": 1, "name": digest("other"), "metadata": {"container": {"tags": []}}}]]
         with (mock.patch.object(planner, "extra_pins", return_value={"remote-dev": {digest("pin")},
@@ -181,7 +192,8 @@ class GhcrLifecycleTests(unittest.TestCase):
               mock.patch.object(planner, "inventory", side_effect=lambda pkg: pages[pkg]) as inventory,
               mock.patch.object(planner, "fetch_open_prs", return_value={}),
               mock.patch.object(planner, "fetch_releases", return_value=[]),
-              mock.patch.object(planner, "fetch_edge_runs", return_value=runs),
+              mock.patch.object(planner, "fetch_publisher_runs",
+                                side_effect=lambda path: runs if path == "publish-edge-amd64.yml" else []),
               mock.patch.object(planner, "latest_published_main", return_value=None),
               mock.patch.object(planner, "inspect_package_manifests",
                                 side_effect=lambda pkg, ids: ({d: img_manifest([]) for d in ids}, "fixture")),
@@ -198,8 +210,10 @@ class GhcrLifecycleTests(unittest.TestCase):
             changed = [[dict(pages[runtime][0][0], id=9), *pages[runtime][0][1:]]]
             with mock.patch.object(planner, "inventory", side_effect=[pages[runtime], changed]):
                 self.assertEqual(planner.main(), 1)
-            with mock.patch.object(planner, "fetch_edge_runs", side_effect=[runs, runs[:1]]):
-                self.assertEqual(planner.main(), 1)
+            for changed_history in ([runs[:1], []], [runs, runs[:1]]):
+                with mock.patch.object(planner, "fetch_publisher_runs",
+                                       side_effect=[runs, [], *changed_history]):
+                    self.assertEqual(planner.main(), 1)
             with mock.patch.object(planner, "extra_pins", return_value={
                     "remote-dev": set(), "remote-dev-base": {digest("base")}}):
                 self.assertEqual(planner.main(), 1)

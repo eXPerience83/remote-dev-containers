@@ -5,7 +5,8 @@ days inclusive. Stable, Beta, latest and the two most recent distinct successful
 Edge deliveries remain protected beyond the cutoff, with their OCI dependencies.
 It reads only `remote-dev`, rechecks the inventory and publication history,
 and reports Runtime totals. The historical Base package is outside the weekly
-job. Missing subjects need a direct manifest 404.
+job. It stops before reporting candidates when an Edge or Stable promotion
+is active or its history changed. Missing subjects need a direct manifest 404.
 
 The publisher's `index-sha256-<hex>` alias follows its Edge digest only if
 the alias matches the digest and a successful Edge run accounts for its

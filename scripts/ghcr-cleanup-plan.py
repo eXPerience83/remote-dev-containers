@@ -226,22 +226,28 @@ def fetch_releases():
     return _flatten_pages(pages)
 
 
-def fetch_edge_runs():
+def fetch_publisher_runs(workflow, *, completed_only=False):
+    # The weekly diagnostic must also see a queued or in-flight promotion.
+    filter_status = "&status=completed" if completed_only else ""
     pages = read_json([
         "gh", "api", "--method", "GET", "--paginate", "--slurp",
-        "repos/eXPerience83/remote-dev-containers/actions/workflows/publish-edge-amd64.yml/runs?branch=main&status=completed&per_page=100",
-    ], 60, "edge runs GET")
+        f"repos/eXPerience83/remote-dev-containers/actions/workflows/{workflow}/runs?branch=main{filter_status}&per_page=100",
+    ], 60, "publication runs GET")
     require(isinstance(pages, list) and pages and all(
         isinstance(page, dict) and isinstance(page.get("workflow_runs"), list) for page in pages),
-        "invalid Edge publication history")
+        "invalid publication history")
     runs = [run for page in pages for run in page["workflow_runs"]]
     require(len(runs) < 1000 and all(page.get("total_count") == len(runs) for page in pages)
             and len({run["id"] for run in runs}) == len(runs)
             and all(run.get("status") == "completed" and run.get("head_branch") == "main"
-                    and run.get("path", "").split("@")[0] == ".github/workflows/publish-edge-amd64.yml"
+                    and run.get("path", "").split("@")[0] == f".github/workflows/{workflow}"
                     and re.fullmatch(r"[a-f0-9]{40}", run.get("head_sha", "")) and run.get("created_at")
-                    for run in runs), "incomplete or inconsistent Edge publication history")
+                    for run in runs), "incomplete, active or inconsistent publication history")
     return runs
+
+
+def fetch_edge_runs():
+    return fetch_publisher_runs("publish-edge-amd64.yml", completed_only=True)
 
 
 def fetch_open_prs():
@@ -411,7 +417,11 @@ def run_lifecycle_plan(pages_by_pkg, revision="", now=None, include_evidence=Fal
     for package in packages:
         require(additional_pins[package] <= inventories[package].keys(), "extra pin missing from inventory")
     releases = fetch_releases()
-    edge_runs = fetch_edge_runs()
+    if simulation:
+        edge_runs = fetch_publisher_runs("publish-edge-amd64.yml")
+        stable_runs = fetch_publisher_runs("release-stable-amd64.yml")
+    else:
+        edge_runs = fetch_edge_runs()
     latest_main_sha = None if channel_review else latest_published_main(tags_by_pkg)
     prs = fetch_open_prs()
     if channel_review or simulation:
@@ -461,7 +471,9 @@ def run_lifecycle_plan(pages_by_pkg, revision="", now=None, include_evidence=Fal
         missing_subjects=missing_subjects,
     )
     if simulation:
-        require(fetch_edge_runs() == edge_runs and fetch_releases() == releases,
+        require(fetch_publisher_runs("publish-edge-amd64.yml") == edge_runs
+                and fetch_publisher_runs("release-stable-amd64.yml") == stable_runs
+                and fetch_releases() == releases,
                 "Publication history changed during simulation")
     if include_evidence:
         return plan, inventories, manifests, referrers, tags_by_pkg
