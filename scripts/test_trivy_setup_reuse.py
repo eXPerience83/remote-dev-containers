@@ -82,9 +82,16 @@ def validate(workflow: str) -> None:
             and scan.count("--report-only --expect-image") == 2
             and scan.count("--expect-local-id") == 2 and "--publication" not in scan,
             "both local scans must validate their exact IDs and report findings")
+    promotion = (ROOT / "scripts/promote-publication-indexes.sh").read_text(
+        encoding="utf-8")
+    require(promotion.count("--publication --expect-image remote-dev:local") == 1
+            and "--recheck" in promotion and "--report-only" not in promotion,
+            "promotion must recheck the same Runtime report before writing")
     for publisher in ("publish-edge-amd64.yml", "release-stable-amd64.yml"):
         text = (WORKFLOW.parent / publisher).read_text(encoding="utf-8")
-        require(text.count("--publication --expect-image") == 2 and "--report-only" not in text
+        require(text.count("--publication --expect-image remote-dev:local") == 1
+                and "bash scripts/promote-publication-indexes.sh" in text
+                and "--report-only" not in text
                 and text.count("severity: HIGH,CRITICAL") == 1,
                 f"strict publication gate lost in {publisher}")
     require("sbom-base.spdx.json" in steps["Upload security and SBOM reports"]
