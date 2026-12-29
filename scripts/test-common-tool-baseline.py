@@ -107,6 +107,9 @@ class CommonBaselineTests(unittest.TestCase):
             helper = self.root / name
             helper.write_text(f'#!/bin/sh\n[ "$*" = "status --menu" ] || exit 1\necho {name}\n')
             helper.chmod(0o755)
+        tools = self.root / "remote-dev-tools"
+        tools.write_text('#!/bin/sh\n[ "$*" = "status" ] || exit 1\necho "Go state for $REMOTE_DEV_ROLE"\n')
+        tools.chmod(0o755)
         notices = self.root / "remote-dev-notices"
         notices.write_bytes((ROOT / "scripts/remote-dev-notices.sh").read_bytes())
         notices.chmod(0o755)
@@ -125,6 +128,7 @@ class CommonBaselineTests(unittest.TestCase):
                 self.assertIn("unknown (offline)", result.stdout)
                 self.assertEqual("remote-dev-codex-runtime" in result.stdout, role == "codex")
                 self.assertEqual("remote-dev-antigravity" in result.stdout, role == "antigravity")
+                self.assertEqual(f"Go state for {role}" in result.stdout, role in ("codex", "antigravity"))
                 self.assertIn("Playwright MCP: local npm bundle", result.stdout)
                 self.assertEqual("OpenAI Developer Docs: remote MCP" in result.stdout, role == "codex")
                 self.assertEqual("OpenAI Codex CLI" in result.stdout, role == "codex")
