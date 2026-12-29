@@ -79,7 +79,7 @@ Consultar versiones disponibles y adquirirlas requiere red. Go se ejecuta en el 
 
 La opción inicial `-C` selecciona el proyecto para la toolchain y `GOWORK`. Se conservan las rutas de módulos privados del entorno y de la configuración guardada de Go. Si se interrumpe la retirada, repite el mismo comando `remove VERSION` antes de reinstalar.
 
-La directiva `go` de `go.mod` o `go.work` fija un mínimo. Por ejemplo, un proyecto con `go 1.26` puede usar Go 1.27.4 activo si no fija una versión exacta. Si la versión activa es demasiado antigua, la versión admitida que exige el proyecto debe estar ya instalada.
+La directiva `go` del `go.mod` más cercano y del `go.work` aplicable fija un mínimo. En un workspace solo `go.work` aporta la recomendación `toolchain`. Los pines del repositorio siguen vigentes. Por ejemplo, un proyecto con `go 1.26` puede usar Go 1.27.4 activo si no fija una versión exacta. Si la versión activa es demasiado antigua, la versión admitida que exige el proyecto debe estar ya instalada.
 
 Usa `update` para Go. La acción conjunta omite runtimes ausentes e informa de fallos individuales. `rollback` intercambia la versión activa y la anterior tras verificarlas. Un pin del proyecto puede seguir eligiendo la otra versión. `recover` verifica la copia anterior, aísla la copia activa dañada para inspeccionarla y reactiva la anterior. Si la copia activa está dañada o falta y no hay versión anterior, usa Manage → 5 → 10 o `recover --reinstall`. Esta acción descarga explícitamente la misma versión fijada. Si falla la descarga, se conservan los archivos existentes. `clean` despeja la caché y restos identificados. Revisa los pines del proyecto antes de `remove VERSION`. Retirar la anterior elimina esa opción de vuelta atrás.
 

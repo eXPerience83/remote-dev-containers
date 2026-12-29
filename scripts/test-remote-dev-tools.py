@@ -265,8 +265,28 @@ class Tools(unittest.TestCase):
             (project / ".go-version").write_text("1.27.4\n")
             self.assertEqual(tools.project_version(package, "1.27.5"), "1.27.4")
             (nested / "go.mod").unlink()
-            with self.assertRaisesRegex(ValueError, "Conflicting Go declarations"):
+            with self.assertRaisesRegex(ValueError, "Unsupported Go line"):
                 tools.project_version(package, "1.27.5")
+
+    def test_workspace_toolchain_takes_precedence_over_the_member_recommendation(self):
+        project = self.scratch / "repo"
+        nested = project / "nested"
+        nested.mkdir(parents=True)
+        module = nested / "go.mod"
+        module.write_text("module example.org/nested\ngo 1.27.4\ntoolchain go1.27.4\n")
+        with patch.dict(os.environ, {"WORKSPACE": str(self.scratch)}):
+            self.assertEqual(tools.project_version(nested, "1.27.5"), "1.27.4")
+            (project / "go.work").write_text("go 1.27.5\nuse ./nested\n")
+            self.assertEqual(tools.project_version(nested, "1.27.5"), "1.27.5")
+            (project / "go.work").write_text("go 1.27.4\ntoolchain go1.27.5\nuse ./nested\n")
+            self.assertEqual(tools.project_version(nested, "1.27.4"), "1.27.5")
+            (project / ".go-version").write_text("1.27.4\n")
+            with self.assertRaisesRegex(ValueError, "Conflicting Go declarations"):
+                tools.project_version(nested, "1.27.4")
+            (project / ".go-version").unlink()
+            module.write_text("module example.org/nested\ngo 1.28\n")
+            with self.assertRaisesRegex(ValueError, "Unsupported Go line"):
+                tools.project_version(nested, "1.27.5")
 
     def test_nested_package_respects_the_project_lock_and_workspace(self):
         project = self.scratch / "project"

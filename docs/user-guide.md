@@ -79,7 +79,7 @@ Availability and acquisition need provider access. Go runs in the current projec
 
 The first `-C` flag selects the project for both the toolchain and `GOWORK`. The helper retains private module routing from the environment and saved Go settings. If removal is interrupted, repeat the same `remove VERSION` command before reinstalling.
 
-The `go` directive in `go.mod` or `go.work` sets a minimum. For example, a project with `go 1.26` can use active Go 1.27.4 without an exact project pin. If the active version is too old, the required admitted version must already be installed.
+The `go` directive in the nearest `go.mod` and applicable `go.work` sets a minimum. In workspace mode only `go.work` supplies the `toolchain` recommendation. Repository pins still apply. For example, a project with `go 1.26` can use active Go 1.27.4 without an exact project pin. If the active version is too old, the required admitted version must already be installed.
 
 Use `update` for Go alone. The combined action skips absent runtimes and reports individual failures. `rollback` swaps verified active and previous versions. A project pin can still select the other version. `recover` verifies the previous copy, isolates a damaged active bundle for inspection and reactivates the previous version. For a damaged or missing active bundle without a previous version, use Manage → 5 → 10 or `recover --reinstall`. This explicitly downloads the same locked version. A failed download leaves the existing files in place. `clean` clears the tool's cache and identified staging remnants. Check project pins before `remove VERSION`. Removing the previous version discards that rollback option.
 

@@ -199,9 +199,11 @@ def project_version(project, active):
     """Honor exact project selections. Never evaluate project mise configurations."""
     requested = set()
     minimum = []
+    folders = project_directories(project)
+    workspace = any((folder / "go.work").is_file() for folder in folders)
     directives = set()
     entries = ("go.work", "go.mod", ".go-version", ".tool-versions", "mise.toml", ".mise.toml", "mise.lock")
-    for path in (folder / name for folder in project_directories(project) for name in entries):
+    for path in (folder / name for folder in folders for name in entries):
         entry = path.name
         if entry in directives or (not path.exists() and not path.is_symlink()):
             continue
@@ -219,7 +221,7 @@ def project_version(project, active):
                     require(re.fullmatch(r"1\.(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*))?", version),
                             "Unsupported Go line")
                     minimum.append(tuple(map(int, version.split("."))))
-                elif version != "default":
+                elif version != "default" and (entry == "go.work" or not workspace):
                     requested.add(version)
         elif entry == ".go-version":
             requested.add(data.strip())
