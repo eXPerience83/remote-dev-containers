@@ -226,32 +226,35 @@ jobs:
             if [[ "$issue_state" == CLOSED ]]; then
               gh issue reopen "$issue_number" --repo "$GITHUB_REPOSITORY"
             fi
-            if jq -e --arg title "$title" --arg fingerprint "$fingerprint" \
-              'any(.[]; .title == $title and (.body | contains("<!-- review-fingerprint:" + $fingerprint + " -->")))' \
-              <<< "$issues_json" >/dev/null; then
-              echo 'Identical findings and digests already recorded.'
-              exit 0
-            fi
-            printf '\n@eXPerience83 Review the new or changed findings for %s.\n' "$CHANNEL" \
-              >> "$evidence/periodic-rescan-alert.md"
             if [[ -z "$issue_number" ]]; then
+              printf '\n@eXPerience83 Review the new or changed findings for %s.\n' "$CHANNEL" \
+                >> "$evidence/periodic-rescan-alert.md"
               gh issue create \
                 --repo "$GITHUB_REPOSITORY" \
                 --title "$title" \
                 --body-file "$evidence/periodic-rescan-alert.md"
             else
-              # Match the transition, not just the fingerprint. A later recurrence must notify again.
-              transition="$(jq -c --arg title "$title" --arg next "$fingerprint" \
-                '.[] | select(.title == $title) | [.body, $next]' <<< "$issues_json" | sha256sum | cut -d' ' -f1)"
-              delivery="<!-- rescan-delivery:$transition -->"
-              delivered="$(gh api --paginate --slurp \
+              # A delivered comment can outlive a failed body edit. Check the latest
+              # transition from this exact body even when the scan matches the body.
+              previous="$(jq -c --arg title "$title" '.[] | select(.title == $title) | .body' \
+                <<< "$issues_json" | sha256sum | cut -d' ' -f1)"
+              delivery="<!-- rescan-delivery:$previous:$fingerprint -->"
+              pending="$(gh api --paginate --slurp \
                 "repos/$GITHUB_REPOSITORY/issues/$issue_number/comments?per_page=100" |
-                jq -r --arg marker "$delivery" '
+                jq -r --arg previous "$previous" '
                   if length > 0 and all(.[]; type == "array") then
-                    any(.[][]; .user.login == "github-actions[bot]" and (.body | contains($marker)))
+                    [ .[][] | select(.user.login == "github-actions[bot]")
+                      | .body | capture("<!-- rescan-delivery:" + $previous + ":(?<id>[a-f0-9]{64}) -->").id
+                    ] | last // "none"
                   else error("Incomplete comment history") end')"
-              [[ "$delivered" == true || "$delivered" == false ]]
-              if [[ "$delivered" == false ]]; then
+              [[ "$pending" == none || "$pending" =~ ^[0-9a-f]{64}$ ]]
+              if [[ "$pending" == none ]] && jq -e --arg title "$title" --arg fingerprint "$fingerprint" \
+                'any(.[]; .title == $title and (.body | contains("<!-- review-fingerprint:" + $fingerprint + " -->")))' \
+                <<< "$issues_json" >/dev/null; then
+                echo 'Identical findings and digests already recorded.'
+                exit 0
+              fi
+              if [[ "$pending" != "$fingerprint" ]]; then
                 gh issue comment "$issue_number" --repo "$GITHUB_REPOSITORY" \
                   --body "@eXPerience83 Findings changed for $CHANNEL. Review run $GITHUB_RUN_ID. $delivery"
               fi

@@ -67,7 +67,8 @@ def test_notification_retry(text: str) -> None:
         (evidence / "periodic-rescan-alert.md").write_text("new report")
         issue = {"title": "[security] published image vulnerability alert",
                  "number": 123, "state": "open", "user": {"login": "github-actions[bot]"},
-                 "body": "<!-- remote-dev-periodic-rescan-alert -->\nprevious report"}
+                 "body": "<!-- remote-dev-periodic-rescan-alert -->\n"
+                         f"<!-- review-fingerprint:{'a' * 64} -->\nprevious report"}
         (root / "issues").write_text(json.dumps([issue]))
         gh = root / "gh"
         gh.write_text("""#!/bin/bash
@@ -99,10 +100,19 @@ fi
         subprocess.run(["bash", "-c", script], cwd=root, env=env, check=True)
         require(len((root / "comments").read_text().splitlines()) == 1 and (root / "edits").exists(),
                 "retry must complete the edit without another mention")
-        issue["body"] += " after an intervening change"
-        (root / "issues").write_text(json.dumps([issue]))
+        # A stale A body, an intervening successful A and a recurrence of B.
+        state.write_text(json.dumps({"actionable": True, "finding_fingerprint_sha256": "a" * 64}))
+        env["GITHUB_RUN_ID"] = "43"
+        (root / "edits").unlink()
         subprocess.run(["bash", "-c", script], cwd=root, env=env, check=True)
-        require(len((root / "comments").read_text().splitlines()) == 2, "recurrence must notify")
+        require((root / "edits").exists() and len((root / "comments").read_text().splitlines()) == 2,
+                "intervening A must be recorded despite the unchanged body")
+        issue["body"] += " refreshed in run 43"
+        (root / "issues").write_text(json.dumps([issue]))
+        state.write_text(json.dumps({"actionable": True, "finding_fingerprint_sha256": "b" * 64}))
+        env["GITHUB_RUN_ID"] = "44"
+        subprocess.run(["bash", "-c", script], cwd=root, env=env, check=True)
+        require(len((root / "comments").read_text().splitlines()) == 3, "recurrence must notify")
 
 
 def main() -> None:
@@ -223,8 +233,8 @@ def main() -> None:
     require_text(text, "gh issue edit", "alert update")
     require_text(text, "gh issue reopen", "alert reopen")
     require_text(text, "gh issue close", "clean alert closure")
-    require(text.index("gh issue reopen") < text.index("Identical findings") <
-            text.index("rescan-delivery:") < text.index("gh issue comment") < text.index("gh issue edit"),
+    require(text.index("gh issue reopen") < text.index("rescan-delivery:") <
+            text.index("Identical findings") < text.index("gh issue comment") < text.index("gh issue edit"),
             "reopen unchanged findings without a false notification and commit changes after delivery")
     require(text.rindex("--report-only --expect-image") < text.index("gh issue create"),
             "revalidate each channel before issue writes")
