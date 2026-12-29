@@ -1,5 +1,7 @@
 # Dependency automation ownership
 
+Ordinary Renovate proposals and refreshes use Monday 00:00–06:00 Europe/Madrid with at most five open PRs. Version releases use a 72-hour minimum age. Digest-only updates require separate registry or upstream evidence for the exact revision before integration. Hold a proposal when its age cannot be verified. The window does not guarantee a bot run. The dedicated updater still owns its existing 24-hour exception for selected PyPI tools. User-requested private tool updates stay separate from the image pins.
+
 Each versioned input has one automation owner. Human review remains the approval layer and automation never merges dependency changes automatically.
 
 Renovate owns only pinned GitHub Actions, the pinned `docker/dockerfile` frontend, and the Ubuntu LTS version/digest pair. Native Dockerfile dependencies are denied by default and only the frontend is explicitly allowed. Ubuntu is updated exclusively by the bounded custom regex managers so `versions.env`, `images/base/Dockerfile`, and the Renovate-owned Ubuntu changelog state remain synchronized. Future `FROM`, `COPY --from`, `RUN --mount`, or other native Dockerfile image references remain unowned until this contract is explicitly reviewed.
