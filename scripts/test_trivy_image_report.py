@@ -204,6 +204,8 @@ def test_real_trivy_report_gate() -> None:
             report.write_text(json.dumps(local))
             result = subprocess.run(command + ["--report-only"], capture_output=True, text=True, timeout=15)
             check(result.returncode == 0 and "::warning::" in result.stdout, result.stdout + result.stderr)
+            high_fixes = int(finding["Severity"] == "HIGH" and bool(finding["FixedVersion"]))
+            check(f"fixable HIGH={high_fixes}" in result.stdout, result.stdout)
             result = subprocess.run(command + ["--publication"], capture_output=True, text=True, timeout=15)
             check((result.returncode != 0) == (finding["Severity"] == "CRITICAL"), result.stdout)
         runtime = {**local, "ArtifactName": roles[1], "Metadata": {**local["Metadata"], "ImageID": ids[1]}}
