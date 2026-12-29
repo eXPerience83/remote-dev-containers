@@ -114,6 +114,7 @@ validate: agent-contract-tests ttyd-osc52-check
 	python3 scripts/test_ghcr_retirement.py
 	python3 scripts/test_build_image_comparison_workflow.py
 	python3 scripts/test_publish_edge_security_cadence.py
+	python3 scripts/test_publication_preflight.py
 	jq -e '.schema_version == 2 and .blocking_findings == []' third_party/antigravity-cli-inspection.json >/dev/null
 	@for file in compose/*.yml; do docker compose -f "$$file" config --quiet; echo "OK $$file"; done
 

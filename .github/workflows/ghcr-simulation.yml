@@ -1,0 +1,39 @@
+name: GHCR weekly simulation
+
+on:
+  schedule:
+    - cron: "17 4 * * 3"
+
+permissions: {}
+
+concurrency:
+  group: ghcr-weekly-simulation
+  cancel-in-progress: false
+
+jobs:
+  diagnostic:
+    if: github.repository == 'eXPerience83/remote-dev-containers' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      actions: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Review Runtime retention without package writes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          log="$(mktemp "$RUNNER_TEMP/ghcr.XXXXXXXX")"
+          if ! python3 scripts/ghcr-cleanup-plan.py --runtime-reference-review \
+            --evidence-revision "$GITHUB_SHA" --weekly-simulation >"$log" 2>&1; then
+            echo 'Read-only inventory failed. Investigate privately.'
+            exit 1
+          fi
+          grep -Ex "Runtime [{]'versions': [0-9]+, 'protected': [0-9]+, 'candidate': [0-9]+, 'hold': [0-9]+[}]" "$log"
