@@ -8,14 +8,19 @@ and reports Runtime totals. The historical Base package is outside the weekly
 job. It stops before reporting candidates when an Edge or Stable promotion
 is active or its history changed. Missing subjects need a direct manifest 404.
 
-The publisher's `index-sha256-<hex>` alias follows its Edge digest only if
-the alias matches the digest and a successful Edge run accounts for its
-`sha-<commit>` tag. An isolated or mismatched content alias stays on hold.
+The weekly review verifies the promotion receipts for the latest two distinct
+Edge deliveries, including rebuilds of the same commit. A missing receipt
+or absent required digest stops the review. An older `index-sha256-<hex>` alias follows its
+Edge digest only if a receipt binds that exact digest to the `sha-<commit>`
+tag. An isolated or mismatched alias stays on hold.
 
 The [one-off operation](https://github.com/eXPerience83/remote-dev-containers/actions/runs/52362407178)
 retired 161 versions from each package. The surviving inventory includes three
-versioned Stable roots and two distinct Edge roots in each package, with their
-platform manifests and attestations. Five historical pins were retired. The
+versioned Stable roots and two distinct source-tagged Edge roots in each
+package, with their platform manifests and attestations. In Runtime the
+26 and 27 December receipts for the same source identify different digests.
+The one-off selection retired the untagged 26 December index (1848054738).
+The weekly review stops while this is a required delivery. Five historical pins were retired. The
 remaining recorded pin is still protected. Use the ordinary 30-day policy for
 future work. The one-off diagnostic is read-only and cannot authorize a new batch.
 

@@ -116,6 +116,39 @@ class GhcrLifecycleTests(unittest.TestCase):
                 planner.run_lifecycle_plan({pkg: records for pkg in planner.PACKAGES}, simulation=True)
             releases.assert_not_called()
 
+    def test_weekly_distinguishes_rebuilds_and_rejects_an_unverified_promotion(self):
+        release = importlib.import_module("stable-release-policy")
+        runtime = "remote-dev"
+        runs = [dict(id=i, run_attempt=1, workflow_id=release.EDGE_WORKFLOW, event="workflow_dispatch",
+                     head_sha=sha*40, status="completed", conclusion="success",
+                     created_at=f"2026-12-0{i}T00:00:00Z") for i, sha in enumerate("aabcc", 1)]
+        runs[1]["conclusion"] = "failure"
+        receipts = {run["id"]: dict(source_sha=run["head_sha"], run_id=str(run["id"]), run_attempt="1",
+                                   schema=2, runtime_digest=digest(str(run["id"]))) for run in runs}
+        records = {digest("stable"): make_rec(6, digest("stable"), ["v1.0.0"])}
+        for i, tags in enumerate((["sha-" + "a"*40], ["sha-" + "b"*40], [], ["edge", "sha-" + "c"*40]), 2):
+            root = digest(str(i))
+            records[root] = make_rec(i, root, [*tags, "index-sha256-" + root.split(":")[1]])
+        tags = {tag: d for d, record in records.items() for tag in record["tags"]}
+        with mock.patch.object(release, "read_edge_receipt", side_effect=lambda run: receipts[run["id"]]):
+            deliveries = planner.weekly_edge_deliveries(runs, tags)
+            receipts[4]["run_attempt"] = "2"
+            with self.assertRaisesRegex(ValueError, "Unresolved recent"):
+                planner.weekly_edge_deliveries(runs, tags)
+        docs = {d: img_manifest([digest("layer:" + d)]) for d in records}
+        plan = lc.classify_lifecycle({runtime: records}, {runtime: docs}, edge_runs=runs,
+            edge_deliveries=deliveries, now=NOW, policy=lc.REMOTE_PROPOSAL,
+            referrers={runtime: dict.fromkeys(records, "api-empty")})
+        rows = by_digest(plan, runtime)
+        self.assertEqual(rows[digest("4")]["reason"], "rollback-pin")
+        self.assertEqual(rows[digest("5")]["reason"], "current-edge")
+        self.assertEqual(rows[digest("2")]["status"], lc.HOLD)
+        self.assertEqual(rows[digest("3")]["status"], lc.CANDIDATE)
+        del records[digest("4")]
+        with self.assertRaisesRegex(ValueError, "required Edge digest is absent"):
+            lc.classify_lifecycle({runtime: records}, {runtime: docs}, edge_runs=runs,
+                                  edge_deliveries=deliveries, now=NOW, policy=lc.REMOTE_PROPOSAL)
+
     def test_channel_review_keeps_distinct_edges_and_does_not_authorize_deletion(self):
         runs = [dict(head_sha=str(i)*40, status="completed", conclusion="success",
                      created_at=f"2026-12-0{i}T00:00:00Z") for i in range(1, 4)]
@@ -138,6 +171,8 @@ class GhcrLifecycleTests(unittest.TestCase):
         self.assertFalse(plan["base_retirement_scope"])
         single = {key: {"remote-dev": val["remote-dev"]} if key in ("inventories", "manifests", "referrers")
                   else val for key, val in args.items()}
+        single["edge_deliveries"] = [(run["head_sha"], digest(key))
+                                     for run, key in zip(reversed(runs), ("edge", "previous", "old"))]
         self.assertFalse(lc.classify_lifecycle(**single, policy=lc.REMOTE_PROPOSAL)["candidates"])
         current = dict(records)
         alias = "index-sha256-" + digest("old").split(":")[1]
@@ -157,10 +192,9 @@ class GhcrLifecycleTests(unittest.TestCase):
             lc.classify_lifecycle(**args, policy=lc.CHANNEL_REVIEW, pins={digest("old")})
         incomplete = dict(records)
         incomplete[digest("previous")] = make_rec(5, digest("previous"), [])
-        for policy, inputs in ((lc.REMOTE_PROPOSAL, single), (lc.CHANNEL_REVIEW, args)):
-            with self.assertRaisesRegex(ValueError, "Unresolved recent successful Edge"):
-                lc.classify_lifecycle(**{**inputs, "inventories": {pkg: incomplete for pkg in inputs["inventories"]}},
-                                      policy=policy)
+        with self.assertRaisesRegex(ValueError, "Unresolved recent successful Edge"):
+            lc.classify_lifecycle(**{**args, "inventories": {pkg: incomplete for pkg in inventories}},
+                                  policy=lc.CHANNEL_REVIEW)
 
     def test_weekly_simulation_checks_only_unlisted_subjects_and_rejects_auth_failures(self):
         absent, present = digest("absent"), digest("present")
@@ -194,6 +228,9 @@ class GhcrLifecycleTests(unittest.TestCase):
               mock.patch.object(planner, "fetch_releases", return_value=[]),
               mock.patch.object(planner, "fetch_publisher_runs",
                                 side_effect=lambda path: runs if path == "publish-edge-amd64.yml" else []),
+              mock.patch.object(planner, "weekly_edge_deliveries",
+                                return_value=[(runs[1]["head_sha"], digest("3")),
+                                              (runs[0]["head_sha"], digest("2"))]),
               mock.patch.object(planner, "latest_published_main", return_value=None),
               mock.patch.object(planner, "inspect_package_manifests",
                                 side_effect=lambda pkg, ids: ({d: img_manifest([]) for d in ids}, "fixture")),

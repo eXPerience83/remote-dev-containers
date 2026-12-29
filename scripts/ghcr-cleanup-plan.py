@@ -4,6 +4,7 @@
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+import importlib
 import json
 import os
 from pathlib import Path
@@ -250,6 +251,37 @@ def fetch_edge_runs():
     return fetch_publisher_runs("publish-edge-amd64.yml", completed_only=True)
 
 
+def weekly_edge_deliveries(runs, tags):
+    """Resolve the latest distinct deliveries and any older still-tagged sources."""
+    release = importlib.import_module("stable-release-policy")
+    verified = []
+    seen = set()
+    for run in sorted(runs, key=lambda row: (row["created_at"], row["id"]), reverse=True):
+        if run["conclusion"] != "success":
+            continue
+        sha = run["head_sha"]
+        if len(seen) >= REMOTE_PROPOSAL.edge_count and "sha-" + sha not in tags:
+            continue
+        # Older Edge workflows also published from main on pushes and schedules.
+        require(run.get("workflow_id") == release.EDGE_WORKFLOW
+                and run.get("event") in ("workflow_dispatch", "push", "schedule")
+                and type(run.get("run_attempt")) is int and run["run_attempt"] > 0,
+                "Unexpected successful Edge run")
+        try:
+            receipt = release.read_edge_receipt(run)
+            digest = receipt.get("runtime_digest") if isinstance(receipt, dict) else None
+            require(is_digest(digest), "Invalid Edge receipt digest")
+            release.validate_edge_receipt(receipt, sha, run, digest)
+        except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError) as exc:
+            if len(seen) < REMOTE_PROPOSAL.edge_count:
+                raise ValueError("Unresolved recent successful Edge delivery") from exc
+            # An older source without evidence cannot justify a retirement.
+            continue
+        verified.append((sha, digest))
+        seen.add(digest)
+    return verified
+
+
 def fetch_open_prs():
     pages = read_json([
         "gh", "api", "--method", "GET", "--paginate", "--slurp",
@@ -420,8 +452,10 @@ def run_lifecycle_plan(pages_by_pkg, revision="", now=None, include_evidence=Fal
     if simulation:
         edge_runs = fetch_publisher_runs("publish-edge-amd64.yml")
         stable_runs = fetch_publisher_runs("release-stable-amd64.yml")
+        deliveries = weekly_edge_deliveries(edge_runs, tags_by_pkg[REMOTE_PROPOSAL.runtime])
     else:
         edge_runs = fetch_edge_runs()
+        deliveries = None
     latest_main_sha = None if channel_review else latest_published_main(tags_by_pkg)
     prs = fetch_open_prs()
     if channel_review or simulation:
@@ -460,6 +494,7 @@ def run_lifecycle_plan(pages_by_pkg, revision="", now=None, include_evidence=Fal
         graph_complete=graph_complete,
         releases=releases,
         edge_runs=edge_runs,
+        edge_deliveries=deliveries,
         prs=prs,
         pins=additional_pins["remote-dev"] | (set() if simulation or channel_review else PRESERVED_RUNTIME_PINS),
         base_pins=None if simulation else additional_pins["remote-dev-base"],

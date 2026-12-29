@@ -338,6 +338,7 @@ def _classify_tagged_roots(
     stable_tags,
     beta_tags,
     edge_info,
+    edge_deliveries,
     prs,
     pins,
     policy,
@@ -345,18 +346,28 @@ def _classify_tagged_roots(
 ):
     classifications = {}
     aliases_map = CHANNEL_ALIASES[package if package == policy.base else "remote-dev"]
-    # Resolve distinct present digests, not separate runs or tags for one image.
-    by_sha = {tag[4:]: digest for digest, rec in records.items()
-              for tag in rec["tags"] if SHA_TAG_RE.fullmatch(tag)}
     recent = []
-    for sha in reversed(edge_info):
-        digest = by_sha.get(sha)
-        if not digest and policy in (REMOTE_PROPOSAL, CHANNEL_REVIEW):
-            raise ValueError("Unresolved recent successful Edge tag")
-        if digest and digest not in recent:
-            recent.append(digest)
-            if len(recent) == policy.edge_count:
-                break
+    verified = set(edge_deliveries or ())
+    if policy == REMOTE_PROPOSAL:
+        # A rebuild may move the same source tag to a different index.
+        recent = list(dict.fromkeys(d for _, d in edge_deliveries or ()))[:policy.edge_count]
+        if len(recent) != policy.edge_count:
+            raise ValueError("Unresolved recent successful Edge delivery")
+        if any(d not in records for d in recent):
+            raise ValueError("A required Edge digest is absent; do not substitute an older delivery")
+        for digest, reason in zip(recent, ("current-edge", "rollback-pin")):
+            _set_protection(classifications, digest, reason)
+    else:
+        by_sha = {tag[4:]: digest for digest, rec in records.items()
+                  for tag in rec["tags"] if SHA_TAG_RE.fullmatch(tag)}
+        for sha in reversed(edge_info):
+            digest = by_sha.get(sha)
+            if not digest and policy == CHANNEL_REVIEW:
+                raise ValueError("Unresolved recent successful Edge tag")
+            if digest and digest not in recent:
+                recent.append(digest)
+                if len(recent) == policy.edge_count:
+                    break
     if policy in (REMOTE_PROPOSAL, CHANNEL_REVIEW):
         tags = {tag: digest for digest, rec in records.items() for tag in rec["tags"]}
         edge_aliases = {tags[t] for t in ("edge", "edge-amd64") if t in tags}
@@ -391,7 +402,7 @@ def _classify_tagged_roots(
             # The publisher stages the index by content before moving the channel.
             # A matching alias alone may be an interrupted promotion.
             if (policy == REMOTE_PROPOSAL and tag == "index-sha256-" + digest.removeprefix("sha256:")
-                    and any(t.startswith("sha-") and t[4:] in edge_info for t in tags)):
+                    and any(t.startswith("sha-") and (t[4:], digest) in verified for t in tags)):
                 continue
             if tag in aliases_map:
                 _set_protection(classifications, digest, aliases_map[tag], ref=f"alias:{tag}")
@@ -419,7 +430,7 @@ def _classify_tagged_roots(
         if policy == CURRENT and classifications.get(digest, {}).get("status") == PROTECTED:
             continue
         for sha in edge_shas:
-            info = edge_info.get(sha)
+            info = (sha, digest) in verified if policy == REMOTE_PROPOSAL else edge_info.get(sha)
             if info and digest in recent:
                 reason = "current-edge" if digest == recent[0] else "rollback-pin"
                 _set_protection(classifications, digest, reason, ref=f"edge:{sha}")
@@ -618,6 +629,7 @@ def classify_lifecycle(
     graph_complete=None,
     releases=(),
     edge_runs=(),
+    edge_deliveries=None,
     prs=None,
     pins=(),
     base_pins=None,
@@ -642,6 +654,8 @@ def classify_lifecycle(
     edge_info = _build_edge_timeline(edge_runs)
     pins_set = set(pins or ())
     runtime, base = policy.runtime, policy.base
+    if edge_deliveries is not None and policy != REMOTE_PROPOSAL:
+        raise ValueError("Edge delivery receipts are for weekly simulation only")
     if policy == CURRENT and (legacy_publications or missing_subjects or partial_promotions or model_external_confirmation):
         raise ValueError("Simulation evidence cannot authorize a live plan")
     missing_subjects = missing_subjects or {}
@@ -676,6 +690,7 @@ def classify_lifecycle(
             stable_tags,
             beta_tags,
             edge_info,
+            edge_deliveries,
             prs,
             pins_set if package == runtime else set(base_pins or ()),
             policy,
