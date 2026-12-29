@@ -1,0 +1,8 @@
+[settings]
+lockfile = true
+locked_verify_provenance = true
+lockfile_platforms = ["linux-x64", "linux-arm64"]
+auto_install = false
+exec_auto_install = false
+[tools]
+go = "1.27.5"

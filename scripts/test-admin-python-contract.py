@@ -17,6 +17,7 @@ MODULES = {
 }
 
 PROGRAMS = {
+    'remote-dev-tools.py': '/usr/local/bin/remote-dev-tools',
     'remote-dev-agent-guidance.py': '/usr/local/bin/remote-dev-agent-guidance',
     'remote-dev-browser-config.py': '/usr/local/bin/remote-dev-browser-config',
     'validate-codex-project-boundary.py': '/usr/local/bin/validate-codex-project-boundary',
