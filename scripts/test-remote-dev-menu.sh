@@ -393,6 +393,7 @@ sed \
   -e "s|/usr/local/bin/secure-persistent-state|$secure_state|g" \
   -e "s|/usr/local/bin/remote-dev-doctor|$bin_dir/remote-dev-doctor|g" \
   -e "s|/usr/local/bin/remote-dev-version|$bin_dir/remote-dev-version|g" \
+  -e "s|/usr/local/bin/remote-dev-tools|$bin_dir/remote-dev-tools|g" \
   -e "s|bash --login|$bin_dir/login-shell|g" \
   "$menu_source" > "$fixture_menu"
 chmod 0755 "$fixture_menu"
@@ -513,6 +514,15 @@ grep -Fxq '2) Remove optional update / use bundled fallback' "$output"
 grep -Fxq '0) Back' "$output"
 echo 'Codex runtime update/remove result pauses: OK'
 
+cat >"$bin_dir/remote-dev-tools" <<'TOOLS'
+#!/usr/bin/env bash
+printf 'tools %s\n' "$*"
+TOOLS
+chmod 0755 "$bin_dir/remote-dev-tools"
+run_menu __unset__ $'5\n5\n1\n\n3\n1.27.5\nn\n9\nn\n10\nn\n0\n0\n0\n' "$output"
+grep -Fxq 'tools status' "$output"
+grep -Fxq 'tools plan' "$output"
+if grep -Eq '^tools (update-all|install|recover)' "$output"; then exit 1; fi
 run_menu __unset__ $'5\n0\n0\n' "$output"
 assert_file_lines "$runtime_invocations" 'cancelled manage menu'
 assert_hardening_count 0
