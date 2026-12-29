@@ -237,6 +237,15 @@ class ArchiveTests(unittest.TestCase):
                 "sys.argv", ["check-ubuntu-source-archive.py", "--candidate-images"]):
             self.assertEqual(module.main(), 1)
 
+    def test_runtime_keeps_historical_source_coverage(self):
+        original = "installed\tbash\t1.0\n"
+        final = "installed\tbash\t2.0\n"
+        with mock.patch.object(module.subprocess, "check_output",
+                               side_effect=[final, original, ""]) as run:
+            scope, _ = module.candidate_installed_scope(("remote-dev:local",))
+            self.assertEqual(scope, {("bash", "1.0"), ("bash", "2.0")})
+            self.assertTrue(all("remote-dev:local" in call.args[0] for call in run.call_args_list))
+
     def test_historical_notice_sidecar_preserves_legacy_inventory(self):
         pair = ("expat", "2.7.4-1ubuntu0.5")
         legacy = "\t".join(("installed", *pair)) + "\n"
