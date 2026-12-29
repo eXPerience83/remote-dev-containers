@@ -261,6 +261,7 @@ replacements = {
     "/usr/local/bin/secure-persistent-state": str(bin_dir / "secure-persistent-state"),
     "/usr/local/bin/remote-dev-doctor": str(bin_dir / "remote-dev-doctor"),
     "/usr/local/bin/remote-dev-version": str(bin_dir / "remote-dev-version"),
+    "/usr/local/bin/remote-dev-tools": str(bin_dir / "remote-dev-tools"),
 }
 for old, new in replacements.items():
     if old not in text:
@@ -358,6 +359,21 @@ if grep -Fq 'Approval behavior:' "$output" || grep -Fq 'Antigravity guarded pres
 fi
 [[ ! -e "$invocations" ]] && [[ ! -e "$hardening_calls" ]]
 echo 'Antigravity main summary is compact and read-only: OK'
+cat >"$bin_dir/remote-dev-tools" <<'TOOLS'
+#!/usr/bin/env bash
+printf 'tools %s\n' "$*"
+TOOLS
+chmod 0755 "$bin_dir/remote-dev-tools"
+printf '5\n5\n1\n\n9\nn\n10\nn\n0\n0\n0\n' | env -u REMOTE_DEV_ANTIGRAVITY_APPROVAL_MODE \
+  PATH="$bin_dir:$PATH" WORKSPACE="$workdir/workspace" \
+  REMOTE_DEV_MENU_INVOCATIONS="$invocations" REMOTE_DEV_MENU_PRESET_STATE="$preset_state" \
+  REMOTE_DEV_MENU_HARDENING_CALLS="$hardening_calls" \
+  timeout --foreground 30s "$fixture_menu" >"$output" 2>&1
+grep -Fxq 'tools status' "$output"
+grep -Fxq 'tools plan' "$output"
+if grep -Eq '^tools (update-all|recover)' "$output"; then exit 1; fi
+[[ "$(wc -l <"$hardening_calls")" == 1 ]]
+rm -f "$hardening_calls"
 
 printf '4\n0\n0\n' | env \
   REMOTE_DEV_MENU_GUARDED_COMPAT=BLOCKED \

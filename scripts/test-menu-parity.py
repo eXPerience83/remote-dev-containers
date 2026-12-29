@@ -133,6 +133,7 @@ def assert_agent_menu_contract() -> None:
         2: "${manage_choice2}",
         3: "${manage_choice3}",
         4: "Tool inventory (offline)",
+        5: "Optional tools...",
         6: "Check available agent version (network)",
         0: "Back",
     }:

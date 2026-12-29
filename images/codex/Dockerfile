@@ -111,6 +111,14 @@ COPY scripts/remote-dev-doctor.sh /usr/local/bin/remote-dev-doctor
 COPY scripts/codex-doctor.sh /usr/local/bin/codex-doctor
 COPY scripts/remote-dev-healthcheck.sh /usr/local/bin/remote-dev-healthcheck
 COPY scripts/remote-dev-version.sh /usr/local/bin/remote-dev-version
+COPY --chown=0:0 --chmod=0555 scripts/remote-dev-tools.py /usr/local/bin/remote-dev-tools
+# COPY --chmod also applies to directories. Keep locks read-only and
+# directories traversable without DAC capabilities in hardened containers.
+RUN --network=none install -d -o 0 -g 0 -m 0755 \
+      /usr/share/remote-dev/toolchains/go/1.27.4 \
+      /usr/share/remote-dev/toolchains/go/1.27.5
+COPY --chown=0:0 --chmod=0444 config/toolchains/go/1.27.4/mise.* /usr/share/remote-dev/toolchains/go/1.27.4/
+COPY --chown=0:0 --chmod=0444 config/toolchains/go/1.27.5/mise.* /usr/share/remote-dev/toolchains/go/1.27.5/
 COPY --chown=0:0 --chmod=0444 scripts/lib/exchange_mount.py /usr/local/lib/remote-dev/exchange_mount.py
 COPY scripts/lib/remote-dev-runtime.sh /usr/local/lib/remote-dev/remote-dev-runtime.sh
 COPY scripts/lib/antigravity-paths.sh /usr/local/lib/remote-dev/antigravity-paths.sh
@@ -176,6 +184,7 @@ RUN --network=none \
       /usr/local/bin/codex-doctor \
       /usr/local/bin/remote-dev-healthcheck \
       /usr/local/bin/remote-dev-version \
+      /usr/local/bin/remote-dev-tools \
       /usr/local/bin/secure-persistent-state \
       /usr/local/bin/codex-smoke-test \
     && chmod 0644 \
@@ -187,6 +196,7 @@ RUN --network=none \
       /usr/local/lib/remote-dev/antigravity-paths.sh \
       /usr/local/lib/remote-dev/antigravity-runtime/*.sh \
     && sed -i '1c\#!/usr/local/lib/remote-dev/python -I' \
+      /usr/local/bin/remote-dev-tools \
       /usr/local/bin/remote-dev-agent-guidance \
       /usr/local/bin/remote-dev-browser-config \
       /usr/local/bin/remote-dev-launcher \
@@ -200,6 +210,7 @@ RUN --network=none \
       /usr/local/bin/remote-dev-antigravity-policy \
       /usr/local/lib/remote-dev/remote-dev-context7.py \
     && /usr/local/lib/remote-dev/python -I -m py_compile \
+      /usr/local/bin/remote-dev-tools \
       /usr/local/bin/remote-dev-agent-guidance \
       /usr/local/bin/remote-dev-browser-config \
       /usr/local/bin/remote-dev-launcher \
