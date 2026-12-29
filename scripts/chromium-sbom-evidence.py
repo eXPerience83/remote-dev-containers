@@ -283,8 +283,8 @@ def verify_publication_index(archive: Path, index: str, image: str, base_index: 
             if kind == "https://slsa.dev/provenance/v1" and base_index:
                 dependencies = statement["predicate"]["buildDefinition"]["resolvedDependencies"]
                 demand(any(dep.get("digest", {}).get("sha256") == base_index[7:] for dep in dependencies),
-                       "Runtime provenance does not identify the Base index")
-                print("Runtime resolvedDependencies matched Base index", base_index)
+                       "Runtime provenance does not identify the expected input index")
+                print("Runtime resolvedDependencies matched the expected input index", base_index)
         demand(predicates == {"https://slsa.dev/provenance/v1", "https://spdx.dev/Document"},
                "missing or unexpected OCI attestations")
         return {"index": index, "amd64": child["digest"], "attestation": attestation["digest"]}
@@ -310,15 +310,22 @@ def main() -> None:
     parser.add_argument("--spdx", type=Path, required=True)
     parser.add_argument("--evidence", type=Path, required=True)
     parser.add_argument("--publication-index")
-    parser.add_argument("--base-index")
+    origin = parser.add_mutually_exclusive_group()
+    origin.add_argument("--base-index")
+    origin.add_argument("--internal-base", action="store_true")
     args = parser.parse_args()
+    if args.internal_base:
+        pins = re.findall(r"^UBUNTU_DIGEST=(sha256:[0-9a-f]{64})$",
+                          (ROOT / "versions.env").read_text(), re.M)
+        demand(len(pins) == 1, "Missing or ambiguous Ubuntu pin")
+        args.base_index = pins[0]
     if args.publication_index:
         demand(args.image in ("remote-dev-base:local", "remote-dev:local") and
                (args.base_index is None or re.fullmatch(r"sha256:[0-9a-f]{64}", args.base_index)) and
                bool(args.base_index) == (args.image == "remote-dev:local"),
-               "publication requires the local image and its exact Base index for Runtime")
+               "publication requires the local image and its exact input index for Runtime")
     elif args.base_index:
-        parser.error("--base-index requires --publication-index")
+        parser.error("Input index requires --publication-index")
     pinned = json.loads(MANIFEST.read_text(encoding="utf-8"))
     evidence = inspect_image(args.image)
     result = validate_optional_evidence(
