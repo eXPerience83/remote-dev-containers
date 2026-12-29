@@ -468,6 +468,19 @@ echo 'Antigravity Manage state-aware actions, repair, review-pending and Back: O
 run_manage_fixture $'5\n4\n\n0\n0\n' 'Antigravity: not installed'
 grep -Fxq 'Offline tools for antigravity' "$output"
 [[ ! -e "$manage_calls" ]] && [[ ! -e "$hardening_calls" ]]
+cat >"$bin_dir/remote-dev-tools" <<'TOOLS'
+#!/usr/bin/env bash
+printf 'tools %s\n' "$*"
+TOOLS
+chmod 0755 "$bin_dir/remote-dev-tools"
+run_manage_fixture $'5\n5\n1\n\n3\n1.27.5\nn\n9\nn\n10\nn\n0\n0\n0\n' 'Antigravity: not installed'
+grep -Fxq 'tools status' "$output"
+grep -Fxq 'tools plan' "$output"
+if grep -Eq '^tools (update-all|install|recover)' "$output"; then exit 1; fi
+[[ ! -e "$manage_calls" ]]
+run_manage_fixture $'5\n5\n9\ny\n\n0\n0\n0\n' 'Antigravity: not installed'
+grep -Fq 'tools update-all --yes' "$output"
+[[ ! -e "$manage_calls" ]]
 
 mkdir -p "$workdir/workspace/second-project"
 rm -f "$invocations" "$hardening_calls"

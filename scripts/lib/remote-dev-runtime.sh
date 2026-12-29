@@ -824,6 +824,15 @@ remote_dev_resolve_role() {
   esac
 }
 
+remote_dev_browser_action() {
+  local arch
+  arch="$(/usr/bin/dpkg --print-architecture)" || return 1
+  /usr/bin/env -i PATH=/usr/bin:/bin LANG=C.UTF-8 HOME=/ \
+    REMOTE_DEV_ROLE="$REMOTE_DEV_ROLE" PLAYWRIGHT_BROWSERS_PATH=/opt/remote-dev/playwright-browsers \
+    /usr/local/lib/remote-dev/python -I -B \
+    /usr/local/bin/install-verified-playwright-browser --arch "$arch" "$@"
+}
+
 remote_dev_resolve_start_mode() {
   local role="$1"
   local raw_mode=""
