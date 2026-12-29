@@ -9,6 +9,19 @@ source "$ROOT/scripts/lib/remote-dev-image-names.sh"
 # shellcheck source=scripts/lib/remote-dev-image-identity.sh
 source "$ROOT/scripts/lib/remote-dev-image-identity.sh"
 
+# Assemble the two tracked instruction sets without duplicating pins.
+if [[ "${1:-}" == --publication-dockerfile ]]; then
+  base="$ROOT/images/base/Dockerfile"
+  runtime="$ROOT/images/codex/Dockerfile"
+  [[ "$(head -1 "$base")" == "$(head -1 "$runtime")" ]]
+  [[ "$(sed -n '4p' "$base")" == 'FROM ubuntu:${UBUNTU_VERSION}@${UBUNTU_DIGEST}' ]]
+  [[ "$(sed -n '2,3p' "$runtime")" == $'ARG BASE_IMAGE=remote-dev-base:local\nFROM ${BASE_IMAGE}' ]]
+  sed '/^FROM ubuntu:/s/$/ AS internal_base/' "$base"
+  printf '\nFROM internal_base AS runtime\n'
+  tail -n +4 "$runtime"
+  exit 0
+fi
+
 bash "$ROOT/scripts/validate-version-pins.sh"
 REMOTE_DEV_IMAGE_NAMES_LIB="$ROOT/scripts/lib/remote-dev-image-names.sh" \
   bash "$ROOT/scripts/test-image-name-compat.sh"

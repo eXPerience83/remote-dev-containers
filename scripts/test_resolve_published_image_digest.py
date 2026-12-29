@@ -88,10 +88,18 @@ class ResolveDigestTests(unittest.TestCase):
         self.assertEqual(completed.returncode, 2)
         self.assertIn("unsupported published image repository", completed.stderr)
 
-    def test_non_edge_tag_is_rejected(self) -> None:
-        completed = self.run_resolver(RUNTIME, "latest", [])
-        self.assertEqual(completed.returncode, 2)
-        self.assertIn("may resolve only edge-amd64", completed.stderr)
+    def test_stable_uses_the_same_immutable_digest_check(self) -> None:
+        expected = f"{RUNTIME}@sha256:" + "f" * 64
+        completed = self.run_resolver(RUNTIME, "stable-amd64", [expected])
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertEqual(completed.stdout.strip(), expected)
+
+    def test_other_channels_are_rejected(self) -> None:
+        for tag in ("latest", "stable", "beta-amd64"):
+            with self.subTest(tag=tag):
+                completed = self.run_resolver(RUNTIME, tag, [])
+                self.assertEqual(completed.returncode, 2)
+                self.assertIn("unsupported published channel", completed.stderr)
 
 
 if __name__ == "__main__":

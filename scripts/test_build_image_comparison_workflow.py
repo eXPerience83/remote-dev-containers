@@ -22,9 +22,9 @@ MANDATORY = (
     'Build and smoke test', 'Reproduce publisher mise isolation fixture',
     'Verify canonical and legacy local aliases', 'Verify bundled notices',
     'Generate base image SPDX SBOM', 'Generate Remote Dev image SPDX SBOM',
-    'Scan base image for critical vulnerabilities',
-    'Scan Remote Dev image for critical vulnerabilities',
-    'Enforce no fixable critical vulnerabilities',
+    'Scan base image for high and critical vulnerabilities',
+    'Scan Remote Dev image for high and critical vulnerabilities',
+    'Validate image scans and report findings',
 )
 
 

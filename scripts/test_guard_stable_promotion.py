@@ -13,7 +13,6 @@ assert spec and spec.loader
 guard = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(guard)
 
-BASE = "ghcr.io/experience83/remote-dev-base@sha256:" + "a" * 64
 RUNTIME = "ghcr.io/experience83/remote-dev@sha256:" + "b" * 64
 OLD_BASE = "sha256:" + "c" * 64
 OLD_RUNTIME = "sha256:" + "d" * 64
@@ -33,7 +32,7 @@ def aliases(base=None, runtime=None, base_tag=None, runtime_tag=None):
 def check(state, version="v0.3.0", old_version="v0.2.0"):
     with patch.object(guard, "read_tag", side_effect=lambda image, tag: state.get((image, tag))), \
          patch.object(guard, "image_release", return_value=old_version):
-        return guard.validate(version, BASE, RUNTIME)
+        return guard.validate(version, RUNTIME)
 
 
 class GuardTests(unittest.TestCase):
@@ -42,8 +41,8 @@ class GuardTests(unittest.TestCase):
             (aliases(OLD_BASE, OLD_RUNTIME), True),
             (aliases(), True),
             (aliases(OLD_BASE, OLD_RUNTIME, OLD_BASE, OLD_RUNTIME), False),
-            (aliases(None, None, OLD_BASE, None), False),
-            (aliases(None, OLD_RUNTIME), False),
+            (aliases(None, None, OLD_BASE, None), True),
+            (aliases(None, OLD_RUNTIME), True),
         ):
             with self.subTest(state=state), \
                  patch.object(guard, "read_tag", side_effect=lambda image, tag: state[(image, tag)]), \
@@ -66,8 +65,8 @@ class GuardTests(unittest.TestCase):
 
     def test_content_tag_must_match_exact_index(self):
         state = aliases()
-        key = ("remote-dev-base", "index-sha256-" + "a" * 64)
-        state[key] = "sha256:" + "a" * 64
+        key = ("remote-dev", "index-sha256-" + "b" * 64)
+        state[key] = "sha256:" + "b" * 64
         self.assertEqual(check(state)["mode"], "fresh")
         state[key] = OLD_BASE
         with self.assertRaisesRegex(ValueError, "content tag"):
@@ -94,16 +93,16 @@ class GuardTests(unittest.TestCase):
             check(state)
 
     def test_reject_partial_publication_and_alias_drift(self):
-        state = aliases(None, None, "sha256:"+"a"*64, None)
-        with self.assertRaisesRegex(ValueError, "partial version"):
+        state = aliases(None, None, None, "sha256:"+"a"*64)
+        with self.assertRaisesRegex(ValueError, "overwrite"):
             check(state)
         state = aliases(OLD_BASE, OLD_RUNTIME)
         state[("remote-dev", "latest")] = "sha256:"+"f"*64
         with self.assertRaisesRegex(ValueError, "aliases disagree"):
             check(state)
-        state = aliases(None, OLD_RUNTIME)
-        with self.assertRaisesRegex(ValueError, "base stable"):
-            check(state)
+        self.assertEqual(check(aliases(None, OLD_RUNTIME))["mode"], "fresh")
+        with self.assertRaisesRegex(ValueError, "invalid immutable runtime"):
+            guard.validate("v0.3.0", "ghcr.io/experience83/remote-dev-base@" + OLD_BASE)
 
     def test_reject_noncanonical_semver(self):
         for version in ("v00.3.0", "v0.03.0", "v0.3.00",
@@ -180,8 +179,8 @@ class GuardTests(unittest.TestCase):
             self.assertFalse(any("pull" in str(call) for call in remote.call_args_list))
 
     def test_previous_config_platform_labels_and_identity_fail_closed(self):
-        old_ref = "ghcr.io/experience83/remote-dev-base@sha256:" + "c" * 64
-        child = "ghcr.io/experience83/remote-dev-base@sha256:" + "f" * 64
+        old_ref = "ghcr.io/experience83/remote-dev@sha256:" + "c" * 64
+        child = "ghcr.io/experience83/remote-dev@sha256:" + "f" * 64
         original = {"os": "linux", "architecture": "amd64",
                     "config": {"Labels": {"org.opencontainers.image.version": "v0.2.0"}}}
         cases = (
@@ -206,10 +205,10 @@ class GuardTests(unittest.TestCase):
 
     def test_failed_old_image_lookup_cannot_downgrade(self):
         with patch.object(guard, "read_tag", side_effect=lambda image, tag:
-                          aliases(OLD_BASE, OLD_RUNTIME)[(image, tag)]), \
+                          aliases(OLD_BASE, OLD_RUNTIME).get((image, tag))), \
              patch.object(guard, "image_release", side_effect=ValueError("pull failed")):
             with self.assertRaisesRegex(ValueError, "pull failed"):
-                guard.validate("v0.3.0", BASE, RUNTIME)
+                guard.validate("v0.3.0", RUNTIME)
 
 
 if __name__ == "__main__":

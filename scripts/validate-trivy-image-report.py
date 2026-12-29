@@ -7,7 +7,9 @@ when its enclosing scan target has a real Trivy class, type and target.
 """
 from __future__ import annotations
 import argparse
+import hashlib
 import json
+import os
 import re
 from pathlib import Path, PurePosixPath
 
@@ -41,8 +43,23 @@ def ubuntu_package_version(package: dict) -> str:
     return version
 
 
+def published_ubuntu(report: dict) -> str:
+    """Use the immutable image's own config, never the current checkout's release."""
+    meta = report["Metadata"]
+    require(bool(DIGEST.fullmatch(meta["ImageID"])), "Missing published image identity")
+    env = meta["ImageConfig"]["config"]["Env"]
+    require(isinstance(env, list) and all(isinstance(item, str) for item in env),
+            "Invalid published image configuration")
+    prefix = "REMOTE_DEV_UBUNTU_VERSION="
+    versions = [item.removeprefix(prefix) for item in env if item.startswith(prefix)]
+    require(len(versions) == 1 and re.fullmatch(r"[0-9]{2}\.[0-9]{2}", versions[0]),
+            "Missing or ambiguous Ubuntu release in published image")
+    return versions[0]
+
+
 def validate(report: object, expected_image: str | None = None,
-             ubuntu: str | None = None, local_id: str | None = None) -> tuple[int, int]:
+             ubuntu: str | None = None, local_id: str | None = None, *,
+             include_high: bool = False) -> tuple[int, int]:
     require(isinstance(report, dict), "Trivy report is not a JSON object")
     require(report.get("SchemaVersion") == 2, "wrong Trivy schema version")
     require(report.get("ArtifactType") == "container_image", "not an image scan")
@@ -136,10 +153,9 @@ def validate(report: object, expected_image: str | None = None,
             if klass == "os-pkgs":
                 require((vuln["PkgName"], vuln["InstalledVersion"]) in ubuntu_inventory,
                         "Ubuntu finding is missing from its package inventory: " + vuln["PkgName"])
-            # Workflows request only CRITICAL. A report with HIGH and no CRITICAL
-            # must not be mistaken for a clean critical-only scan.
-            require(vuln["Severity"] == "CRITICAL",
-                    "Trivy report is not limited to CRITICAL severity")
+            severity = vuln["Severity"]
+            require(severity == "CRITICAL" or (include_high and severity == "HIGH"),
+                    "unexpected Trivy severity")
             fixed = vuln.get("FixedVersion", "")
             require(fixed is None or isinstance(fixed, str), "invalid FixedVersion")
             status = vuln.get("Status")
@@ -147,6 +163,8 @@ def validate(report: object, expected_image: str | None = None,
             require(status != "fixed" or
                     (isinstance(fixed, str) and bool(fixed.strip())),
                     "contradictory Trivy finding: fixed status without FixedVersion")
+            if severity == "HIGH":
+                continue
             if isinstance(fixed, str) and fixed.strip():
                 fixable += 1
                 print("FIXABLE CRITICAL: " + " | ".join(
@@ -173,20 +191,71 @@ def validate(report: object, expected_image: str | None = None,
     return fixable, unfixed
 
 
+def warn_findings(image, report, fixable, unfixed):
+    high = sum(v["Severity"] == "HIGH" for row in report["Results"] for v in row.get("Vulnerabilities", []))
+    if high or fixable or unfixed:
+        print(f"::warning::Image vulnerability review needed for {image}. HIGH={high}, "
+              f"CRITICAL={fixable + unfixed}, fixable CRITICAL={fixable}. See the exact scan artifact.")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("report", type=Path)
     parser.add_argument("--expect-image")
     parser.add_argument("--expect-ubuntu")
     parser.add_argument("--expect-local-id")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--report-only", action="store_true", help="Validate and report the exact scan")
+    mode.add_argument("--publication", action="store_true", help="Require a clean critical scan before export")
+    parser.add_argument("--runtime", nargs=2, metavar=("REPORT", "IMAGE_ID"),
+                        help="Check both images in one publication decision")
+    parser.add_argument("--recheck", action="store_true", help="Verify the original approval before promotion")
     args = parser.parse_args()
+    published = args.report_only and bool(DIGEST_REF.fullmatch(args.expect_image or ""))
+    if (args.report_only or args.publication) and not published and not (args.expect_image and args.expect_ubuntu):
+        parser.error("an exact image and Ubuntu version are required")
+    if args.runtime and not (args.publication and args.expect_image == "remote-dev-base:local"):
+        parser.error("paired admission requires the exact Base and Runtime images")
+    if args.recheck and not (args.publication and (args.runtime or args.expect_image == "remote-dev:local")):
+        parser.error("recheck requires the exact publication candidate")
     try:
-        result = json.loads(args.report.read_text(encoding="utf-8"))
-        fixable, unfixed = validate(result, args.expect_image, args.expect_ubuntu, args.expect_local_id)
-    except (OSError, ValueError, UnicodeError) as exc:
+        raw = args.report.read_bytes()
+        result = json.loads(raw)
+        ubuntu = published_ubuntu(result) if published and args.expect_ubuntu is None else args.expect_ubuntu
+        fixable, unfixed = validate(result, args.expect_image, ubuntu, args.expect_local_id,
+                                    include_high=args.report_only or args.publication)
+        if args.report_only or args.publication:
+            warn_findings(args.expect_image, result, fixable, unfixed)
+        if args.runtime:
+            peer = Path(args.runtime[0]).read_bytes()
+            runtime = json.loads(peer)
+            peer_fixed, peer_unfixed = validate(runtime, "remote-dev:local",
+                                                 args.expect_ubuntu, args.runtime[1], include_high=True)
+            warn_findings("remote-dev:local", runtime, peer_fixed, peer_unfixed)
+            fixable += peer_fixed
+            unfixed += peer_unfixed
+        if args.publication and (args.runtime or args.expect_image == "remote-dev:local"):
+            issue = os.environ.get("CRITICAL_REVIEW_ISSUE", "")
+            receipt_exists = args.recheck and (Path(os.environ["RUNNER_TEMP"]) / "critical-admission.json").exists()
+            if receipt_exists or (issue and (fixable or unfixed)):
+                if not re.fullmatch(r"[1-9][0-9]*", issue):
+                    raise ValueError("Invalid review issue")
+                from critical_admission import approve
+                images = {"runtime": [args.expect_local_id, hashlib.sha256(raw).hexdigest()]}
+                if args.runtime:
+                    images = {"base": images["runtime"], "runtime": [args.runtime[1], hashlib.sha256(peer).hexdigest()]}
+                approve("eXPerience83/remote-dev-containers",
+                        ("publish-edge-amd64.yml", "release-stable-amd64.yml"),
+                        os.environ["GITHUB_SHA"], images, issue=issue, recheck=args.recheck)
+                return 0
+    except (OSError, ValueError, UnicodeError, KeyError, TypeError) as exc:
         print("ERROR: incomplete or invalid Trivy scan: " + str(exc))
         return 1
     print(f"Trivy report validated: fixable CRITICAL={fixable}; without fix={unfixed}")
+    if args.report_only or args.publication:
+        if args.report_only:
+            return 0
+        return int(bool(fixable or unfixed))
     return 1 if fixable else 0
 
 
