@@ -116,6 +116,14 @@ class GhcrLifecycleTests(unittest.TestCase):
                 planner.run_lifecycle_plan({pkg: records for pkg in planner.PACKAGES}, simulation=True)
             releases.assert_not_called()
 
+    def test_weekly_preserves_interrupted_promotions_until_reconciled(self):
+        runs = [dict(id=i, head_sha=sha*40, conclusion=state, created_at=f"2026-12-0{i}T00:00:00Z")
+                for i, (sha, state) in enumerate((("a", "success"), ("a", "failure"), ("b", "success")), 1)]
+        tags = {"sha-" + sha*40: digest(sha) for sha in "ab"}
+        self.assertEqual(planner.interrupted_edge_targets(runs, tags), {digest("a")})
+        runs.append(dict(runs[0], id=4, created_at="2026-12-04T00:00:00Z"))
+        self.assertEqual(planner.interrupted_edge_targets(runs, tags), set())
+
     def test_weekly_distinguishes_rebuilds_and_rejects_an_unverified_promotion(self):
         release = importlib.import_module("stable-release-policy")
         runtime = "remote-dev"
@@ -215,7 +223,7 @@ class GhcrLifecycleTests(unittest.TestCase):
         revision = "f" * 40
         runtime = "remote-dev"
         pin = digest("pin")
-        runs = [dict(head_sha=str(i)*40, status="completed", conclusion="success",
+        runs = [dict(id=i, head_sha=str(i)*40, status="completed", conclusion="success",
                      created_at=f"2026-12-0{i}T00:00:00Z") for i in (1, 2)]
         pages = {runtime: [[{"id": i, "name": digest(str(i)), "metadata": {"container": {"tags": tags}},
                              "created_at": "2026-01-01T00:00:00Z"} for i, tags in enumerate(
@@ -244,6 +252,15 @@ class GhcrLifecycleTests(unittest.TestCase):
             self.assertIn("Runtime", str(output.call_args))
             self.assertEqual([call.args for call in inventory.call_args_list], [(runtime,), (runtime,)])
             self.assertNotIn("SHA256", str(output.call_args_list))
+            for name, first, second in (
+                    ("candidate_pr_states", {}, {10: {"state": "open"}}),
+                    ("latest_published_main", None, "a"*40),
+                    ("fetch_referrers_for_package", {}, {digest("1"): "api-empty"})):
+                with mock.patch.object(planner, name, side_effect=[first, second]):
+                    self.assertEqual(planner.main(), 1)
+            with mock.patch.object(planner, "fetch_open_prs") as lookup:
+                self.assertEqual(planner.main(), 0)  # No package tag references PR 10.
+                lookup.assert_not_called()
             changed = [[dict(pages[runtime][0][0], id=9), *pages[runtime][0][1:]]]
             with mock.patch.object(planner, "inventory", side_effect=[pages[runtime], changed]):
                 self.assertEqual(planner.main(), 1)
