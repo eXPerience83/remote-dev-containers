@@ -388,6 +388,11 @@ def _classify_tagged_roots(
         for tag in tags:
             if tag in ("dev", "dev-amd64") and policy == CHANNEL_REVIEW:
                 continue
+            # The publisher stages the index by content before moving the channel.
+            # A matching alias alone may be an interrupted promotion.
+            if (policy == REMOTE_PROPOSAL and tag == "index-sha256-" + digest.removeprefix("sha256:")
+                    and any(t.startswith("sha-") and t[4:] in edge_info for t in tags)):
+                continue
             if tag in aliases_map:
                 _set_protection(classifications, digest, aliases_map[tag], ref=f"alias:{tag}")
             elif tag in stable_tags:

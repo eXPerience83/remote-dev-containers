@@ -129,11 +129,17 @@ class GhcrLifecycleTests(unittest.TestCase):
                   else val for key, val in args.items()}
         self.assertFalse(lc.classify_lifecycle(**single, policy=lc.REMOTE_PROPOSAL)["candidates"])
         current = dict(records)
-        current[digest("old")] = make_rec(4, digest("old"), ["sha-" + "1"*40], "2026-12-22T00:00:00Z")
+        alias = "index-sha256-" + digest("old").split(":")[1]
+        current[digest("old")] = make_rec(4, digest("old"), ["sha-" + "1"*40, alias], "2026-12-22T00:00:00Z")
         old = lc.classify_lifecycle(**{**single, "inventories": {"remote-dev": current},
                                        "now": "2027-01-22T00:00:01Z"}, policy=lc.REMOTE_PROPOSAL)
         self.assertEqual([row["digest"] for row in old["candidates"]], [digest("old")])
         self.assertEqual(set(old["summary"]), {"remote-dev"})
+        for tags in ([alias], ["sha-" + "1"*40, "index-sha256-" + "f"*64]):
+            current[digest("old")] = make_rec(4, digest("old"), tags, "2026-12-22T00:00:00Z")
+            partial = lc.classify_lifecycle(**{**single, "inventories": {"remote-dev": current},
+                                               "now": "2027-01-22T00:00:01Z"}, policy=lc.REMOTE_PROPOSAL)
+            self.assertEqual(by_digest(partial, "remote-dev")[digest("old")]["status"], lc.HOLD)
         with self.assertRaises(ValueError):
             lc.classify_lifecycle(**{**args, "edge_runs": runs[:2]}, policy=lc.CHANNEL_REVIEW)
         with self.assertRaises(ValueError):

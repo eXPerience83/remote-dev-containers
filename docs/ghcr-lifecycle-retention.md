@@ -7,6 +7,10 @@ It reads only `remote-dev`, rechecks the inventory and publication history,
 and reports Runtime totals. The historical Base package is outside the weekly
 job. Missing subjects need a direct manifest 404.
 
+The publisher's `index-sha256-<hex>` alias follows its Edge digest only if
+the alias matches the digest and a successful Edge run accounts for its
+`sha-<commit>` tag. An isolated or mismatched content alias stays on hold.
+
 The [one-off operation](https://github.com/eXPerience83/remote-dev-containers/actions/runs/52362407178)
 retired 161 versions from each package. The surviving inventory includes three
 versioned Stable roots and two distinct Edge roots in each package, with their
