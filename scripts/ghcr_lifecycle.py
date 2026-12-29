@@ -357,7 +357,7 @@ def _classify_tagged_roots(
             raise ValueError("A required Edge digest is absent; do not substitute an older delivery")
         for digest, reason in zip(recent, ("current-edge", "rollback-pin")):
             _set_protection(classifications, digest, reason)
-    else:
+    elif policy != CURRENT:
         by_sha = {tag[4:]: digest for digest, rec in records.items()
                   for tag in rec["tags"] if SHA_TAG_RE.fullmatch(tag)}
         for sha in reversed(edge_info):
@@ -430,11 +430,16 @@ def _classify_tagged_roots(
         if policy == CURRENT and classifications.get(digest, {}).get("status") == PROTECTED:
             continue
         for sha in edge_shas:
+            if policy == CURRENT:
+                info = edge_info.get(sha)
+                if info and info["role"] in {"current-edge", "rollback-pin"}:
+                    _set_protection(classifications, digest, info["role"], ref=f"edge:{sha}")
+                continue
             info = (sha, digest) in verified if policy == REMOTE_PROPOSAL else edge_info.get(sha)
             if info and digest in recent:
                 reason = "current-edge" if digest == recent[0] else "rollback-pin"
                 _set_protection(classifications, digest, reason, ref=f"edge:{sha}")
-            elif not info and policy != CURRENT:
+            elif not info:
                 _set_hold(classifications, digest, "unverified-publication", ref=f"edge:{sha}")
 
         if policy == CURRENT and classifications.get(digest, {}).get("status") == PROTECTED:
@@ -709,6 +714,8 @@ def classify_lifecycle(
         if latest_main_sha and re.fullmatch(r"[0-9a-f]{40}", latest_main_sha):
             for digest, rec in records.items():
                 if f"sha-{latest_main_sha}" in rec["tags"]:
+                    if policy == REMOTE_PROPOSAL and pkg_cls[package].get(digest, {}).get("status") == HOLD:
+                        continue
                     _set_protection(pkg_cls[package], digest, "latest-successful-main")
         # Mark every sufficiently old, otherwise unclassified object before
         # traversing references. Recent objects and unknown timestamps fail safe.

@@ -137,7 +137,7 @@ class GhcrLifecycleTests(unittest.TestCase):
                 planner.weekly_edge_deliveries(runs, tags)
         docs = {d: img_manifest([digest("layer:" + d)]) for d in records}
         plan = lc.classify_lifecycle({runtime: records}, {runtime: docs}, edge_runs=runs,
-            edge_deliveries=deliveries, now=NOW, policy=lc.REMOTE_PROPOSAL,
+            edge_deliveries=deliveries, latest_main_sha="a"*40, now=NOW, policy=lc.REMOTE_PROPOSAL,
             referrers={runtime: dict.fromkeys(records, "api-empty")})
         rows = by_digest(plan, runtime)
         self.assertEqual(rows[digest("4")]["reason"], "rollback-pin")
@@ -448,6 +448,14 @@ class GhcrLifecycleTests(unittest.TestCase):
         self.assertEqual((res[d2]["status"], res[d2]["reason"]), (lc.CANDIDATE, "older-than-30-days"))
         self.assertEqual((res[d3]["status"], res[d3]["reason"]), (lc.PROTECTED, "rollback-pin"))
         self.assertEqual((res[d4]["status"], res[d4]["reason"]), (lc.PROTECTED, "current-edge"))
+
+        # A missing latest tag must not shift older deliveries into CURRENT's reserved roles.
+        del inventories["remote-dev"][d4]
+        del manifests["remote-dev"][d4]
+        plan = lc.classify_lifecycle(inventories, manifests, referrers=referrers, edge_runs=edge_runs, now=NOW)
+        res = by_digest(plan, "remote-dev")
+        self.assertEqual(res[d3]["reason"], "rollback-pin")
+        self.assertEqual(res[d2]["status"], lc.CANDIDATE)
 
     def test_latest_published_main_searches_past_unpublished_builds(self):
         older, newest = "a" * 40, "b" * 40
@@ -857,7 +865,9 @@ class GhcrLifecycleTests(unittest.TestCase):
     def test_two_distinct_present_edges_survive_regardless_of_age(self):
         old, current = digest("old-tagged-rebuild"), digest("current")
         sha, later = "a" * 40, "b" * 40
-        records = {old: make_rec(1, old, ["sha-" + sha]),
+        stable = digest("stable")
+        records = {stable: make_rec(3, stable, ["v1.0.0"]),
+                   old: make_rec(1, old, ["sha-" + sha]),
                    current: make_rec(2, current, ["edge", "sha-" + later])}
         docs = {d: img_manifest([digest(d)]) for d in records}
         runs = [
@@ -866,9 +876,10 @@ class GhcrLifecycleTests(unittest.TestCase):
             {"head_sha": "c" * 40, "status": "completed", "conclusion": "success", "created_at": "2026-11-02T00:00:00Z"},
             {"head_sha": later, "status": "completed", "conclusion": "success", "created_at": "2026-11-03T00:00:00Z"},
         ]
-        plan = lc.classify_lifecycle({"remote-dev": records, "remote-dev-base": {}},
-                                     {"remote-dev": docs, "remote-dev-base": {}},
-                                     referrers={"remote-dev": {old: "api-empty"}}, edge_runs=runs, now=NOW)
+        plan = lc.classify_lifecycle({"remote-dev": records}, {"remote-dev": docs},
+                                     referrers={"remote-dev": {old: "api-empty"}}, edge_runs=runs, now=NOW,
+                                     policy=lc.REMOTE_PROPOSAL,
+                                     edge_deliveries=[(later, current), ("c"*40, current), (sha, old)])
         self.assertEqual(by_digest(plan, "remote-dev")[old]["reason"], "rollback-pin")
 
     def test_closed_pr_without_commit_history_and_unconfirmed_referrers(self):
