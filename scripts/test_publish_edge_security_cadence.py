@@ -207,7 +207,7 @@ def validate_source_recovery_boundary() -> None:
             "steps.check.outputs.attempt == needs.inspect.outputs.attempt" in archive,
             "revalidate the same archive request before minting the dispatch token")
     require("X-GitHub-Api-Version: 2026-03-10" in archive and
-            ".workflow_run_id" in archive and "deadline=$((SECONDS + 2880))" in archive and
+            ".workflow_run_id" in archive and "deadline=$((SECONDS + 300))" in archive and
             archive.count("--method POST") == 1, "one dispatch, exact run and bounded wait")
     require("dry_run:$dry" in archive and "archive\" and .conclusion == \"skipped\"" in archive,
             "manual verification must skip archive writes")
@@ -217,13 +217,28 @@ def validate_source_recovery_boundary() -> None:
             "github.event.workflow_run.run_attempt == 1" in inspect and
             "needs.inspect.outputs.archive_run_id == format('{0}', github.event.workflow_run.id)" in archive,
             "only the original owner dispatch can request the archive")
-    require("steps.check.outputs.run_id == needs.inspect.outputs.archive_run_id" in after and
+    require("needs.archive.outputs.archive_complete == 'true'" in after and
+            'echo "archive_complete=true" >> "$GITHUB_OUTPUT"' in archive and
+            'if [[ "$VERIFY_ONLY" == false ]]; then' in archive and
+            "Recovery pending." in archive and
+            "steps.check.outputs.ready_run_id == needs.inspect.outputs.archive_run_id" in after and
+            "steps.check.outputs.run_id" not in after and
             "steps.check.outputs.source == needs.inspect.outputs.source" in after and
             "steps.check.outputs.attempt == needs.inspect.outputs.attempt" in after,
             "confirm the same incident before reporting recovery")
-    require("fresh owner Edge dispatch from main" in after and
+    require("Review the original incident before any new owner dispatch." in after and
             "github.run_attempt == '1'" in inspect,
             "source recovery ends with an owner handoff")
+    require("github.event.workflow_run.triggering_actor.id == 16572400" in inspect and
+            all(f"github.event.workflow_run.workflow_id == {workflow_id}" in inspect
+                for workflow_id in (318911668, 436266769)),
+            "only the owner's Edge or Stable workflow can wake recovery")
+    require(all("publication_run: ${{ github.event.workflow_run.id }}" in job
+                for job in (inspect, archive, after)) and
+            "PUBLICATION_RUN: ${{ needs.inspect.outputs.archive_run_id }}" in archive and
+            "publication_run:$incident,dry_run:$dry" in archive and
+            '[[ -z "$PUBLICATION_RUN" ]]' in archive,
+            "bind discovery, dispatch and verification to the original incident, except for manual dry runs")
     require("rerun" not in workflow and "\n      actions: write" not in workflow,
             "source recovery cannot restart an image publisher")
     pins = [line.split("@", 1)[1] for line in (inspect + archive + after).splitlines()

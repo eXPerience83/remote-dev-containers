@@ -31,7 +31,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: ${{ github.event_name == 'workflow_dispatch' && inputs.compare_images == true && '0' || github.event_name == 'pull_request' && '2' || '1' }}
+          # PR merge commits and main squash commits both need the previous tree.
+          fetch-depth: ${{ github.event_name == 'workflow_dispatch' && inputs.compare_images == true && '0' || github.event_name != 'workflow_dispatch' && '2' || '1' }}
 
       - name: Select validation scope
         id: scope
@@ -189,6 +190,7 @@ jobs:
           python3 scripts/test_chromium_sbom_evidence.py
           python3 scripts/test_ubuntu_source_index.py
           python3 scripts/test_ubuntu_source_archive.py
+          python3 scripts/test_publication_preflight.py
           python3 scripts/validate-playwright-lock.py
           python3 scripts/test-validate-playwright-lock.py
           python3 scripts/test_playwright_upstream.py
@@ -418,6 +420,8 @@ jobs:
 
       - name: Derive Ubuntu source locators and cross-check installed packages
         if: steps.scope.outputs.scope != 'documentation-only'
+        env:
+          REVIEWED_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           set -euo pipefail
           docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
@@ -426,7 +430,11 @@ jobs:
             --entrypoint /usr/bin/dpkg-query remote-dev:local -W -f='${db:Status-Status}\t${source:Package}\t${source:Version}\n' > "$RUNNER_TEMP/ubuntu-dpkg-remote-dev.tsv"
           python3 scripts/ubuntu-source-index.py sbom-base.spdx.json ubuntu-sources-base.json --dpkg "$RUNNER_TEMP/ubuntu-dpkg-base.tsv"
           python3 scripts/ubuntu-source-index.py sbom-remote-dev.spdx.json ubuntu-sources-remote-dev.json --dpkg "$RUNNER_TEMP/ubuntu-dpkg-remote-dev.tsv"
-          python3 scripts/check-ubuntu-source-archive.py ubuntu-sources-base.json ubuntu-sources-remote-dev.json --output ubuntu-source-archive-comparison.json --image-ref remote-dev-base:local --image-ref remote-dev:local
+          delta=()
+          if [[ "$REVIEWED_BASE" =~ ^[0-9a-f]{40}$ && "$REVIEWED_BASE" != 0000000000000000000000000000000000000000 ]]; then
+            delta=(--reviewed-base "$REVIEWED_BASE")
+          fi
+          python3 scripts/check-ubuntu-source-archive.py ubuntu-sources-base.json ubuntu-sources-remote-dev.json --output ubuntu-source-archive-comparison.json --image-ref remote-dev-base:local --image-ref remote-dev:local "${delta[@]}"
 
       - name: Scan base image for high and critical vulnerabilities
         if: steps.scope.outputs.scope != 'documentation-only'

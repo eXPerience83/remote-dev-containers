@@ -4,6 +4,7 @@
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+import importlib
 import json
 import os
 from pathlib import Path
@@ -13,6 +14,9 @@ import sys
 
 from ghcr_lifecycle import (
     classify_lifecycle,
+    CURRENT,
+    CHANNEL_REVIEW,
+    REMOTE_PROPOSAL,
     parse_inventory_details,
     PR_CANDIDATE_TAG_RE,
     _inspect_package_manifests,
@@ -61,20 +65,12 @@ IMAGE_TYPES = {
 
 
 
-# Operator-confirmed deployed image and preserved publication/rollback references
-# from #468 receipt 7765085015 and #269 receipt 7762220635. Review before each
-# future retirement; these do not establish an exhaustive or selected rollback.
+# The one-off receipt #269 (run 52362407178) retired five historical pins.
+# Retain the surviving pin and keep missing explicit references fail-closed.
+# #269 receipts 7647679860 and 7802014576 are publication evidence only.
+# Channel review and weekly simulation resolve their own roots from the inventory.
 PRESERVED_RUNTIME_PINS = {
-    "sha256:a329a8ad96f2bdcb1411ebc8bbcdbd2479b4f69c9656a0d3acc96bec8009e5eb",
-    "sha256:e8eae8a47844627f800c750bc0c5414e282d28d1f79de5dc485b43896b338e2f",
-    "sha256:4c55be5e06a747102bc7dbb86596db460b8e2922639bebc72d0a0d8dc4f888c6",
-    "sha256:b0969a9f8efdcae41378f18bf11f36f281fd556b56e99c69bd145c46141ad8f5",
     "sha256:d850210e5a1c3f61024e140d276a56f14a71f0dbafde2b113721f8b81316c1f5",
-    "sha256:67452561324c12a00b708818432ab149c2e1ac6b6bd5109ce2da8919938e2839",
-    "sha256:3d979b7066dc4696bf6f4250c4add48058f176e7c7b29fd149546f2b21aba18a",
-    "sha256:3e714079d1a82468cbd3ffd31ba85374e1f47f76ba172b724073873249ffe8ab",
-    "sha256:76f26c70293624f060c02fae4888b61bbe1786c9d6293dbcec65a2c6d891ab14",
-    "sha256:ee4ad5c56621936a65210bd50a9979d701768c6f6c529d2dc6dc52d29d9b9e4e",
 }
 
 def require(condition, message):
@@ -231,16 +227,59 @@ def fetch_releases():
     return _flatten_pages(pages)
 
 
-def fetch_edge_runs():
+def fetch_publisher_runs(workflow, *, completed_only=False):
+    # The weekly diagnostic must also see a queued or in-flight promotion.
+    filter_status = "&status=completed" if completed_only else ""
     pages = read_json([
         "gh", "api", "--method", "GET", "--paginate", "--slurp",
-        "repos/eXPerience83/remote-dev-containers/actions/workflows/publish-edge-amd64.yml/runs?branch=main&status=completed&per_page=100",
-    ], 60, "edge runs GET")
-    runs = []
-    for page in pages if isinstance(pages, list) else []:
-        if isinstance(page, dict) and isinstance(page.get("workflow_runs"), list):
-            runs.extend(page["workflow_runs"])
+        f"repos/eXPerience83/remote-dev-containers/actions/workflows/{workflow}/runs?branch=main{filter_status}&per_page=100",
+    ], 60, "publication runs GET")
+    require(isinstance(pages, list) and pages and all(
+        isinstance(page, dict) and isinstance(page.get("workflow_runs"), list) for page in pages),
+        "invalid publication history")
+    runs = [run for page in pages for run in page["workflow_runs"]]
+    require(len(runs) < 1000 and all(page.get("total_count") == len(runs) for page in pages)
+            and len({run["id"] for run in runs}) == len(runs)
+            and all(run.get("status") == "completed" and run.get("head_branch") == "main"
+                    and run.get("path", "").split("@")[0] == f".github/workflows/{workflow}"
+                    and re.fullmatch(r"[a-f0-9]{40}", run.get("head_sha", "")) and run.get("created_at")
+                    for run in runs), "incomplete, active or inconsistent publication history")
     return runs
+
+
+def fetch_edge_runs():
+    return fetch_publisher_runs("publish-edge-amd64.yml", completed_only=True)
+
+
+def weekly_edge_deliveries(runs, tags):
+    """Resolve the latest distinct deliveries and any older still-tagged sources."""
+    release = importlib.import_module("stable-release-policy")
+    verified = []
+    seen = set()
+    for run in sorted(runs, key=lambda row: (row["created_at"], row["id"]), reverse=True):
+        if run["conclusion"] != "success":
+            continue
+        sha = run["head_sha"]
+        if len(seen) >= REMOTE_PROPOSAL.edge_count and "sha-" + sha not in tags:
+            continue
+        # Older Edge workflows also published from main on pushes and schedules.
+        require(run.get("workflow_id") == release.EDGE_WORKFLOW
+                and run.get("event") in ("workflow_dispatch", "push", "schedule")
+                and type(run.get("run_attempt")) is int and run["run_attempt"] > 0,
+                "Unexpected successful Edge run")
+        try:
+            receipt = release.read_edge_receipt(run)
+            digest = receipt.get("runtime_digest") if isinstance(receipt, dict) else None
+            require(is_digest(digest), "Invalid Edge receipt digest")
+            release.validate_edge_receipt(receipt, sha, run, digest)
+        except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError) as exc:
+            if len(seen) < REMOTE_PROPOSAL.edge_count:
+                raise ValueError("Unresolved recent successful Edge delivery") from exc
+            # An older source without evidence cannot justify a retirement.
+            continue
+        verified.append((sha, digest))
+        seen.add(digest)
+    return verified
 
 
 def fetch_open_prs():
@@ -370,24 +409,72 @@ def latest_published_main(tags_by_pkg):
     raise ValueError("main build history truncated before a published image was found")
 
 
+def confirmed_missing_subjects(package, records, docs, auth):
+    """Only a direct manifest 404 proves that a subject outside the inventory is absent."""
+    repo = "experience83/" + package
+    subjects = {graph.manifest_details(doc)["subject"] for doc in docs.values() if "__error__" not in doc}
+    absent = set()
+    for subject in sorted(subjects - records.keys() - {None}):
+        require(graph.is_digest(subject), "invalid subject")
+        try:
+            status, _, _ = graph.get(f"/v2/{repo}/manifests/{subject}", auth, graph.ACCEPT, repo=repo)
+        except ValueError as exc:
+            if str(exc).startswith("registry auth HTTP"):
+                raise
+            continue
+        if status == 404:
+            absent.add(subject)
+    return absent
+
+
 def run_lifecycle_plan(pages_by_pkg, revision="", now=None, include_evidence=False,
-                       all_runtime_retained=False):
+                       all_runtime_retained=False, simulation=False, *, channel_review=False):
+    packages = (REMOTE_PROPOSAL.runtime,) if simulation else PACKAGES
     inventories = {}
     tags_by_pkg = {}
-    for package in PACKAGES:
+    for package in packages:
         records, tags = parse_inventory_details(pages_by_pkg[package])
         inventories[package] = records
         tags_by_pkg[package] = tags
 
+    require(not (simulation and channel_review), "Choose only one review mode")
+    additional_pins = extra_pins()
+    if simulation:
+        require(not additional_pins["remote-dev-base"], "Base is outside weekly retention")
+    if channel_review:
+        require(not any(additional_pins.values()), "Channel review does not accept external pins")
+    elif not simulation:
+        require(PRESERVED_RUNTIME_PINS <= inventories["remote-dev"].keys(),
+                "recorded Runtime pin missing; reconcile references before planning")
+    for package in packages:
+        require(additional_pins[package] <= inventories[package].keys(), "extra pin missing from inventory")
     releases = fetch_releases()
-    edge_runs = fetch_edge_runs()
-    latest_main_sha = latest_published_main(tags_by_pkg)
+    if simulation:
+        edge_runs = fetch_publisher_runs("publish-edge-amd64.yml")
+        stable_runs = fetch_publisher_runs("release-stable-amd64.yml")
+        deliveries = weekly_edge_deliveries(edge_runs, tags_by_pkg[REMOTE_PROPOSAL.runtime])
+    else:
+        edge_runs = fetch_edge_runs()
+        deliveries = None
+    latest_main_sha = None if channel_review else latest_published_main(tags_by_pkg)
     prs = fetch_open_prs()
+    if channel_review or simulation:
+        for tag in sorted(set().union(*tags_by_pkg.values())):
+            match = PR_CANDIDATE_TAG_RE.fullmatch(tag)
+            if match and int(match[1]) not in prs:
+                try:
+                    pr = read_json(["gh", "api", "--method", "GET",
+                                    f"repos/eXPerience83/remote-dev-containers/pulls/{match[1]}"], 30, "PR GET")
+                except ValueError:
+                    continue
+                if pr.get("number") == int(match[1]) and pr.get("state") == "closed" and pr.get("closed_at"):
+                    prs[pr["number"]] = pr
 
     manifests = {}
     referrers = {}
     graph_complete = {}
-    for package in PACKAGES:
+    missing_subjects = {}
+    for package in packages:
         pkg_manifests, auth = inspect_package_manifests(package, inventories[package].keys())
         manifests[package] = pkg_manifests
         graph_complete[package] = not any(
@@ -396,11 +483,10 @@ def run_lifecycle_plan(pages_by_pkg, revision="", now=None, include_evidence=Fal
         referrers[package] = fetch_referrers_for_package(
             package, inventories[package].keys(), tags_by_pkg[package], auth
         )
+        if simulation or channel_review:
+            missing_subjects[package] = confirmed_missing_subjects(
+                package, inventories[package], pkg_manifests, auth)
 
-    additional_pins = extra_pins()
-    for package in PACKAGES:
-        if not additional_pins[package] <= inventories[package].keys():
-            raise ValueError("extra pin missing from inventory")
     plan = classify_lifecycle(
         inventories=inventories,
         manifests=manifests,
@@ -408,14 +494,22 @@ def run_lifecycle_plan(pages_by_pkg, revision="", now=None, include_evidence=Fal
         graph_complete=graph_complete,
         releases=releases,
         edge_runs=edge_runs,
+        edge_deliveries=deliveries,
         prs=prs,
-        pins=PRESERVED_RUNTIME_PINS | additional_pins["remote-dev"],
-        base_pins=additional_pins["remote-dev-base"],
+        pins=additional_pins["remote-dev"] | (set() if simulation or channel_review else PRESERVED_RUNTIME_PINS),
+        base_pins=None if simulation else additional_pins["remote-dev-base"],
         all_runtime_retained=all_runtime_retained,
         latest_main_sha=latest_main_sha,
         now=now or datetime.now(timezone.utc),
         revision=revision,
+        policy=CHANNEL_REVIEW if channel_review else REMOTE_PROPOSAL if simulation else CURRENT,
+        missing_subjects=missing_subjects,
     )
+    if simulation:
+        require(fetch_publisher_runs("publish-edge-amd64.yml") == edge_runs
+                and fetch_publisher_runs("release-stable-amd64.yml") == stable_runs
+                and fetch_releases() == releases,
+                "Publication history changed during simulation")
     if include_evidence:
         return plan, inventories, manifests, referrers, tags_by_pkg
     return plan, inventories
@@ -448,10 +542,14 @@ def main():
     parser.add_argument("--output-dir", default="",
                         help="optional directory to write retirement-plan.json and CSV exports")
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--weekly-simulation", action="store_true")
+    mode.add_argument("--channel-review", action="store_true", help="One-off read-only channel selection")
     mode.add_argument("--retirement-preview", action="store_true")
     mode.add_argument("--retirement-apply", action="store_true")
     args = parser.parse_args()
     retirement = args.retirement_preview or args.retirement_apply
+    if (args.weekly_simulation or args.channel_review) and not (args.runtime_reference_review and args.evidence_revision):
+        parser.error("read-only simulation requires a full review and an exact local revision")
     revision = ""
     if args.evidence_revision:
         if retirement or not re.fullmatch(r"[0-9a-f]{40}", args.evidence_revision):
@@ -468,8 +566,9 @@ def main():
         except ValueError as exc:
             print(f"retirement: {exc}", file=sys.stderr)
             return 1
+    packages = (REMOTE_PROPOSAL.runtime,) if args.weekly_simulation else PACKAGES
     pages_by_pkg = {}
-    for package in PACKAGES:
+    for package in packages:
         print(f"{package}: collecting active version metadata", flush=True)
         try:
             pages = inventory(package)
@@ -568,6 +667,20 @@ def main():
                                           check_candidate=current_pr_is_closed,
                                           wait_budget=wait_budget, report=report)
                     print(f"{package}: retired={result['deleted']} skipped={result['skipped']}", flush=True)
+                return 0
+            if args.weekly_simulation or args.channel_review:
+                plan, inventories = run_lifecycle_plan(pages_by_pkg, revision=revision,
+                                                      simulation=args.weekly_simulation, channel_review=args.channel_review)
+                require(plan["simulation_only"] and "plan_sha256" not in plan
+                        and not plan["base_retirement_scope"], "unexpected retirement scope")
+                for package in packages:
+                    fresh_records, _ = parse_inventory_details(inventory(package))
+                    require(fresh_records == inventories[package], "inventory changed during simulation")
+                    require(plan["summary"][package]["graph_complete"], "incomplete graph")
+                runtime = plan["summary"]["remote-dev"]
+                if args.channel_review and args.output_dir:
+                    write_plan_artifacts(plan, args.output_dir)
+                print("Runtime", {k: runtime[k] for k in ("versions", "protected", "candidate", "hold")})
                 return 0
             plan, inventories = run_lifecycle_plan(pages_by_pkg, revision=revision)
             if args.output_dir:
