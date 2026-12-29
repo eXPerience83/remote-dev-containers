@@ -74,7 +74,8 @@ class ContractTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         path = "scripts/promote-publication-indexes.sh"
         script = (root / path).read_text(encoding="utf-8")
-        for token in ("--recheck", "recheck_admission\n  docker buildx", "recheck_admission\ndocker image push"):
+        for token in ("--recheck", "recheck_admission\n    docker buildx", "recheck_admission\ndocker image push",
+                      'for tag in "$@"; do', '--tag "$repository:$tag"'):
             with self.subTest(token=token), patch.object(contract, "read", side_effect=lambda r, p:
                                script.replace(token, "", 1) if p == path else (r / p).read_text()):
                 with self.assertRaises(contract.ContractError):

@@ -159,6 +159,9 @@ jobs:
         'python3 "$root/validate-trivy-image-report.py" trivy-publish-remote-dev.json \\\n'
         '    --publication --expect-image remote-dev:local --expect-local-id "${runtime_ref##*@}" '
         '--expect-ubuntu "$UBUNTU_VERSION" --recheck',
+        'for tag in "$@"; do\n    echo "Promoting $ref to: $repository:$tag"\n'
+        '    recheck_admission\n    docker buildx imagetools create --prefer-index=false --metadata-file "$metadata" \\\n'
+        '      --tag "$repository:$tag" "$ref"',
     ), "promotion admission")
     lines = promotion_script.splitlines()
     writes = [i for i, line in enumerate(lines) if line.strip().startswith(

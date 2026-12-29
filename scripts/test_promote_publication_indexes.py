@@ -87,7 +87,8 @@ def main() -> None:
         versions = [f"{RUNTIME}:{primary}"]
         first = [f"{RUNTIME}:index-sha256-{RUNTIME_DIGEST[7:]}"]
         readbacks[first[0]] = RUNTIME_DIGEST
-        failures = ["", "local", "push", "write", "metadata", "expired-1", "expired-2", "expired-3",
+        failures = ["", "local", "push", "write", "metadata",
+                    *(f"expired-{i}" for i in range(1, len(runtime_targets) + 2)),
                     *runtime_targets, *first, "version-write"]
         if channel == "edge":
             failures.append("content-conflict")
@@ -157,7 +158,10 @@ echo check >> checks
                 if failure not in first and failure not in versions and failure != "version-write":
                     for ref, targets, initial in ((runtime_ref, runtime_targets, versions[0]),):
                         aliases = [target for target in targets if target != initial]
-                        expected.append(("create", ref, aliases))
+                        for alias in aliases:
+                            expected.append(("create", ref, [alias]))
+                            if failure in ("write", "metadata", "runtime-write"):
+                                break
                         if failure in ("write", "metadata") or (failure == "runtime-write" and ref == runtime_ref):
                             break
                         for target in [initial, *aliases]:

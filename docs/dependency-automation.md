@@ -53,16 +53,16 @@ These are risk dispositions, not a claim that the trigger types are harmless. No
 
 Once per week, and on explicit manual dispatch from trusted `main`, the scan job:
 
-1. pulls only the public `edge-amd64` tags for `remote-dev-base` and `remote-dev`;
+1. resolves the public `edge-amd64` and `stable-amd64` channels of `remote-dev` independently;
 2. resolves each mutable tag to exactly one canonical `name@sha256:<digest>` reference and rejects missing/ambiguous/noncanonical results;
 3. scans only those immutable digest references with Trivy using a fresh runner and with restored Trivy DB caching disabled;
-4. retains CRITICAL JSON reports plus `trivy --version` scanner/database metadata for 30 days;
+4. checks the release recorded in the image configuration against its Ubuntu scan and retains HIGH and CRITICAL JSON reports, the CISA KEV catalog and scanner/database metadata for 30 days;
 5. renders a bounded deterministic state/body offline;
-6. applies the same `scripts/enforce-trivy-gate.sh` policy used by normal image workflows: only `CRITICAL` findings with a known `FixedVersion` are actionable/failing, while unfixed critical findings remain visible evidence.
+6. alerts on HIGH and CRITICAL findings with or without a fix, including changes in known exploitation. Publication has its own admission decision.
 
 The scan job has only `contents: read` and `packages: read`. A separate writer job has only `contents: read` and `issues: write`; it cannot read/write packages. Before using its write permission, the writer downloads the scan artifact, re-runs the repository renderer from trusted `main` against the raw reports and exact refs, and requires byte-for-byte equality with the transferred state/body.
 
-At most one managed issue uses the exact title `[security] published image vulnerability alert` plus the hidden `remote-dev-periodic-rescan-alert` marker. An actionable scan creates, updates or reopens that issue. The first later clean scan records the clean exact-digest result and closes it. A clean scan with no open managed alert is a no-op. If an exact-title issue is not marked as automation-owned, or multiple managed candidates exist, the workflow fails closed instead of overwriting ambiguous human content.
+Each channel has at most one bot-owned issue with the hidden `remote-dev-periodic-rescan-alert` marker. Edge uses `[security] published image vulnerability alert` and Stable adds ` (Stable)`. An actionable scan creates, updates or reopens that issue. A clean scan closes only the corresponding open alert. Ambiguous ownership or duplicate titles stop updates for that channel.
 
 A registry-resolution, Trivy setup/database, scan, report-parse, render or writer-revalidation failure fails visibly and cannot close an existing alert. Reports must contain the reviewed Trivy schema and a present `Results` list; incomplete JSON is never interpreted as a clean result.
 

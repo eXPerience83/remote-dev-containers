@@ -1,7 +1,12 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import json
+import os
 import re
+import subprocess
+import tempfile
+import textwrap
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -50,9 +55,60 @@ def test_login_action_pin_parser() -> None:
         raise AssertionError(f"unsafe docker/login-action pin accepted: {case!r}")
 
 
+def test_notification_retry(text: str) -> None:
+    """A delivered mention survives a failed body edit. A later recurrence still notifies."""
+    script = textwrap.dedent(text.split("      - name: Create, update or close", 1)[1].split("run: |\n", 1)[1])
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        evidence = root / "periodic-rescan-evidence"
+        evidence.mkdir()
+        state = evidence / "periodic-rescan-state.json"
+        state.write_text(json.dumps({"actionable": True, "finding_fingerprint_sha256": "b" * 64}))
+        (evidence / "periodic-rescan-alert.md").write_text("new report")
+        issue = {"title": "[security] published image vulnerability alert",
+                 "number": 123, "state": "open", "user": {"login": "github-actions[bot]"},
+                 "body": "<!-- remote-dev-periodic-rescan-alert -->\nprevious report"}
+        (root / "issues").write_text(json.dumps([issue]))
+        gh = root / "gh"
+        gh.write_text("""#!/bin/bash
+set -euo pipefail
+if [[ "$1" == api ]]; then
+  if [[ "$*" == *"/comments?"* ]]; then
+    jq -s '[.]' comments
+  else
+    cat issues
+  fi
+elif [[ "$2" == comment ]]; then
+  jq -nc --arg body "$7" '{user:{login:"github-actions[bot]"},body:$body}' >> comments
+elif [[ "$2" == edit ]]; then
+  [[ ! -e fail-edit ]]
+  echo edit >> edits
+else
+  exit 1
+fi
+""")
+        gh.chmod(0o700)
+        (root / "comments").touch()
+        env = {"PATH": f"{root}:{os.environ['PATH']}", "GITHUB_REPOSITORY": "fixture/remote",
+               "GITHUB_RUN_ID": "42", "CHANNEL": "edge-amd64"}
+        (root / "fail-edit").touch()
+        failed = subprocess.run(["bash", "-c", script], cwd=root, env=env, capture_output=True)
+        require(failed.returncode != 0 and len((root / "comments").read_text().splitlines()) == 1,
+                "failed edit must leave one delivered notification: " + failed.stderr.decode())
+        (root / "fail-edit").unlink()
+        subprocess.run(["bash", "-c", script], cwd=root, env=env, check=True)
+        require(len((root / "comments").read_text().splitlines()) == 1 and (root / "edits").exists(),
+                "retry must complete the edit without another mention")
+        issue["body"] += " after an intervening change"
+        (root / "issues").write_text(json.dumps([issue]))
+        subprocess.run(["bash", "-c", script], cwd=root, env=env, check=True)
+        require(len((root / "comments").read_text().splitlines()) == 2, "recurrence must notify")
+
+
 def main() -> None:
     test_login_action_pin_parser()
     text = WORKFLOW.read_text(encoding="utf-8")
+    test_notification_retry(text)
 
     require_text(text, 'cron: "23 4 * * 1"', "weekly schedule")
     require_text(text, "workflow_dispatch:", "manual dispatch")
@@ -131,6 +187,8 @@ def main() -> None:
     require(text.count("channel: [edge-amd64, stable-amd64]") == 2, "supported channel coverage")
     require(text.count("--report-only --expect-image") == 2 and "--publication" not in text,
             "monitoring must validate the exact digest without deciding publication")
+    require("UBUNTU_VERSION" not in text and "versions.env" not in text,
+            "published images must use their own Ubuntu release for validation")
     require(text.count("--kev ") == 2 and "kev.json" in text, "missing KEV revalidation")
     require_text(text, "gh issue comment", "notification on a materially changed finding")
     require_text(text, "review-fingerprint:", "deduplication of unchanged digests and findings")
@@ -166,7 +224,7 @@ def main() -> None:
     require_text(text, "gh issue reopen", "alert reopen")
     require_text(text, "gh issue close", "clean alert closure")
     require(text.index("gh issue reopen") < text.index("Identical findings") <
-            text.index("gh issue comment") < text.index("gh issue edit"),
+            text.index("rescan-delivery:") < text.index("gh issue comment") < text.index("gh issue edit"),
             "reopen unchanged findings without a false notification and commit changes after delivery")
     require(text.rindex("--report-only --expect-image") < text.index("gh issue create"),
             "revalidate each channel before issue writes")

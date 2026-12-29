@@ -144,6 +144,21 @@ def test_real_trivy_report_gate() -> None:
                   "Trivy CLI failed to reject an empty option: " + diagnostic + "\n" +
                   result.stdout + result.stderr)
 
+    with tempfile.TemporaryDirectory(prefix="remote-dev-trivy-published-") as directory:
+        path = Path(directory) / "published.json"
+        command = [sys.executable, str(GATE.with_name("validate-trivy-image-report.py")),
+                   str(path), "--report-only", "--expect-image", runtime]
+        published = {**clean, "ArtifactName": runtime,
+                     "Metadata": {"OS": {"Family": "ubuntu", "Name": "24.04"},
+                                  "RepoDigests": [runtime], "ImageID": "sha256:" + "d" * 64},
+                     "Results": [{**os_result, "Target": runtime + " (ubuntu 24.04)"}, *complete[1:]]}
+        for versions, valid in ((["24.04"], True), (["26.04"], False), ([], False), (["24.04", "26.04"], False)):
+            env = ["REMOTE_DEV_UBUNTU_VERSION=" + version for version in versions]
+            published["Metadata"]["ImageConfig"] = {"config": {"Env": env}}
+            path.write_text(json.dumps(published))
+            result = subprocess.run(command, capture_output=True, text=True, timeout=15)
+            check((result.returncode == 0) == valid, result.stdout + result.stderr)
+
     with tempfile.TemporaryDirectory(prefix="remote-dev-trivy-local-") as directory:
         path = Path(directory)
         roles = ("remote-dev-base:local", "remote-dev:local")

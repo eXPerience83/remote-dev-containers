@@ -43,6 +43,20 @@ def ubuntu_package_version(package: dict) -> str:
     return version
 
 
+def published_ubuntu(report: dict) -> str:
+    """Use the immutable image's own config, never the current checkout's release."""
+    meta = report["Metadata"]
+    require(bool(DIGEST.fullmatch(meta["ImageID"])), "Missing published image identity")
+    env = meta["ImageConfig"]["config"]["Env"]
+    require(isinstance(env, list) and all(isinstance(item, str) for item in env),
+            "Invalid published image configuration")
+    prefix = "REMOTE_DEV_UBUNTU_VERSION="
+    versions = [item.removeprefix(prefix) for item in env if item.startswith(prefix)]
+    require(len(versions) == 1 and re.fullmatch(r"[0-9]{2}\.[0-9]{2}", versions[0]),
+            "Missing or ambiguous Ubuntu release in published image")
+    return versions[0]
+
+
 def validate(report: object, expected_image: str | None = None,
              ubuntu: str | None = None, local_id: str | None = None, *,
              include_high: bool = False) -> tuple[int, int]:
@@ -197,7 +211,8 @@ def main() -> int:
                         help="Check both images in one publication decision")
     parser.add_argument("--recheck", action="store_true", help="Verify the original approval before promotion")
     args = parser.parse_args()
-    if (args.report_only or args.publication) and not (args.expect_image and args.expect_ubuntu):
+    published = args.report_only and bool(DIGEST_REF.fullmatch(args.expect_image or ""))
+    if (args.report_only or args.publication) and not published and not (args.expect_image and args.expect_ubuntu):
         parser.error("an exact image and Ubuntu version are required")
     if args.runtime and not (args.publication and args.expect_image == "remote-dev-base:local"):
         parser.error("paired admission requires the exact Base and Runtime images")
@@ -206,7 +221,8 @@ def main() -> int:
     try:
         raw = args.report.read_bytes()
         result = json.loads(raw)
-        fixable, unfixed = validate(result, args.expect_image, args.expect_ubuntu, args.expect_local_id,
+        ubuntu = published_ubuntu(result) if published and args.expect_ubuntu is None else args.expect_ubuntu
+        fixable, unfixed = validate(result, args.expect_image, ubuntu, args.expect_local_id,
                                     include_high=args.report_only or args.publication)
         if args.report_only or args.publication:
             warn_findings(args.expect_image, result, fixable, unfixed)

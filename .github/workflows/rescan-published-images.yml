@@ -76,9 +76,8 @@ jobs:
           RUNTIME_REF: ${{ steps.resolve.outputs.runtime_ref }}
         run: |
           set -euo pipefail
-          source versions.env
           python3 scripts/validate-trivy-image-report.py trivy-published-remote-dev.json \
-            --report-only --expect-image "$RUNTIME_REF" --expect-ubuntu "$UBUNTU_VERSION"
+            --report-only --expect-image "$RUNTIME_REF"
           curl --disable --proto '=https' --fail --silent --show-error --max-time 30 --max-filesize 10485760 \
             https://raw.githubusercontent.com/cisagov/kev-data/develop/known_exploited_vulnerabilities.json \
             --output kev.json
@@ -152,9 +151,8 @@ jobs:
             and (.fixable_critical_count | type == "number")
           ' "$evidence/periodic-rescan-state.json" >/dev/null
           runtime_ref="$(jq -er '.runtime_ref | strings' "$evidence/periodic-rescan-state.json")"
-          source versions.env
           python3 scripts/validate-trivy-image-report.py "$evidence/trivy-published-remote-dev.json" \
-            --report-only --expect-image "$runtime_ref" --expect-ubuntu "$UBUNTU_VERSION"
+            --report-only --expect-image "$runtime_ref"
           run_url="https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
           python3 scripts/render-vulnerability-rescan-alert.py \
             --kev "$evidence/kev.json" \
@@ -242,8 +240,21 @@ jobs:
                 --title "$title" \
                 --body-file "$evidence/periodic-rescan-alert.md"
             else
-              gh issue comment "$issue_number" --repo "$GITHUB_REPOSITORY" \
-                --body "@eXPerience83 Findings changed for $CHANNEL. Review run $GITHUB_RUN_ID."
+              # Match the transition, not just the fingerprint. A later recurrence must notify again.
+              transition="$(jq -c --arg title "$title" --arg next "$fingerprint" \
+                '.[] | select(.title == $title) | [.body, $next]' <<< "$issues_json" | sha256sum | cut -d' ' -f1)"
+              delivery="<!-- rescan-delivery:$transition -->"
+              delivered="$(gh api --paginate --slurp \
+                "repos/$GITHUB_REPOSITORY/issues/$issue_number/comments?per_page=100" |
+                jq -r --arg marker "$delivery" '
+                  if length > 0 and all(.[]; type == "array") then
+                    any(.[][]; .user.login == "github-actions[bot]" and (.body | contains($marker)))
+                  else error("Incomplete comment history") end')"
+              [[ "$delivered" == true || "$delivered" == false ]]
+              if [[ "$delivered" == false ]]; then
+                gh issue comment "$issue_number" --repo "$GITHUB_REPOSITORY" \
+                  --body "@eXPerience83 Findings changed for $CHANNEL. Review run $GITHUB_RUN_ID. $delivery"
+              fi
               gh issue edit "$issue_number" \
                 --repo "$GITHUB_REPOSITORY" \
                 --body-file "$evidence/periodic-rescan-alert.md"

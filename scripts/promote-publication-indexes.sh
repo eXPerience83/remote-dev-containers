@@ -78,20 +78,17 @@ promote() {
   local ref="$1" metadata="$2"
   shift 2
   local repository="${ref%@*}" expected="${ref##*@}" tag actual
-  local -a destinations=()
-
   for tag in "$@"; do
-    destinations+=(--tag "$repository:$tag")
+    echo "Promoting $ref to: $repository:$tag"
+    recheck_admission
+    docker buildx imagetools create --prefer-index=false --metadata-file "$metadata" \
+      --tag "$repository:$tag" "$ref"
+    actual="$(jq -r '.["containerimage.descriptor"].digest // .["containerimage.digest"] // empty' "$metadata")"
+    if [[ "$actual" != "$expected" ]]; then
+      echo "ERROR: promotion of $ref returned digest $actual" >&2
+      return 1
+    fi
   done
-  echo "Promoting $ref to: ${destinations[*]}"
-  recheck_admission
-  docker buildx imagetools create --prefer-index=false --metadata-file "$metadata" \
-    "${destinations[@]}" "$ref"
-  actual="$(jq -r '.["containerimage.descriptor"].digest // .["containerimage.digest"] // empty' "$metadata")"
-  if [[ "$actual" != "$expected" ]]; then
-    echo "ERROR: promotion of $ref returned digest $actual" >&2
-    return 1
-  fi
   for tag in "$primary" "$@"; do
     verify_tag "$repository:$tag" "$expected"
   done
