@@ -298,11 +298,13 @@ def fetch_open_prs():
 
 
 def candidate_pr_states(tags_by_pkg, *, include_closed):
-    prs = fetch_open_prs()
     if not include_closed:
-        return prs
+        return fetch_open_prs()
     numbers = {int(match[1]) for tags in tags_by_pkg.values() for tag in tags
                if (match := PR_CANDIDATE_TAG_RE.fullmatch(tag))}
+    if not numbers:
+        return {}
+    prs = fetch_open_prs()
     for number in sorted(numbers):
         if number not in prs:
             try:

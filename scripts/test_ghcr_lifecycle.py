@@ -258,8 +258,9 @@ class GhcrLifecycleTests(unittest.TestCase):
                     ("fetch_referrers_for_package", {}, {digest("1"): "api-empty"})):
                 with mock.patch.object(planner, name, side_effect=[first, second]):
                     self.assertEqual(planner.main(), 1)
-            with mock.patch.object(planner, "fetch_open_prs", side_effect=[{}, {10: {"state": "open"}}]):
+            with mock.patch.object(planner, "fetch_open_prs") as lookup:
                 self.assertEqual(planner.main(), 0)  # No package tag references PR 10.
+                lookup.assert_not_called()
             changed = [[dict(pages[runtime][0][0], id=9), *pages[runtime][0][1:]]]
             with mock.patch.object(planner, "inventory", side_effect=[pages[runtime], changed]):
                 self.assertEqual(planner.main(), 1)
