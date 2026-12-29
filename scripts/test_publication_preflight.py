@@ -46,12 +46,24 @@ class Preflight(TestCase):
                      public_download_verified_on="2026-12-05", release_tag="legacy",
                      archive="sources.tar", manifest_sha256=manifest)
         entries = [entry]
+        calls = []
+
         def fetch(url, *, head=False):
-            if url == archive.CATALOG:
+            calls.append((url, head))
+            if url == archive.CATALOG and not head:
                 return json.dumps({"schema_version": 1, "sets": entries}).encode()
-            return None if head else raw
+            for item in entries:
+                base = f"{archive.RELEASES}/{item['release_tag']}"
+                if (url, head) == (f"{base}/source-pairs.tsv", False):
+                    return raw
+                if (url, head) == (f"{base}/sources.tar", True):
+                    return None
+            self.fail(f"Unexpected request: {url}, head={head}")
+
         covered = ("bash", "5.3-2ubuntu1")
         self.assertEqual(check.ubuntu_coverage((covered, self.pair), retrieve=fetch), {covered: manifest})
+        self.assertEqual(calls, [(archive.CATALOG, False), (f"{archive.RELEASES}/legacy/source-pairs.tsv", False),
+                                 (f"{archive.RELEASES}/legacy/sources.tar", True)])
         entries.append(dict(entry, release_tag="second"))
         with self.assertRaisesRegex(ValueError, "Unverified"):
             check.ubuntu_coverage((covered,), retrieve=fetch)
