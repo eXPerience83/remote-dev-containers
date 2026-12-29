@@ -140,10 +140,15 @@ def validate_edge_receipt(receipt, selected, edge_run, accepted_digest):
         "run_attempt": str(edge_run["run_attempt"]),
         "runtime_digest": accepted_digest,
     }
-    if not isinstance(receipt, dict) or set(receipt) != {*expected, "base_digest"}:
+    if not isinstance(receipt, dict) or set(receipt) not in (
+            {*expected, "base_digest"}, {*expected, "schema"}):
         raise ReleasePolicyError("Malformed Edge promotion receipt")
     if any(receipt[key] != value for key, value in expected.items()):
         raise ReleasePolicyError("Edge promotion receipt differs from accepted source, run or digest")
+    if "schema" in receipt:
+        if type(receipt["schema"]) is not int or receipt["schema"] != 2:
+            raise ReleasePolicyError("Unrecognized Edge promotion receipt schema")
+        return None, receipt["runtime_digest"]
     if not isinstance(receipt["base_digest"], str) or not re.fullmatch(DIGEST, receipt["base_digest"]):
         raise ReleasePolicyError("Malformed Edge base index digest")
     return receipt["base_digest"], receipt["runtime_digest"]
@@ -219,9 +224,10 @@ def verify_accepted_edge(selected, edge_run, accepted_digest):
     if not isinstance(accepted_digest, str) or not re.fullmatch(DIGEST, accepted_digest):
         raise ReleasePolicyError("Expected the immutable Edge runtime index digest")
     base, runtime = validate_edge_receipt(receipt, selected, edge_run, accepted_digest)
-    if (read_registry_digest("remote-dev-base", selected) != base
+    # Historical receipts bind both packages. Runtime-only receipts never need Base access.
+    if ((base is not None and read_registry_digest("remote-dev-base", selected) != base)
             or read_registry_digest("remote-dev", selected) != runtime
-            or read_registry_digest("remote-dev-base", selected) != base):
+            or (base is not None and read_registry_digest("remote-dev-base", selected) != base)):
         raise ReleasePolicyError("Source-addressed Edge aliases differ from accepted promotion receipt")
     return runtime
 
@@ -350,13 +356,13 @@ def read_image_tag_digest(image, tag):
 
 
 def verify_stable_aliases(tag, base, runtime):
-    for digest in (base, runtime):
+    for digest in (runtime,) if base is None else (base, runtime):
         if not re.fullmatch(DIGEST, digest):
             raise ReleasePolicyError("Expected exact published Stable index digests")
-    for image, aliases, expected in (
-        ("remote-dev-base", (tag, "stable-amd64"), base),
-        ("remote-dev", (tag, "stable", "stable-amd64", "latest"), runtime),
-    ):
+    targets = [("remote-dev", (tag, "stable", "stable-amd64", "latest"), runtime)]
+    if base is not None:
+        targets.insert(0, ("remote-dev-base", (tag, "stable-amd64"), base))
+    for image, aliases, expected in targets:
         for alias in aliases:
             if read_image_tag_digest(image, alias) != expected:
                 raise ReleasePolicyError(f"Stable alias differs from published digest: {image}:{alias}")
@@ -364,10 +370,8 @@ def verify_stable_aliases(tag, base, runtime):
 
 STABLE_REPORTS = {
     "stable-publication-reports": {
-        "sbom-publish-base.spdx.json", "sbom-publish-remote-dev.spdx.json",
-        "ubuntu-sources-base.json", "ubuntu-sources-remote-dev.json",
-        "ubuntu-source-archive-comparison.json", "chromium-evidence-publish-base.json",
-        "chromium-evidence-publish-remote-dev.json", "trivy-publish-base.json",
+        "sbom-publish-remote-dev.spdx.json", "ubuntu-sources-remote-dev.json",
+        "ubuntu-source-archive-comparison.json", "chromium-evidence-publish-remote-dev.json",
         "trivy-publish-remote-dev.json",
     },
     "stable-promotion-journal": {"stable-promotion-preflight.json"},
@@ -404,8 +408,8 @@ def read_stable_reports(selected, run_id):
             with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
                 names = bundle.namelist()
                 actual = set(names)
-                # Idempotent promotion records preflight only; fresh records both results.
-                permitted = required | {"base-promotion.json", "runtime-promotion.json"} \
+                # Idempotent promotion records preflight only; fresh records the Runtime result.
+                permitted = required | {"runtime-promotion.json"} \
                     if name == "stable-promotion-journal" else required
                 if len(names) != len(actual) or actual not in (required, permitted):
                     raise ReleasePolicyError(f"Unexpected or incomplete Stable evidence: {name}")
@@ -462,13 +466,14 @@ def attach_stable_reports(release, reports):
 
 
 def release_fields(tag, selected, base, runtime, accepted_edge):
+    historical_base = f"- Stable base: ghcr.io/experience83/remote-dev-base@{base}\n" if base else ""
     body = (
         f"Reviewed source: {selected}\n\n"
         f"[Changelog](https://github.com/{REPOSITORY}/blob/{selected}/CHANGELOG.md) · "
         f"[Third-party source guide](https://github.com/{REPOSITORY}/blob/{selected}/third_party/README.md) · "
         "[Source archives](https://github.com/eXPerience83/third-party-sources/releases)\n\n"
         f"- Verified Edge runtime: {accepted_edge}\n"
-        f"- Stable base: ghcr.io/experience83/remote-dev-base@{base}\n"
+        f"{historical_base}"
         f"- Stable runtime: ghcr.io/experience83/remote-dev@{runtime}\n"
     )
     return {"tag_name": tag, "name": tag, "body": body, "draft": True, "prerelease": False}
@@ -572,7 +577,7 @@ def main(argv=None):
         require_tag(tag, selected)
     else:
         reports = read_stable_reports(selected, int(os.environ["GITHUB_RUN_ID"]))
-        release = finalize_release(tag, selected, os.environ["STABLE_BASE_DIGEST"],
+        release = finalize_release(tag, selected, None,
                                    os.environ["STABLE_RUNTIME_DIGEST"], accepted_edge)
         attach_stable_reports(release, reports)
         require_current_main(selected)

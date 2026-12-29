@@ -17,8 +17,8 @@ case "$repository" in
     ;;
 esac
 
-if [[ "$tag" != edge-amd64 ]]; then
-  echo "ERROR: periodic rescan may resolve only edge-amd64; got $tag" >&2
+if [[ "$tag" != edge-amd64 && "$tag" != stable-amd64 ]]; then
+  echo "ERROR: unsupported published channel" >&2
   exit 2
 fi
 

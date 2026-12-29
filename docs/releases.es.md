@@ -20,7 +20,7 @@ edge -> stable = latest
 
 Estos conceptos permanecen separados de la identidad legible del build y de la procedencia inmutable. La primera estable v0.2.0 se publicó el 5/11/2026, seguida de v0.3.0 el 22/11/2026 (alcance y aceptación en #346). La estable v0.3.1 se publicó el 24/11/2026 como actualización de mantenimiento y seguridad seguida en #377. Preparar el código **no** publica una imagen ni mueve `stable`/`latest`. Edge conserva su identidad fechada.
 
-Para nuevas estables, utiliza el workflow Release Stable AMD64 descrito más abajo, lanzado por el propietario con la versión exacta revisada que coincida con `versions.env`. El publicador #380 permite publicar con autorización expresa del propietario tras los controles de solo lectura y aceptación; dry run es opcional y está desmarcado por defecto. El workflow histórico está retirado en su ruta original y se ha revisado el inventario administrativo en [#380](https://github.com/eXPerience83/remote-dev-containers/issues/380); conserva y vuelve a comprobar esos controles antes de publicar. Antes de crear un tag de release, verifica las reglas efectivas de inmutabilidad de tags `v*` y todos los escritores GHCR autorizados; no relances publicadores obsoletos. Hasta la publicación autorizada, conserva los últimos índices OCI estables. La promoción no es atómica: un fallo parcial exige inventariar y reconciliar los seis alias. Utiliza `edge`/`edge-amd64` solo para pruebas experimentales.
+Para nuevas estables, utiliza el workflow Release Stable AMD64 descrito más abajo, lanzado por el propietario con la versión exacta revisada que coincida con `versions.env`. El publicador #380 permite publicar con autorización expresa del propietario tras los controles de solo lectura y aceptación; dry run es opcional y está desmarcado por defecto. El workflow histórico está retirado en su ruta original y se ha revisado el inventario administrativo en [#380](https://github.com/eXPerience83/remote-dev-containers/issues/380); conserva y vuelve a comprobar esos controles antes de publicar. Antes de crear un tag de release, verifica las reglas efectivas de inmutabilidad de tags `v*` y todos los escritores GHCR autorizados; no relances publicadores obsoletos. Hasta la publicación autorizada, conserva los últimos índices OCI estables. La promoción no es atómica: un fallo parcial exige inventariar y reconciliar los cuatro alias. Utiliza `edge`/`edge-amd64` solo para pruebas experimentales.
 
 ## Capas de identidad
 
@@ -165,8 +165,9 @@ anterior con aprobación del propietario, registrando aparte el SHA/digest proba
 Build, Edge y CodeQL del SHA exacto de main deben superar todos los jobs
 requeridos. Edge sube un pequeño artefacto `edge-promotion-receipt-<attempt>`
 tras completar la promoción y releer el registro, con el SHA, ejecución/intento
-y digests de los índices base/runtime. Stable verifica el comprobante y ambos tags
-`sha-<full-sha>` del registro y fija el digest runtime para los siguientes jobs. Si no
+y digest de Runtime (esquema 2). Stable verifica el comprobante y el tag
+`sha-<full-sha>` de Runtime. Si el recibo histórico incluye dos digests, exige
+además la coincidencia del tag de Base. Si no
 hay comprobante, ha caducado, hay una ejecución Edge posterior pendiente o
 fallida, o cambia el digest resuelto durante la ejecución, detenerse; obtener evidencia
 válida nueva y un nuevo lanzamiento autorizado. No
@@ -192,7 +193,7 @@ de contenidos;
 construcción, análisis y promoción protegida de Stable en un job con escritura
 de paquetes; y un job separado
 de finalización con escritura de contenidos que relee de forma independiente
-los seis alias antes de crear y verificar el borrador exacto de GitHub Release.
+los cuatro alias antes de crear y verificar el borrador exacto de GitHub Release.
 El job de finalización adjunta automáticamente `stable-publication-reports.zip` y
 `stable-promotion-journal.zip` de la misma ejecución tras verificar sus hashes.
 Incluye los enlaces de acceso a fuentes y no sobrescribe un archivo existente
@@ -234,36 +235,45 @@ Que el conector no pueda consultar un
 endpoint administrativo no constituye una comprobación favorable. No probar
 el control creando tags reales de release ni moviendo alias.
 
-El publicador verifica la identidad y los avisos de los dos manifiestos AMD64.
-El arranque, la autenticación y el aislamiento se prueban sobre el manifiesto
-Runtime. Ambos manifiestos tienen informes SPDX y Trivy. Los registros del ZIP,
-binario y licencia de Chromium acreditan procedencia. Trivy no analiza el
-Chromium de ese ZIP. Los dos SPDX finales pasan `pyspdxtools` con las ruedas
+El publicador construye Runtime una sola vez con Base como etapa interna.
+Verifica la identidad, los avisos, el arranque, la autenticación y el aislamiento
+sobre el manifiesto AMD64. Contrasta el digest de Ubuntu fijado en `versions.env`
+con la procedencia de BuildKit. El SPDX y Trivy cubren la imagen final.
+Los registros del ZIP, binario y licencia de Chromium acreditan procedencia.
+Trivy no analiza el Chromium de ese ZIP. El SPDX pasa `pyspdxtools` con las ruedas
 fijadas en `scripts/spdx-validator-requirements.lock.txt`. La instalación usa
 `pip --require-hashes` y solo ruedas. Si cambia la ABI del runner, revisar y
-validar los nuevos hashes antes de publicar. Las vulnerabilidades CRITICAL
-corregibles bloquean la promoción.
+validar los nuevos hashes antes de publicar. Los hallazgos CRITICAL bloquean la promoción salvo autorización expresa
+vigente para los informes y digests exactos.
 
-Cada alias debe resolver al **índice OCI** validado de su repositorio, que
-contiene el manifiesto AMD64 probado:
+Para una excepción, indica el número de un issue en `critical_review_issue` al
+iniciar un despacho manual nuevo. Revisa el informe subido y el digest de la
+imagen de esa ejecución. En cinco minutos, el propietario debe publicar un único
+comentario sin editar en ese issue con la huella que muestra la ejecución y el
+formato `Accept CRITICAL <fingerprint> until YYYY-MM-DDTHH:MM:SSZ because <justification>`.
+La decisión solo vale para ese intento. El publicador comprueba el comentario
+original y su caducidad antes de cada escritura. Si se interrumpe, hay que
+conciliar las escrituras ya realizadas.
+
+Solo se publica el **índice OCI** probado de Runtime. Base es una etapa interna. Los alias
+previos de Base pertenecen al historial y quedan fuera de esta promoción.
 
 | Repositorio | Alias |
 | --- | --- |
-| `ghcr.io/experience83/remote-dev-base` | `vMAJOR.MINOR.PATCH`, `stable-amd64` |
 | `ghcr.io/experience83/remote-dev` | `vMAJOR.MINOR.PATCH`, `stable`, `stable-amd64`, `latest` |
 
 Usar `ghcr.io/experience83/remote-dev:stable-amd64` como selector estable AMD64.
 
-Antes de escribir, la guarda lee los seis alias e impide sobrescribir tags de
+Antes de escribir, la guarda lee los cuatro alias e impide sobrescribir tags de
 versión o retroceder. El publicador rechaza las reejecuciones del workflow.
 La promoción en GHCR no es atómica. Un fallo puede dejar actualizado un
-subconjunto de los seis alias.
+subconjunto de los cuatro alias.
 
 ### Si falla la finalización de GitHub Release
 
 No relanzar el publicador ni reconstruir imágenes. Mantener main y otros
 escritores pausados; revisar el job de publicación original correcto, su
-origen/tag, digest Edge aceptado, diario de promoción y los seis alias vivos.
+origen/tag, digest Edge aceptado, diario de promoción y los cuatro alias vivos.
 Si coinciden con el candidato exacto escaneado, comprobar primero si existe
 una GitHub Release para el tag protegido. Si falta, el propietario puede
 autorizar por separado la creación manual del borrador; si existe, verificar su origen
@@ -277,22 +287,18 @@ no crear ni editar primero la Release.
 1. Detener todos los escritores del registro y las reejecuciones históricas.
    Conservar los logs, `stable-promotion-preflight.json`, los metadatos de
    promoción y los digests de los índices candidatos y aceptados. Inventariar
-   los seis alias de la tabla, con digest o ausencia anterior y actual.
-   Contrastar también los dos alias de contenido con los digests candidatos.
-   Ambos índices deben poder recuperarse por digest antes del primer tag
-   de versión. Estos alias apuntan a los mismos índices y no son canales.
-2. Identificar las escrituras completadas. Si existía una release anterior,
-   el operador puede restaurar sus alias con los índices previos registrados.
-   Conciliar también ambos tags de versión. Si se publicó Base y falló Runtime,
-   restaurar únicamente `stable-amd64` de Base deja un tag de versión huérfano
-   y bloquea el reintento. Para autorizar la finalización se deben usar los
-   índices exactos del candidato revisado y escaneado.
+   los cuatro alias de la tabla, con digest o ausencia anterior y actual.
+   Verificar por digest el índice de Runtime y su alias de contenido.
+2. Identificar las escrituras completadas, incluido el tag de versión. Restaurar
+   los alias de una release anterior con su digest registrado o completar la
+   promoción autorizada con el único índice revisado y escaneado. En incidentes
+   históricos de dos paquetes, conciliar también el tag y alias de Base.
 3. En la primera publicación, los alias antes ausentes carecen de digest
    previo. Recuperar la ausencia exige autorización del operador y verificar
    cada tag y dependencia afectados. Borrar una versión GHCR puede eliminar
    todos los alias ligados al digest. Si no hay retirada segura, documentar
    el bloqueo y conservar la versión compartida.
-4. Tras la reconciliación autorizada, releer los seis alias, incluidas las
+4. Tras la reconciliación autorizada, releer los cuatro alias, incluidas las
    ausencias esperadas. Verificar las condiciones de la guarda antes de
    decidir otro intento.
 
@@ -339,10 +345,10 @@ Antes del lanzamiento que crea el tag Git estable, comprueba la evidencia CI/Edg
 
 **Después de crear el tag Git revisado: controles del candidato stable, promoción y aceptación posterior** (en ese orden):
 
-1. Construir localmente los candidatos de base y runtime stable; vincular los digests del índice OCI y los manifiestos AMD64 exactos al SHA, versión y canal del código etiquetado; ejecutar smoke de arranque, autenticación y aislamiento sobre ese candidato.
-2. Validar avisos y ambos SPDX, incluida la evidencia suplementaria del paquete/archivos Chromium, y los dos informes Trivy vinculados al candidato con cobertura de paquetes Ubuntu y lenguajes. Rechazar hallazgos `CRITICAL` corregibles.
-3. Tras comprobar los índices locales, sus atestaciones y la disponibilidad de fuentes, ejecutar la guarda de inmutabilidad de tags SemVer y avance monótono de stable. Tras superar todos los controles, enviar cada índice completo con su alias de contenido `index-sha256-<hex>`, ya que Docker exige un tag. Este prefijo evita el reservado para referencias OCI. Verificar ambos por digest y releer sus alias antes de crear los tags de versión desde los índices verificados. Después promocionar y releer los demás alias. Comprobar que el índice OCI promocionado contiene el manifiesto AMD64 exacto ya probado. Las escrituras registrales no son atómicas: un job fallido puede haber movido algunos alias y exigir reconciliación humana por digest inmutable.
-4. Releer de forma independiente los seis alias, crear y verificar el borrador exacto de GitHub Release y, después, revisarlo y publicarlo manualmente en GitHub Releases; verificar la release publicada y su condición latest. Si existe el tag sin release completada o la promoción fue parcial, reconciliar los digests registrados antes de otro intento; no reconstruir, sobrescribir ni relanzar el publicador histórico a ciegas.
+1. Construir Runtime localmente con Base interna. Vincular índice y manifiesto AMD64 al SHA, versión y canal. Verificar arranque, autenticación y aislamiento.
+2. Validar avisos, SPDX, evidencia de Chromium y Trivy con cobertura Ubuntu y de lenguajes. Bloquear hallazgos `CRITICAL` salvo autorización vigente para ese candidato.
+3. Verificar el índice local, atestaciones y fuentes. Ejecutar la guarda de inmutabilidad y avance de Stable. Enviar Runtime bajo `index-sha256-<hex>`, comprobar digest y manifiesto AMD64 y releer el alias de contenido antes del tag de versión. Promocionar y verificar los demás alias. Si hay escrituras parciales, conciliar por digest.
+4. Releer de forma independiente los cuatro alias, crear y verificar el borrador exacto de GitHub Release y, después, revisarlo y publicarlo manualmente en GitHub Releases; verificar la release publicada y su condición latest. Si existe el tag sin release completada o la promoción fue parcial, reconciliar los digests registrados antes de otro intento; no reconstruir, sobrescribir ni relanzar el publicador histórico a ciegas.
 5. Comprobar la imagen estable resultante en TrueNAS conforme a la aceptación del operador antes de dar la release por completada.
 
 El trabajo opcional/futuro #181/#170/#124/#95/#159/#71/#112/#121/#148/#151 no se convierte automáticamente en bloqueo estable salvo que el tracker de release activo o su issue correspondiente identifique una dependencia concreta para la release.
@@ -365,11 +371,7 @@ El rollback no debe ampliar montajes ni copiar/migrar estado silenciosamente. Si
 
 El workflow de recuperación solo solicita el archivo de fuentes ante un fallo previo a la exportación del despacho manual original del propietario. Comprueba el incidente exacto con la acción fijada por SHA, solicita el archivador de `third-party-sources/main` con parámetros vacíos, espera hasta 48 minutos al ID devuelto y vuelve a comprobar el catálogo. Remote Dev no busca incidentes periódicamente. Si se agota el tiempo de espera, comprueba la ejecución enlazada de Sources y el catálogo antes de iniciar otro despacho. Una vez disponibles las fuentes, inicia un nuevo despacho manual de Edge desde main. GitHub conserva los privilegios del actor original al reejecutar, por lo que se rechazan todos los reintentos del publicador.
 
-Si falló un envío, conserva los registros y los digests. Comprueba los dos índices por digest y sus alias de contenido `index-sha256-<hex>`. Si falta alguno, comprueba que los tags de revisión y canal siguen intactos. Conserva cualquier índice ya enviado, no muevas tags y, tras verificar las fuentes, inicia un nuevo despacho manual del propietario desde main. Si un alias apunta a otro digest o cambió algún tag, detente y concilia el incidente antes de continuar.
-
-Si ambos índices y sus alias están disponibles, contrasta los dos tags `sha-<commit>`, Base `edge-amd64` y Runtime `edge` y `edge-amd64` con los digests registrados. Edge solo mueve los tags de revisión tras verificar ambos índices y sus alias de contenido. La etiqueta de revisión puede cambiar en otra construcción del mismo commit. Usa el digest y el recibo para identificar la entrega.
-
-La App privada Source-Recovery debe instalarse únicamente en `eXPerience83/third-party-sources`, con Actions lectura/escritura y Metadata solo lectura. Configurar `SOURCE_RECOVERY_CLIENT_ID` y `SOURCE_RECOVERY_PRIVATE_KEY` en Remote Dev y `SOURCE_RECOVERY_APP_ACTOR_ID` con el ID exacto del bot en Sources. El token temporal se limita explícitamente al repositorio de archivo y Actions escritura, y la acción oficial fijada por SHA lo revoca. No exponer credenciales en PR o logs. La ejecución manual de **Recover Edge after source archiving** sobre main, solo por el propietario, comprueba los repositorios del token explícitamente limitado y después lanza una prueba autenticada con `dry_run: true`, verificando que el job de archivo se omite. Nunca solicita reintento de Edge. Esto acredita la clave, la capacidad efectiva del token y su ámbito de repositorios, no el alcance de toda la instalación ni todos los permisos concedidos. Comprobar la instalación y los permisos completos en la configuración de GitHub. No se genera ningún token para toda la instalación. La recuperación y el reintento acotado se han observado posteriormente ante faltantes reales. Consulta la [evidencia del 24 de diciembre de 2026](publication-evidence/2026-12-24.md) para conocer las identidades exactas y sus límites.
+Si falló un envío, conserva los registros y comprueba el índice Runtime por digest y su alias `index-sha256-<hex>`. Contrasta `sha-<commit>`, `edge` y `edge-amd64` con los valores registrados. Si algún tag cambió, concilia primero. Si el envío quedó incompleto y los tags siguen intactos, conserva el índice ya enviado y vuelve a comprobar las fuentes antes de un nuevo despacho manual. En incidentes históricos con dos digests, contrasta también el índice, el alias de contenido y los tags de Base. El digest y el recibo identifican la entrega.
 
 ## Mantenimiento GHCR: primera retirada acotada (#269)
 
