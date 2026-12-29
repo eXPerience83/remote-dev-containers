@@ -43,6 +43,7 @@ agent-contract-tests:
 	python3 scripts/test-admin-python-contract.py
 	python3 scripts/test-agent-guidance.py
 	python3 scripts/test-agent-guidance-lifecycle.py
+	python3 scripts/test_goal_resume_model.py
 	python3 scripts/test-common-tool-baseline.py
 	python3 scripts/test-remote-dev-tools.py
 	python3 scripts/test-development-scratch.py
