@@ -312,7 +312,7 @@ def native_installed_scope():
     return merge_scopes([rows, historical_rows(legacy, evidence)])
 
 
-def candidate_installed_scope(images=LOCAL_IMAGES):
+def candidate_installed_scope(images=LOCAL_IMAGES, *, notice_changes=None, notice_hashes=None):
     """Read exact images with the trusted capture script; no network or elevated capabilities."""
     states = []
     script = CAPTURE.read_text(encoding="utf-8")
@@ -332,13 +332,68 @@ def candidate_installed_scope(images=LOCAL_IMAGES):
              'if [ -e "$1" ]; then exec /bin/cat "$1"; fi', "notice", LAYER_NOTICES],
             text=True, timeout=60)
         states.append(historical_rows(legacy, evidence))
+        if notice_hashes is not None:
+            root = Path("third_party/components/native")
+            directory = "/usr/share/doc/remote-dev/third_party/components/native"
+            files = ("GO-NOTICES.txt", "RUST-NOTICES.txt")
+            expected = {name: hashlib.sha256((root / name).read_bytes()).hexdigest() for name in files}
+            paths = [f"{directory}/{name}" for name in files]
+            actual = subprocess.check_output(
+                [*common, "--entrypoint", "/usr/bin/sha256sum", image, *paths],
+                text=True, timeout=60)
+            if actual.splitlines() != [f"{expected[name]}  {path}" for name, path in zip(files, paths)]:
+                raise ValueError(f"{image}: native notice content differs from the reviewed checkout")
+            notice_hashes[image] = expected
+    if notice_changes is not None:
+        for state in states:
+            for line in state.splitlines():
+                fields = line.split("\t")
+                if len(fields) != 7 or fields[0] != "installed" or fields[1] not in NOTICE_ONLY_RULES:
+                    continue
+                _, source, version, binary, arch, built, digest = fields
+                if not notice_only_record(fields):
+                    notice_changes.add((source, version, binary, arch, built, digest, NOTICE_ONLY_RULES[source][2]))
     return merge_scopes(states)
+
+
+def inventory_delta(baseline, candidate):
+    """Compare all declared fields, including unchanged versions with changed terms."""
+    def components(data):
+        rows = data["components"]
+        result = {row["id"]: row for row in rows}
+        if len(result) != len(rows):
+            raise ValueError("Duplicate inventory identity")
+        return result
+
+    before, after = components(baseline), components(candidate)
+    changes = []
+    for key in sorted(before.keys() | after.keys()):
+        old, new = before.get(key, {}), after.get(key, {})
+        fields = {name: [old.get(name), new.get(name)] for name in sorted(old.keys() | new.keys())
+                  if name not in old or name not in new or old[name] != new[name]}
+        if fields:
+            changes.append({"id": key, "status": "added" if not old else "removed" if not new else "changed",
+                            "fields": fields})
+    return changes
+
+
+def reviewed_delta(base):
+    if not re.fullmatch(r"[a-f0-9]{40}", base):
+        raise ValueError("Expected exact reviewed base revision")
+    path = "third_party/inventory.json"
+    previous = subprocess.check_output(["git", "show", f"{base}:{path}"], timeout=30)
+    current = Path(path).read_bytes()
+    files = subprocess.check_output(["git", "diff", "--no-ext-diff", "--no-renames", "--raw",
+                                     "--no-abbrev", base, "HEAD", "--", "third_party"], timeout=30)
+    return {"base": base, "components": inventory_delta(json.loads(previous), json.loads(current)),
+            "changed_files": files.decode().splitlines()}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("indexes", nargs="*", type=Path)
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--reviewed-base", help="Exact advisory comparison base, never an admission override")
     parser.add_argument("--native-installed", action="store_true",
                         help="Require a complete match for the current dpkg database")
     parser.add_argument("--candidate-images", action="store_true",
@@ -348,8 +403,10 @@ def main():
     args = parser.parse_args()
     strict = args.native_installed or args.candidate_images
     notice_only = set()
+    notice_changes = set()
+    notice_hashes = {}
     if strict:
-        if args.indexes or args.image_ref or (args.native_installed and args.candidate_images):
+        if args.indexes or args.image_ref or args.reviewed_base or (args.native_installed and args.candidate_images):
             parser.error("Choose one publication check without SPDX indexes")
         required, notice_only = (native_installed_scope() if args.native_installed
                                  else candidate_installed_scope())
@@ -367,13 +424,20 @@ def main():
                 parser.error("Expected Runtime or the exact local Base and Runtime pair")
             if len(args.indexes) != len(args.image_ref):
                 parser.error("Expected one native-verified SPDX index per image")
-            native, notice_only = candidate_installed_scope(args.image_ref)
+            native, notice_only = candidate_installed_scope(
+                args.image_ref, notice_changes=notice_changes if args.reviewed_base else None,
+                notice_hashes=notice_hashes if args.reviewed_base else None)
             if not required <= native:
                 raise ValueError("SPDX source identities differ from native image evidence")
             required = native
     if not required:
         raise ValueError("No source identities to compare")
     report = compare(required, notice_only=notice_only)
+    if args.reviewed_base:
+        report["review_delta"] = reviewed_delta(args.reviewed_base)
+        report["review_delta"]["notice_rule_differences"] = sorted(notice_changes)
+        report["review_delta"]["native_notice_sha256"] = notice_hashes
+        report["review_delta"]["archive_required"] = sorted(required - notice_only)
     if strict or args.image_ref:
         report["scope"] = "Ubuntu source identities and notice-only evidence at original, first APT and final installed states"
     if args.output is not None:

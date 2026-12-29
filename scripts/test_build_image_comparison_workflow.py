@@ -75,7 +75,7 @@ def validate(text):
     for name in MANDATORY:
         assert condition(blocks[name]) == FULL_BUILD, 'incorrect full-build guard: ' + name
     assert condition(blocks['Upload security and SBOM reports']) == 'always() && ' + FULL_BUILD
-    assert "fetch-depth: ${{ " + GUARD + " && '0' || github.event_name == 'pull_request' && '2' || '1' }}" in text
+    assert "fetch-depth: ${{ " + GUARD + " && '0' || github.event_name != 'workflow_dispatch' && '2' || '1' }}" in text
     assert 'run: bash scripts/measure-tooling-image-delta.sh' in blocks[COMPARISON[0]]
     expected = (
         ('remote-dev-base:pr2-before', 'spdx-json', 'sbom-before-base.spdx.json'),
