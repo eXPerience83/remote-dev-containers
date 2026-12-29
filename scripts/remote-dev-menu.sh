@@ -1001,6 +1001,61 @@ configure_agent_manage_menu() {
   esac
 }
 
+show_toolchains_menu() {
+  local choice action version
+  local -a args
+  while true; do
+    clear
+    cat <<MENU
+Remote Dev — ${role} — Optional tools
+1) Go status (offline)
+2) Available Go releases (network)
+3) Install an admitted Go version
+4) Update Go
+5) Roll back Go
+6) Recover previous Go
+7) Remove a Go version
+8) Clean Go cache and staging
+9) Update eligible installed tools...
+10) Reinstall damaged Go without a previous version (network)
+0) Back
+MENU
+    read -r -p "> " choice || return 0
+    args=()
+    case "$choice" in
+      1) action=status ;;
+      2) action=available ;;
+      3|7)
+        action=install
+        if [[ "$choice" == 7 ]]; then action=remove; fi
+        read -r -p "Exact Go version (empty to cancel): " version || return 0
+        [[ -n "$version" ]] || continue
+        args=("$version")
+        ;;
+      4) action=update ;;
+      5) action=rollback ;;
+      6) action=recover ;;
+      8) action=clean ;;
+      10) action=recover; args=(--reinstall) ;;
+      9)
+        if ! /usr/local/bin/remote-dev-tools plan; then
+          pause_for_menu "Press Enter to return to Optional tools..."
+          continue
+        fi
+        action=update-all
+        args=(--yes)
+        ;;
+      0) return 0 ;;
+      *) continue ;;
+    esac
+    if [[ "$action" != status && "$action" != available ]] && ! menu_confirm_yes_no "Run $action ${args[*]}?"; then
+      continue
+    fi
+    if run_interactive_and_harden_to "Press Enter to return to Optional tools..." \
+      "Optional tools" /usr/local/bin/remote-dev-tools "$action" "${args[@]}"; then :; fi
+  done
+}
+
 print_agent_manage_menu() {
   local role_name="$1"
   clear
@@ -1014,6 +1069,7 @@ ${manage_details}
 2) ${manage_choice2}
 3) ${manage_choice3}
 4) Tool inventory (offline)
+5) Optional tools...
 6) Check available agent version (network)
 0) Back
 MENU
@@ -1081,6 +1137,7 @@ show_agent_manage_menu() {
         /usr/local/bin/remote-dev-version --tools || echo 'Tool inventory incomplete.'
         pause_for_menu "Press Enter to return to Manage..."
         ;;
+      5) show_toolchains_menu ;;
       0) return 0 ;;
       *) sleep 1 ;;
     esac
