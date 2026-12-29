@@ -425,8 +425,8 @@ def main():
             if len(args.indexes) != len(args.image_ref):
                 parser.error("Expected one native-verified SPDX index per image")
             native, notice_only = candidate_installed_scope(
-                args.image_ref, notice_changes=notice_changes,
-                notice_hashes=notice_hashes)
+                args.image_ref, notice_changes=notice_changes if args.reviewed_base else None,
+                notice_hashes=notice_hashes if args.reviewed_base else None)
             if not required <= native:
                 raise ValueError("SPDX source identities differ from native image evidence")
             required = native

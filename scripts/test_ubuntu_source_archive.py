@@ -3,6 +3,7 @@ from http.client import IncompleteRead
 import importlib.util
 import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from unittest import mock
 
@@ -255,6 +256,26 @@ class ArchiveTests(unittest.TestCase):
             scope, _ = module.candidate_installed_scope(("remote-dev:local",))
             self.assertEqual(scope, {("bash", "1.0"), ("bash", "2.0")})
             self.assertTrue(all("remote-dev:local" in call.args[0] for call in run.call_args_list))
+
+    def test_runtime_notice_comparison_requires_an_explicit_reviewed_base(self):
+        native = "installed\tbash\t1.0\n"
+        with TemporaryDirectory() as directory:
+            index = Path(directory) / "index.json"
+            index.write_text(json.dumps({"dpkg_source_records_verified": True,
+                                         "sources": [{"name": "bash", "version": "1.0"}]}))
+            report = Path(directory) / "report.json"
+            args = ["check-ubuntu-source-archive.py", str(index), "--output", str(report),
+                    "--image-ref", "remote-dev:local"]
+            with mock.patch.object(module, "compare", return_value={"status": "matched", "matched_pairs": 1}), \
+                    mock.patch.object(module.subprocess, "check_output",
+                                      side_effect=[native, native, "", native, native, "", "wrong"]) as run:
+                with mock.patch("sys.argv", args):
+                    self.assertEqual(module.main(), 0)
+                    self.assertEqual(run.call_count, 3)
+                    self.assertNotIn("review_delta", json.loads(report.read_text()))
+                with mock.patch("sys.argv", [*args, "--reviewed-base", "a" * 40]):
+                    with self.assertRaisesRegex(ValueError, "notice content differs"):
+                        module.main()
 
     def test_candidate_notice_hashes_require_both_exact_files_in_both_images(self):
         names = ("GO-NOTICES.txt", "RUST-NOTICES.txt")
