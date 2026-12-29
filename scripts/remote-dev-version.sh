@@ -39,12 +39,17 @@ show_tools() {
     .components[] | select(.version_key and (.image_scope == "both" or ($role == "codex" and .id == "codex-cli"))) |
     [.name, .version, .source] | @tsv' || return 1
   printf '\nOptional Chromium (Playwright bundle)\n'
-  /usr/bin/jq -er --arg arch "$(/usr/bin/dpkg --print-architecture)" '
-    .archives[$arch]["chromium-headless-shell"] |
-    select(.revision and .browserVersion) | [.browserVersion, .revision] | @tsv' \
-    "$metadata_dir/browser-archives.json" || return 1
-  printf 'Playwright MCP: local npm bundle, stdio. Check browser integrity in MCP integrations.\n'
   export REMOTE_DEV_ROLE="$role"
+  if [[ "$role" != shell && "$EUID" == 0 ]]; then
+    remote_dev_browser_action --status || state=1
+  else
+    /usr/bin/jq -er --arg arch "$(/usr/bin/dpkg --print-architecture)" '
+      .archives[$arch]["chromium-headless-shell"] |
+      select(.revision and .browserVersion) | [.browserVersion, .revision] | @tsv' \
+      "$metadata_dir/browser-archives.json" || return 1
+    printf 'Chromium installation status: unavailable outside the agent service.\n'
+  fi
+  printf 'Playwright MCP: local npm bundle, stdio.\n'
   case "$role" in
     codex)
       "$runtime_manager" status --menu || state=1
