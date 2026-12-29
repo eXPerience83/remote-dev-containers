@@ -389,7 +389,7 @@ def main():
     parser.add_argument("--candidate-images", action="store_true",
                         help="Require a match for the exact local Dev candidate images")
     parser.add_argument("--image-ref", action="append", default=[],
-                        help="Exact built image for native evidence alongside SPDX indexes (twice)")
+                        help="Exact built image for native evidence alongside SPDX indexes")
     args = parser.parse_args()
     strict = args.native_installed or args.candidate_images
     notice_only = set()
@@ -410,11 +410,13 @@ def main():
                 raise ValueError("Expected native-verified source index")
             required.update((row["name"], row["version"]) for row in index["sources"])
         if args.image_ref:
-            if len(args.image_ref) != 2:
-                parser.error("Two exact image references are required")
+            if tuple(args.image_ref) not in (LOCAL_IMAGES, ("remote-dev:local",)):
+                parser.error("Expected Runtime or the exact local Base and Runtime pair")
+            if len(args.indexes) != len(args.image_ref):
+                parser.error("Expected one native-verified SPDX index per image")
             native, notice_only = candidate_installed_scope(
                 args.image_ref, notice_changes=notice_changes,
-                notice_hashes=notice_hashes if args.reviewed_base else None)
+                notice_hashes=notice_hashes)
             if not required <= native:
                 raise ValueError("SPDX source identities differ from native image evidence")
             required = native

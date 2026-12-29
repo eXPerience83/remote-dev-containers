@@ -247,6 +247,15 @@ class ArchiveTests(unittest.TestCase):
                 "sys.argv", ["check-ubuntu-source-archive.py", "--candidate-images"]):
             self.assertEqual(module.main(), 1)
 
+    def test_runtime_keeps_historical_source_coverage(self):
+        original = "installed\tbash\t1.0\n"
+        final = "installed\tbash\t2.0\n"
+        with mock.patch.object(module.subprocess, "check_output",
+                               side_effect=[final, original, ""]) as run:
+            scope, _ = module.candidate_installed_scope(("remote-dev:local",))
+            self.assertEqual(scope, {("bash", "1.0"), ("bash", "2.0")})
+            self.assertTrue(all("remote-dev:local" in call.args[0] for call in run.call_args_list))
+
     def test_candidate_notice_hashes_require_both_exact_files_in_both_images(self):
         names = ("GO-NOTICES.txt", "RUST-NOTICES.txt")
         expected = {name: hashlib.sha256(name.encode()).hexdigest() for name in names}
@@ -256,6 +265,11 @@ class ArchiveTests(unittest.TestCase):
         )
         native = ["installed\tbash\t1.0\n", "installed\tbash\t1.0\n", ""]
         with mock.patch.object(module.Path, "read_bytes", lambda path: path.name.encode()):
+            runtime = ("remote-dev:local",)
+            runtime_hashes = {}
+            with mock.patch.object(module.subprocess, "check_output", side_effect=[*native, output]):
+                module.candidate_installed_scope(runtime, notice_hashes=runtime_hashes)
+            self.assertEqual(runtime_hashes, {"remote-dev:local": expected})
             hashes = {}
             with mock.patch.object(module.subprocess, "check_output",
                                    side_effect=[*native, output] * 2) as run:
@@ -266,6 +280,9 @@ class ArchiveTests(unittest.TestCase):
                     self.assertIn("none", call.args[0])
                     self.assertIn("/usr/bin/sha256sum", call.args[0])
             for invalid in (output.splitlines()[0], output.replace(expected[names[0]], "0" * 64)):
+                with mock.patch.object(module.subprocess, "check_output", side_effect=[*native, invalid]):
+                    with self.assertRaisesRegex(ValueError, "notice content differs"):
+                        module.candidate_installed_scope(runtime, notice_hashes={})
                 with mock.patch.object(module.subprocess, "check_output",
                                        side_effect=[*native, output, *native, invalid]):
                     with self.assertRaisesRegex(ValueError, "notice content differs"):
