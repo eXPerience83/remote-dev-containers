@@ -174,7 +174,7 @@
       "name": "Node.js runtime",
       "image_scope": "both",
       "version_key": "NODE_VERSION",
-      "version": "24.24.0",
+      "version": "26.15.1",
       "source": "https://github.com/nodejs/node",
       "license": "MIT plus third-party terms in the runtime LICENSE",
       "notices": [
