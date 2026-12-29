@@ -228,22 +228,26 @@ def project_version(project, active):
         elif entry == ".tool-versions":
             for line in data.splitlines():
                 parts = line.partition("#")[0].split()
-                if parts and parts[0] == "go":
+                if parts and parts[0] in ("go", "golang"):
                     require(len(parts) == 2, "Expected one Go version")
                     requested.add(parts[1])
         elif entry == "mise.lock":
-            records = tomllib.loads(data).get("tools", {}).get("go")
-            if records is not None:
+            locked = tomllib.loads(data).get("tools", {})
+            for name in ("go", "golang"):
+                if name not in locked:
+                    continue
+                records = locked[name]
                 require(isinstance(records, list) and len(records) == 1, "Expected one locked Go version")
                 record = records[0]
                 require(isinstance(record, dict), "Invalid project Go lock")
                 locked_release(record["version"], project=record)
                 requested.add(record["version"])
         else:
-            tool = tomllib.loads(data).get("tools", {}).get("go")
-            if tool is not None:
-                require(isinstance(tool, str), "Expected exact Go version in mise")
-                requested.add(tool)
+            configured = tomllib.loads(data).get("tools", {})
+            for name in ("go", "golang"):
+                if name in configured:
+                    require(isinstance(configured[name], str), "Expected exact Go version in mise")
+                    requested.add(configured[name])
     require(len(requested) <= 1, "Conflicting Go declarations")
     version = next(iter(requested), active)
     require(version in VERSIONS, "No admitted project Go version")
@@ -313,7 +317,11 @@ def run_go(root, active, args):
            "GOPATH": str(gopath), "GOCACHE": str(cache / "build"), "GOMODCACHE": str(cache / "modules"),
            "HOME": str(STATE_ROOT), "GH_CONFIG_DIR": str(STATE_ROOT / ".config/gh"),
            "GIT_CONFIG_GLOBAL": str(STATE_ROOT / ".config/git/config"),
-           "PATH": f"{tool}/bin:/usr/local/bin:/usr/bin:/bin", "TMPDIR": os.environ["TMPDIR"]}
+           "MISE_DATA_DIR": "/opt/remote-dev/mise", "MISE_CACHE_DIR": "/opt/remote-dev/mise-cache",
+           "MISE_SYSTEM_CONFIG_DIR": "/etc/mise", "MISE_SYSTEM_CONFIG_FILE": "/etc/mise/config.toml",
+           "MISE_NOT_FOUND_AUTO_INSTALL": "false", "MISE_NOT_FOUND_SYSTEM_FALLBACK": "false",
+           "PATH": f"{tool}/bin:/opt/remote-dev/mise/shims:/opt/remote-dev/mise/bin:/usr/local/bin:/usr/bin:/bin",
+           "TMPDIR": os.environ["TMPDIR"]}
     if "GIT_CEILING_DIRECTORIES" in os.environ:
         env["GIT_CEILING_DIRECTORIES"] = os.environ["GIT_CEILING_DIRECTORIES"]
     return subprocess.run([tool / "bin/go", *args], env=env, check=False).returncode

@@ -249,6 +249,30 @@ class Tools(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Unsupported"):
             tools.project_version(project, "1.27.5")
 
+    def test_go_aliases_preserve_pins_and_reject_conflicting_or_unverified_versions(self):
+        project = self.scratch / "repo"
+        project.mkdir()
+        versions = project / ".tool-versions"
+        config = project / "mise.toml"
+        lock = project / "mise.lock"
+        versions.write_text("golang 1.27.4\n")
+        self.assertEqual(tools.project_version(project, "1.27.5"), "1.27.4")
+        versions.unlink()
+        config.write_text('[tools]\ngolang = "1.27.4"\n')
+        self.assertEqual(tools.project_version(project, "1.27.5"), "1.27.4")
+        versions.write_text("go 1.27.4\n")
+        self.assertEqual(tools.project_version(project, "1.27.5"), "1.27.4")
+        versions.write_text("go 1.27.5\n")
+        with self.assertRaisesRegex(ValueError, "Conflicting Go declarations"):
+            tools.project_version(project, "1.27.5")
+        versions.unlink()
+        raw = (self.config / "1.27.4/mise.lock").read_text().replace("tools.go", "tools.golang")
+        lock.write_text(raw)
+        self.assertEqual(tools.project_version(project, "1.27.5"), "1.27.4")
+        lock.write_text(raw.replace("dl.google.com", "example.invalid"))
+        with self.assertRaisesRegex(ValueError, "differs from the admitted artifact"):
+            tools.project_version(project, "1.27.5")
+
     def test_nested_module_uses_nearest_directives_and_inherits_repo_pins(self):
         project = self.scratch / "repo"
         nested = project / "nested"
@@ -338,6 +362,12 @@ class Tools(unittest.TestCase):
                 self.assertEqual(env["GIT_CONFIG_GLOBAL"], str(self.scratch / ".config/git/config"))
                 self.assertEqual(env["GH_CONFIG_DIR"], str(self.scratch / ".config/gh"))
                 self.assertIn("/usr/local/bin", env["PATH"].split(":"))
+                self.assertEqual(env["PATH"].split(":")[:2],
+                                 [str(self.root / "1.27.4/go/bin"), "/opt/remote-dev/mise/shims"])
+                self.assertEqual(env["MISE_DATA_DIR"], "/opt/remote-dev/mise")
+                self.assertEqual(env["MISE_NOT_FOUND_AUTO_INSTALL"], "false")
+                self.assertEqual(env["MISE_NOT_FOUND_SYSTEM_FALLBACK"], "false")
+                self.assertNotIn("MISE_TRUSTED_CONFIG_PATHS", env)
                 self.assertNotIn("GOFLAGS", env)
                 self.assertEqual(env["GOTOOLCHAIN"], "local")
                 self.assertEqual(env["GOENV"], "off")
