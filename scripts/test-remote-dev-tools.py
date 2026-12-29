@@ -249,6 +249,25 @@ class Tools(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Unsupported"):
             tools.project_version(project, "1.27.5")
 
+    def test_nested_module_uses_nearest_directives_and_inherits_repo_pins(self):
+        project = self.scratch / "repo"
+        nested = project / "nested"
+        package = nested / "cmd"
+        package.mkdir(parents=True)
+        (project / "go.mod").write_text("module example.org/repo\ngo 1.28\ntoolchain go1.28.0\n")
+        (nested / "go.mod").write_text("module example.org/nested\ngo 1.27.4\n")
+        with patch.dict(os.environ, {"WORKSPACE": str(self.scratch)}):
+            self.assertEqual(tools.project_version(package, "1.27.5"), "1.27.5")
+            (project / "go.work").write_text("go 1.28\nuse ./nested\n")
+            with self.assertRaisesRegex(ValueError, "Unsupported Go line"):
+                tools.project_version(package, "1.27.5")
+            (nested / "go.work").write_text("go 1.27.4\nuse .\n")
+            (project / ".go-version").write_text("1.27.4\n")
+            self.assertEqual(tools.project_version(package, "1.27.5"), "1.27.4")
+            (nested / "go.mod").unlink()
+            with self.assertRaisesRegex(ValueError, "Conflicting Go declarations"):
+                tools.project_version(package, "1.27.5")
+
     def test_nested_package_respects_the_project_lock_and_workspace(self):
         project = self.scratch / "project"
         nested = project / "cmd" / "demo"

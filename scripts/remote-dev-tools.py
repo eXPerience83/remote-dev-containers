@@ -199,13 +199,16 @@ def project_version(project, active):
     """Honor exact project selections. Never evaluate project mise configurations."""
     requested = set()
     minimum = []
+    directives = set()
     entries = ("go.work", "go.mod", ".go-version", ".tool-versions", "mise.toml", ".mise.toml", "mise.lock")
     for path in (folder / name for folder in project_directories(project) for name in entries):
         entry = path.name
-        if not path.exists() and not path.is_symlink():
+        if entry in directives or (not path.exists() and not path.is_symlink()):
             continue
         data = read(path).decode()
         if entry in ("go.work", "go.mod"):
+            # Only the nearest module and workspace apply. Repository pins still inherit.
+            directives.add(entry)
             for line in data.splitlines():
                 fields = line.partition("//")[0].split()
                 if not fields or fields[0] not in ("go", "toolchain"):
