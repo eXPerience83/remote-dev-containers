@@ -98,13 +98,6 @@ def validate_config(config: dict[str, Any]) -> None:
             and config.get("updateNotScheduled") is False, "ordinary weekly window changed")
     require(config.get("prConcurrentLimit") == 5 and config.get("rebaseWhen") == "behind-base-branch",
             "ordinary PR concurrency or freshness policy changed")
-    require("minimumReleaseAge" not in config, "do not infer maturity of every digest")
-    age = [rule for rule in config.get("packageRules", []) if "minimumReleaseAge" in rule]
-    require(len(age) == 1 and age[0].get("matchManagers") == EXPECTED_MANAGERS and
-            age[0].get("matchUpdateTypes") == ["major", "minor", "patch"] and
-            age[0]["minimumReleaseAge"] == "72 hours" and
-            age[0].get("minimumReleaseAgeBehaviour") == "timestamp-required" and
-            age[0].get("internalChecksFilter") == "strict", "ordinary version maturity policy changed")
     require(config.get("enabledManagers") == EXPECTED_MANAGERS, "enabledManagers must contain only the approved managers")
 
     managers = config.get("customManagers")
@@ -117,7 +110,22 @@ def validate_config(config: dict[str, Any]) -> None:
     require(len(mise_exclusions) == 1, "native mise ownership must remain disabled exactly once")
 
     rules = config.get("packageRules")
-    require(isinstance(rules, list) and len(rules) > 0, "packageRules must be a non-empty list")
+    require(isinstance(rules, list) and rules and all(isinstance(rule, dict) for rule in rules),
+            "packageRules must be a non-empty list of objects")
+    window = {"schedule", "timezone", "updateNotScheduled"}
+    require(all(window.isdisjoint(rule) for rule in rules), "package rules cannot override the weekly window")
+    maturity = {
+        "matchManagers": EXPECTED_MANAGERS,
+        "matchUpdateTypes": ["major", "minor", "patch"],
+        "minimumReleaseAge": "72 hours",
+        "minimumReleaseAgeBehaviour": "timestamp-required",
+        "internalChecksFilter": "strict",
+    }
+    age_options = {"minimumReleaseAge", "minimumReleaseAgeBehaviour", "internalChecksFilter"}
+    require(age_options.isdisjoint(config), "ordinary version maturity must be scoped to a package rule")
+    age = [rule for rule in rules if not age_options.isdisjoint(rule)]
+    require(len(age) == 1 and {key: value for key, value in age[0].items() if key != "description"} == maturity,
+            "ordinary version maturity policy changed")
 
     default_deny_indexes = [
         index

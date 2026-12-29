@@ -39,6 +39,13 @@ class RenovateOwnershipTests(unittest.TestCase):
         self.assert_rejected(lambda cfg: cfg["packageRules"][0].update(matchUpdateTypes=["digest"]))
         self.assert_rejected(lambda cfg: cfg["packageRules"][0].update(minimumReleaseAgeBehaviour="timestamp-optional"))
         self.assert_rejected(lambda cfg: cfg["packageRules"][0].update(internalChecksFilter="flexible"))
+        self.assert_rejected(lambda cfg: cfg["packageRules"][0].update(matchPackageNames=["example/never-used"]))
+        for key, value in (("schedule", ["* * * * *"]), ("updateNotScheduled", True), ("timezone", "UTC"),
+                           ("minimumReleaseAgeBehaviour", "timestamp-optional"), ("internalChecksFilter", "flexible")):
+            with self.subTest(override=key):
+                self.assert_rejected(lambda cfg: cfg["packageRules"].insert(
+                    -1, {"matchManagers": ["github-actions"], key: value}
+                ))
 
     def write_fixture_repo(self, root: Path) -> None:
         (root / "images/base").mkdir(parents=True)
