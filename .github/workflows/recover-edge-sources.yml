@@ -1,10 +1,10 @@
-name: Recover Edge after source archiving
+name: Recover missing sources after a manual publication attempt
 
 on:
   # #460: event is only a wake-up signal; pinned read-only discovery and archiving
-  # independently revalidate the latest failed same-repo main Edge dispatch.
+  # independently verify the exact failed Edge or Stable owner dispatch on main.
   workflow_run: # zizmor: ignore[dangerous-triggers] reviewed bounded archive request
-    workflows: ["Publish edge AMD64"]
+    workflows: ["Publish edge AMD64", "Release Stable AMD64"]
     types: [completed]
     branches: [main]
   workflow_dispatch: # Owner-only App verification; never publishes.
@@ -23,6 +23,8 @@ jobs:
       github.event_name == 'workflow_run' &&
       github.event.workflow_run.event == 'workflow_dispatch' &&
       github.event.workflow_run.actor.id == 16572400 &&
+      github.event.workflow_run.triggering_actor.id == 16572400 &&
+      (github.event.workflow_run.workflow_id == 318911668 || github.event.workflow_run.workflow_id == 436266769) &&
       github.event.workflow_run.run_attempt == 1 &&
       github.event.workflow_run.conclusion == 'failure' &&
       github.event.workflow_run.head_repository.full_name == github.repository
@@ -39,7 +41,9 @@ jobs:
     steps:
       - name: Check public archive and trusted latest failure
         id: check
-        uses: eXPerience83/third-party-sources/.github/actions/recover-edge@5c56e6b14af61395433f4fd96f6ec076ab2dbc88
+        uses: eXPerience83/third-party-sources/.github/actions/recover-edge@3df2cdbd57eda03018f8d9815e3cabe34590b21d
+        with:
+          publication_run: ${{ github.event.workflow_run.id }}
 
   archive:
     needs: inspect
@@ -53,7 +57,9 @@ jobs:
         needs.inspect.outputs.attempt == '1' &&
         needs.inspect.outputs.run_id == '')) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 55
+    timeout-minutes: 10
+    outputs:
+      archive_complete: ${{ steps.dispatch.outputs.archive_complete }}
     permissions:
       contents: read
       actions: read
@@ -61,7 +67,9 @@ jobs:
       - name: Recheck the exact missing-source incident
         id: check
         if: github.event_name != 'workflow_dispatch'
-        uses: eXPerience83/third-party-sources/.github/actions/recover-edge@5c56e6b14af61395433f4fd96f6ec076ab2dbc88
+        uses: eXPerience83/third-party-sources/.github/actions/recover-edge@3df2cdbd57eda03018f8d9815e3cabe34590b21d
+        with:
+          publication_run: ${{ github.event.workflow_run.id }}
       - name: Authorize only the same archive request or owner verification
         id: gate
         if: >-
@@ -94,12 +102,14 @@ jobs:
                    (.[0].repositories | length == 1 and .[0].id == 1484505019 and
                     (.[0].full_name | ascii_downcase) == "experience83/third-party-sources")' >/dev/null
           echo "Verified issued token repository scope: third-party-sources only."
-      - name: Dispatch the fixed source workflow and await its exact run
+      - name: Dispatch the fixed source workflow and check its exact run
+        id: dispatch
         if: steps.gate.outputs.proceed == 'true'
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           APP_SLUG: ${{ steps.app.outputs.app-slug }}
           VERIFY_ONLY: ${{ github.event_name == 'workflow_dispatch' }}
+          PUBLICATION_RUN: ${{ needs.inspect.outputs.archive_run_id }}
         run: |
           set -euo pipefail
           [[ "$GITHUB_REPOSITORY" == "eXPerience83/remote-dev-containers" &&
@@ -113,18 +123,25 @@ jobs:
                    .path == ".github/workflows/archive-ubuntu.yml"' >/dev/null
           # API version returns the exact run ID, avoiding searches by time or actor.
           # Never resend the POST on timeout or ambiguous response.
-          run_id="$(jq -nc --argjson dry "$VERIFY_ONLY" \
-            '{ref:"main",inputs:{package:"",version:"",pocket:"",component:"",snapshot:"",dry_run:$dry}}' |
+          if [[ "$VERIFY_ONLY" == true ]]; then
+            [[ -z "$PUBLICATION_RUN" ]]
+          else
+            [[ "$PUBLICATION_RUN" =~ ^[1-9][0-9]*$ ]]
+          fi
+          run_id="$(jq -nc --argjson dry "$VERIFY_ONLY" --arg incident "$PUBLICATION_RUN" \
+            '{ref:"main",inputs:{package:"",version:"",pocket:"",component:"",snapshot:"",publication_run:$incident,dry_run:$dry}}' |
             timeout 30s gh api --method POST -H 'X-GitHub-Api-Version: 2026-03-10' \
               "$workflow/dispatches" --input - | jq -er '.workflow_run_id | select(type == "number" and . > 0)')"
           [[ "$run_id" =~ ^[1-9][0-9]*$ ]]
           echo "Source archive run: https://github.com/eXPerience83/third-party-sources/actions/runs/$run_id"
-          # Poll only the exact Sources run. Never dispatch it twice.
-          deadline=$((SECONDS + 2880))
+          # Only the explicit read-only App test waits for its result. An
+          # incident hands off to Sources, which owns verification and receipts.
+          deadline=$((SECONDS + 300))
           errors=0
           sleep 5
           while (( SECONDS < deadline )); do
             if ! run="$(timeout 30s gh api "$target/actions/runs/$run_id")"; then
+              [[ "$VERIFY_ONLY" == true ]] || exit 1
               errors=$((errors + 1))
               if (( errors >= 3 )); then exit 1; fi
               sleep 20
@@ -146,19 +163,27 @@ jobs:
                          ([.jobs[] | select(.name == "test" and .conclusion == "success")] | length == 1) and
                          ([.jobs[] | select(.name == "archive" and .conclusion == "skipped")] | length == 1)' >/dev/null
                 echo "App key and scoped Actions write validated by read-only discovery dispatch; archive skipped."
+              else
+                echo "archive_complete=true" >> "$GITHUB_OUTPUT"
               fi
+              exit 0
+            fi
+            if [[ "$VERIFY_ONLY" == false ]]; then
+              jq -e '.status == "queued" or .status == "requested" or .status == "in_progress" or .status == "pending" or .status == "waiting"' <<< "$run" >/dev/null
+              echo "Recovery pending. Check the linked run and public catalog before a new owner dispatch."
               exit 0
             fi
             sleep 20
           done
-          echo "::error::Timed out. Check the linked Sources run and catalog before a fresh manual Edge dispatch."
+          echo "::error::Timed out. Check the linked Sources run and catalog before a new manual dispatch."
           exit 1
 
   after_archive:
     needs: [inspect, archive]
     if: >-
       ${{ !cancelled() && needs.inspect.result == 'success' &&
-      needs.inspect.outputs.archive_run_id != '' && needs.archive.result == 'success' }}
+      needs.inspect.outputs.archive_run_id != '' && needs.archive.result == 'success' &&
+      needs.archive.outputs.archive_complete == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -167,14 +192,16 @@ jobs:
     steps:
       - name: Verify the public catalog again after archiving
         id: check
-        uses: eXPerience83/third-party-sources/.github/actions/recover-edge@5c56e6b14af61395433f4fd96f6ec076ab2dbc88
+        uses: eXPerience83/third-party-sources/.github/actions/recover-edge@3df2cdbd57eda03018f8d9815e3cabe34590b21d
+        with:
+          publication_run: ${{ github.event.workflow_run.id }}
 
       - name: Report verified recovery without publishing
         if: >-
-          steps.check.outputs.run_id == needs.inspect.outputs.archive_run_id &&
+          steps.check.outputs.ready_run_id == needs.inspect.outputs.archive_run_id &&
           steps.check.outputs.source == needs.inspect.outputs.source &&
           steps.check.outputs.attempt == needs.inspect.outputs.attempt
-        run: echo "Sources available. Start a fresh owner Edge dispatch from main when needed."
+        run: echo "Sources available. Review the original incident before any new owner dispatch."
 
       - name: Report unresolved sources for the same incident
         if: >-
@@ -182,5 +209,5 @@ jobs:
           steps.check.outputs.source == needs.inspect.outputs.source &&
           steps.check.outputs.attempt == needs.inspect.outputs.attempt
         run: |
-          echo "::error::Sources still unavailable for this Edge attempt; inspect the archive run. Check the archive before a new dispatch."
+          echo "::error::Sources still unavailable for this publication attempt; inspect the archive run. Check the archive before a new dispatch."
           exit 1
