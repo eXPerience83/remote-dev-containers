@@ -107,6 +107,22 @@ for _ in $(seq 1 30); do
   if docker exec "$name" curl -fsS http://127.0.0.1:7681/ >/dev/null 2>&1; then
     docker exec "$name" pgrep -x ttyd >/dev/null
     docker exec "$name" remote-dev-healthcheck
+    docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+      --entrypoint /bin/sh "$image" -ec '
+        for lock in /usr/share/remote-dev/toolchains/go/*/mise.lock; do
+          test -r "$lock" && test -r "${lock%/*}/mise.toml" || exit 1
+        done
+      '
+    for role in codex antigravity; do
+      tools_output="$(docker exec --env REMOTE_DEV_ROLE="$role" \
+        --env REMOTE_DEV_ENABLE_EXPERIMENTAL_ANTIGRAVITY=1 "$name" remote-dev-tools status)"
+      if [[ "$tools_output" != 'Go | image: absent | installed: none | admitted: '* ]]; then
+        echo "ERROR: unexpected initial Go state for $role" >&2
+        exit 1
+      fi
+    done
+    docker exec "$name" test ! -e /root/.local/state/mise/remote-dev-go
+    echo "Offline toolchain status in both agent roles: OK"
     # The disposable pilot separately exercises explicit installation and both roles.
     docker exec "$name" sh -ec '
       test ! -e /run/remote-dev-unexpected-browser-download

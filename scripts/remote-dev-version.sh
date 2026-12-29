@@ -56,6 +56,10 @@ show_tools() {
       printf 'Context7: remote MCP, native OAuth or anonymous.\n'
       ;;
   esac
+  if [[ "$role" == codex || "$role" == antigravity ]]; then
+    printf '\nOptional toolchains (private to this role)\n'
+    /usr/local/bin/remote-dev-tools status || state=1
+  fi
   printf 'Available updates: unknown (offline). Project locks take precedence.\n'
   return "$state"
 }
