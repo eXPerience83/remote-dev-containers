@@ -20,7 +20,7 @@ ARG MISE_AMD64_SHA256=5f60bd854e7d8c8d48554dd4e15e10d62225755413b1e8fd3a08eebff4
 ARG MISE_ARM64_SHA256=cd01b6306bb8e9fc9d5620b8ef9715b48462e1d7e064b65a1bf0f32e3368535f
 ARG PYTHON_VERSION=3.14.11
 ARG PYTHON_315_VERSION=3.15.3
-ARG NODE_VERSION=24.24.0
+ARG NODE_VERSION=26.15.1
 ARG NPM_VERSION=12.2.3
 ARG UV_VERSION=0.14.0
 
@@ -92,7 +92,6 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
         libsqlite3-dev \
         libssl-dev \
         lsof \
-        make \
         nano \
         netcat-openbsd \
         openssh-client \

@@ -323,7 +323,7 @@ jobs:
             echo "ERROR: Python 3.15 latest maintenance release has an unexpected version: $latest_python_315" >&2
             exit 1
           fi
-          if [[ ! "$latest_node" =~ ^24\.[0-9]+\.[0-9]+$ ]]; then
+          if [[ ! "$node_major" =~ ^[1-9][0-9]*$ || ! "$latest_node" =~ ^${node_major}\.[0-9]+\.[0-9]+$ ]]; then
             echo "ERROR: Node latest selected LTS release has an unexpected version: $latest_node" >&2
             exit 1
           fi
@@ -772,7 +772,7 @@ jobs:
             --json number \
             --jq '.[0].number // empty')"
 
-          body="Automated human-reviewed upstream maintenance. Tracks final Codex, GitHub CLI, ttyd, mise and uv releases plus Playwright MCP (with read-only per-architecture SHA-256 and npm SHA-512 discovery) plus maintenance updates within Python 3.14 and 3.15, Node 24 LTS and npm 12; validates the latest transient Context7 CLI version/integrity from the fixed npm registry; and statically discovers the current Antigravity installer/payload pair in a read-only job. Installer, manifest and archive are treated only as bounded data; neither install.sh nor agy executes during scheduled discovery. Antigravity remains outside the image and build-time SBOM."
+          body="Automated human-reviewed upstream maintenance. Tracks final Codex, GitHub CLI, ttyd, mise and uv releases plus Playwright MCP (with read-only per-architecture SHA-256 and npm SHA-512 discovery) plus maintenance updates within Python 3.14 and 3.15, Node 26 LTS and npm 12; validates the latest transient Context7 CLI version/integrity from the fixed npm registry; and statically discovers the current Antigravity installer/payload pair in a read-only job. Installer, manifest and archive are treated only as bounded data; neither install.sh nor agy executes during scheduled discovery. Antigravity remains outside the image and build-time SBOM."
 
           antigravity_changed="$(jq -r '.changed' third_party/antigravity-cli-detection.json)"
           installer_sha="$(jq -er '.installer.sha256 | select(test("^[0-9a-f]{64}$"))' third_party/antigravity-cli-detection.json)"

@@ -9,6 +9,10 @@
     "helpers:pinGitHubActionDigests"
   ],
   "automerge": false,
+  "timezone": "Europe/Madrid",
+  "schedule": ["* 0-5 * * 1"],
+  "updateNotScheduled": false,
+  "prConcurrentLimit": 5,
   "rebaseWhen": "behind-base-branch",
   "enabledManagers": [
     "dockerfile",
@@ -45,6 +49,14 @@
     }
   ],
   "packageRules": [
+    {
+      "description": "Allow three days for ordinary version releases with published timestamps",
+      "matchManagers": ["dockerfile", "github-actions", "custom.regex"],
+      "matchUpdateTypes": ["major", "minor", "patch"],
+      "minimumReleaseAge": "72 hours",
+      "minimumReleaseAgeBehaviour": "timestamp-required",
+      "internalChecksFilter": "strict"
+    },
     {
       "description": "Deny native Dockerfile ownership unless a later repository rule explicitly allows it",
       "matchManagers": [

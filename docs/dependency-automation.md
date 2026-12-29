@@ -1,5 +1,7 @@
 # Dependency automation ownership
 
+Ordinary Renovate proposals and refreshes use Monday 00:00–06:00 Europe/Madrid with at most five open PRs. Version releases use a 72-hour minimum age. Digest-only updates require separate registry or upstream evidence for the exact revision before integration. Hold a proposal when its age cannot be verified. The window does not guarantee a bot run. The dedicated updater still owns its existing 24-hour exception for selected PyPI tools. User-requested private tool updates stay separate from the image pins.
+
 Each versioned input has one automation owner. Human review remains the approval layer and automation never merges dependency changes automatically.
 
 Renovate owns only pinned GitHub Actions, the pinned `docker/dockerfile` frontend, and the Ubuntu LTS version/digest pair. Native Dockerfile dependencies are denied by default and only the frontend is explicitly allowed. Ubuntu is updated exclusively by the bounded custom regex managers so `versions.env`, `images/base/Dockerfile`, and the Renovate-owned Ubuntu changelog state remain synchronized. Future `FROM`, `COPY --from`, `RUN --mount`, or other native Dockerfile image references remain unowned until this contract is explicitly reviewed.
@@ -43,7 +45,7 @@ The CI-only `workflow-security.yml` runs online Zizmor on PRs, main, manual disp
 Phase 2 (#460) reviews two intentional dangerous-trigger findings from the initial scan ([run 48145042968](https://github.com/eXPerience83/remote-dev-containers/actions/runs/48145042968)). The proposed inline exceptions are confined to the trigger and the `dangerous-triggers` rule:
 
 - The historical PR dispatcher and worker have been retired. Pre-merge checks run through Build AMD64 or locally. Keep historical receipts and source obligations separate from workflow retirement.
-- `recover-edge-sources.yml`: a failure event wakes the SHA-pinned read-only action at `5c56e6b14af61395433f4fd96f6ec076ab2dbc88`. It checks the latest current-main source failure and catalog, with its existing age and attempt bounds. Only the exact first owner dispatch can request archiving. Remote Dev checks incidents on completion events only. No triggering-run artifact or code is executed. Archive catalog correctness, upstream Action code and the runner remain trust assumptions.
+- `recover-edge-sources.yml`: a failure event wakes the SHA-pinned read-only action at `3df2cdbd57eda03018f8d9815e3cabe34590b21d`. It checks the exact current-main Edge or Stable incident and catalog, with its existing age and attempt bounds. Only the exact first owner dispatch can request archiving. Remote Dev checks incidents on completion events only. No triggering-run artifact or code is executed. Archive catalog correctness, upstream Action code and the runner remain trust assumptions.
 
 These are risk dispositions, not a claim that the trigger types are harmless. No rule is globally disabled. Re-review each exception if the trigger, authorization, permissions, artifact handoff, retry logic or pinned recovery implementation changes. The first run verified scanner execution, not exhaustive advisory coverage. Require exact-head CI and independent review before accepting the exceptions and make the new check required only after validation.
 

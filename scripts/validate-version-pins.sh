@@ -186,8 +186,8 @@ if [[ ! "$PYTHON_315_VERSION" =~ ^3\.15\.[0-9]+$ ]]; then
   echo "ERROR: PYTHON_315_VERSION must pin an exact stable Python 3.15 maintenance release: $PYTHON_315_VERSION" >&2
   exit 1
 fi
-if [[ ! "$NODE_VERSION" =~ ^24\.[0-9]+\.[0-9]+$ ]]; then
-  echo "ERROR: NODE_VERSION must be an exact stable Node 24 LTS maintenance release: $NODE_VERSION" >&2
+if [[ ! "$NODE_VERSION" =~ ^26\.[0-9]+\.[0-9]+$ ]]; then
+  echo "ERROR: NODE_VERSION must be an exact stable Node 26 LTS maintenance release: $NODE_VERSION" >&2
   exit 1
 fi
 if [[ ! "$NPM_VERSION" =~ ^12\.[0-9]+\.[0-9]+$ ]]; then

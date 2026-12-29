@@ -101,6 +101,15 @@ class CommonBaselineTests(unittest.TestCase):
         path.write_text(script)
         for name in ("remote-dev-image-identity.sh", "remote-dev-runtime.sh", "format-short-revision.sh"):
             (self.root / name).write_bytes((ROOT / "scripts/lib" / name).read_bytes())
+        runtime = self.root / "remote-dev-runtime.sh"
+        runtime.write_text(runtime.read_text().replace("/usr/local/lib/remote-dev/python", sys.executable)
+                           .replace("/usr/local/bin/install-verified-playwright-browser", str(self.root / "browser")))
+        (self.root / "browser").write_text(
+            'import os, sys\n'
+            'assert sys.argv[1] == "--arch" and sys.argv[3:] == ["--status"]\n'
+            'assert "HTTP_PROXY" not in os.environ and os.environ["HOME"] == "/"\n'
+            'print("Chromium status for " + os.environ["REMOTE_DEV_ROLE"])\n'
+            'sys.exit(1 if os.path.exists(__file__ + ".damaged") else 0)\n')
         (self.root / "common-tool-baseline.sh").write_text(LIB.read_text().replace(
             "/usr/share/remote-dev/common-tool-baseline.txt", str(self.manifest)))
         for name in ("remote-dev-codex-runtime", "remote-dev-antigravity"):
@@ -113,11 +122,14 @@ class CommonBaselineTests(unittest.TestCase):
         notices = self.root / "remote-dev-notices"
         notices.write_bytes((ROOT / "scripts/remote-dev-notices.sh").read_bytes())
         notices.chmod(0o755)
+        def inventory(role):
+            return subprocess.run(["bash", path, "--tools"], capture_output=True, text=True,
+                env=dict(PATH="/usr/bin:/bin", HOME=str(self.root), REMOTE_DEV_ROLE=role, HTTP_PROXY="fixture",
+                         REMOTE_DEV_ENABLE_EXPERIMENTAL_ANTIGRAVITY="1"), timeout=5)
+
         for role in ("codex", "antigravity", "shell", "launcher", "unknown"):
             with self.subTest(role=role):
-                result = subprocess.run(["bash", path, "--tools"], capture_output=True, text=True,
-                    env=dict(PATH="/usr/bin:/bin", HOME=str(self.root), REMOTE_DEV_ROLE=role,
-                             REMOTE_DEV_ENABLE_EXPERIMENTAL_ANTIGRAVITY="1"), timeout=5)
+                result = inventory(role)
                 if role in ("launcher", "unknown"):
                     self.assertEqual(result.returncode, 2)
                     self.assertEqual(result.stdout, "")
@@ -130,6 +142,15 @@ class CommonBaselineTests(unittest.TestCase):
                 self.assertEqual("remote-dev-antigravity" in result.stdout, role == "antigravity")
                 self.assertEqual(f"Go state for {role}" in result.stdout, role in ("codex", "antigravity"))
                 self.assertIn("Playwright MCP: local npm bundle", result.stdout)
+                self.assertEqual(f"Chromium status for {role}" in result.stdout,
+                                 role in ("codex", "antigravity") and os.geteuid() == 0)
+                if role in ("codex", "antigravity") and os.geteuid() == 0:
+                    damaged = self.root / "browser.damaged"
+                    damaged.touch()
+                    result = inventory(role)
+                    damaged.unlink()
+                    self.assertEqual(result.returncode, 1)
+                    self.assertIn(f"Go state for {role}", result.stdout)
                 self.assertEqual("OpenAI Developer Docs: remote MCP" in result.stdout, role == "codex")
                 self.assertEqual("OpenAI Codex CLI" in result.stdout, role == "codex")
                 self.assertEqual("native OAuth" in result.stdout, role == "antigravity")

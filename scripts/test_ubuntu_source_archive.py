@@ -3,6 +3,7 @@ from http.client import IncompleteRead
 import importlib.util
 import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from unittest import mock
 
@@ -31,6 +32,16 @@ def retrieve(entries, manifests, *, unavailable=()):
 
 
 class ArchiveTests(unittest.TestCase):
+    def test_inventory_delta_includes_terms_without_version_change(self):
+        old = {"components": [{"id": "demo", "version": "1", "license": "MIT"}, {"id": "gone"}]}
+        new = {"components": [{"id": "demo", "version": "1", "license": "GPL-2.0-only"}, {"id": "new"}]}
+        self.assertEqual(module.inventory_delta(old, old), [])
+        delta = module.inventory_delta(old, new)
+        self.assertEqual([row["status"] for row in delta], ["changed", "removed", "added"])
+        self.assertEqual(delta[0]["fields"], {"license": ["MIT", "GPL-2.0-only"]})
+        with self.assertRaises(ValueError):
+            module.inventory_delta(old, {"components": old["components"] * 2})
+
     def test_direct_sources_and_legacy_tar_share_catalog(self):
         old = "ubuntu-files-" + "a" * 12
         new = "ubuntu-files-" + "b" * 12
@@ -245,6 +256,58 @@ class ArchiveTests(unittest.TestCase):
             scope, _ = module.candidate_installed_scope(("remote-dev:local",))
             self.assertEqual(scope, {("bash", "1.0"), ("bash", "2.0")})
             self.assertTrue(all("remote-dev:local" in call.args[0] for call in run.call_args_list))
+
+    def test_runtime_notice_comparison_requires_an_explicit_reviewed_base(self):
+        native = "installed\tbash\t1.0\n"
+        with TemporaryDirectory() as directory:
+            index = Path(directory) / "index.json"
+            index.write_text(json.dumps({"dpkg_source_records_verified": True,
+                                         "sources": [{"name": "bash", "version": "1.0"}]}))
+            report = Path(directory) / "report.json"
+            args = ["check-ubuntu-source-archive.py", str(index), "--output", str(report),
+                    "--image-ref", "remote-dev:local"]
+            with mock.patch.object(module, "compare", return_value={"status": "matched", "matched_pairs": 1}), \
+                    mock.patch.object(module.subprocess, "check_output",
+                                      side_effect=[native, native, "", native, native, "", "wrong"]) as run:
+                with mock.patch("sys.argv", args):
+                    self.assertEqual(module.main(), 0)
+                    self.assertEqual(run.call_count, 3)
+                    self.assertNotIn("review_delta", json.loads(report.read_text()))
+                with mock.patch("sys.argv", [*args, "--reviewed-base", "a" * 40]):
+                    with self.assertRaisesRegex(ValueError, "notice content differs"):
+                        module.main()
+
+    def test_candidate_notice_hashes_require_both_exact_files_in_both_images(self):
+        names = ("GO-NOTICES.txt", "RUST-NOTICES.txt")
+        expected = {name: hashlib.sha256(name.encode()).hexdigest() for name in names}
+        output = "".join(
+            f"{expected[name]}  /usr/share/doc/remote-dev/third_party/components/native/{name}\n"
+            for name in names
+        )
+        native = ["installed\tbash\t1.0\n", "installed\tbash\t1.0\n", ""]
+        with mock.patch.object(module.Path, "read_bytes", lambda path: path.name.encode()):
+            runtime = ("remote-dev:local",)
+            runtime_hashes = {}
+            with mock.patch.object(module.subprocess, "check_output", side_effect=[*native, output]):
+                module.candidate_installed_scope(runtime, notice_hashes=runtime_hashes)
+            self.assertEqual(runtime_hashes, {"remote-dev:local": expected})
+            hashes = {}
+            with mock.patch.object(module.subprocess, "check_output",
+                                   side_effect=[*native, output] * 2) as run:
+                module.candidate_installed_scope(notice_hashes=hashes)
+                self.assertEqual(hashes, dict.fromkeys(module.LOCAL_IMAGES, expected))
+                for call in run.call_args_list[3::4]:
+                    self.assertIn("--read-only", call.args[0])
+                    self.assertIn("none", call.args[0])
+                    self.assertIn("/usr/bin/sha256sum", call.args[0])
+            for invalid in (output.splitlines()[0], output.replace(expected[names[0]], "0" * 64)):
+                with mock.patch.object(module.subprocess, "check_output", side_effect=[*native, invalid]):
+                    with self.assertRaisesRegex(ValueError, "notice content differs"):
+                        module.candidate_installed_scope(runtime, notice_hashes={})
+                with mock.patch.object(module.subprocess, "check_output",
+                                       side_effect=[*native, output, *native, invalid]):
+                    with self.assertRaisesRegex(ValueError, "notice content differs"):
+                        module.candidate_installed_scope(notice_hashes={})
 
     def test_historical_notice_sidecar_preserves_legacy_inventory(self):
         pair = ("expat", "2.7.4-1ubuntu0.5")

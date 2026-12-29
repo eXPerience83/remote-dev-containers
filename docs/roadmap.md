@@ -104,7 +104,7 @@ Reconcile #462 against the published release and TrueNAS evidence in #468. Keep 
 
 ### Coordinated maintenance
 
-- Evaluate Node 26 LTS separately from #498 before updating dependent tools. Require compatible npm, Playwright and Context7, coordinated pins, integrity checks, notices and rollback. Keep major changes explicit. Preserve the ownership split between Renovate and the upstream updater.
+- Node 26.15.1 and npm 12.2.3 are integrated in [#517](https://github.com/eXPerience83/remote-dev-containers/pull/517). Keep major changes explicit and separate from the grouped upstream updater. Preserve the ownership split with Renovate.
 - Review the runner-only SPDX validator once across Build, Edge and Stable. Preserve the hashed binary-only lock, isolation and both SBOM checks if adopting uv.
 - Use ephemeral builds without registry publication for routine tests. Keep public Edge manual for real acceptance or promotion. Verify required materials before any public push and reuse exact sources by identity. Image cleanup does not determine source retention.
 
