@@ -297,6 +297,39 @@ def fetch_open_prs():
     return prs
 
 
+def candidate_pr_states(tags_by_pkg, *, include_closed):
+    prs = fetch_open_prs()
+    if not include_closed:
+        return prs
+    numbers = {int(match[1]) for tags in tags_by_pkg.values() for tag in tags
+               if (match := PR_CANDIDATE_TAG_RE.fullmatch(tag))}
+    for number in sorted(numbers):
+        if number not in prs:
+            try:
+                pr = read_json(["gh", "api", "--method", "GET",
+                                f"repos/eXPerience83/remote-dev-containers/pulls/{number}"], 30, "PR GET")
+            except ValueError:
+                continue
+            if pr.get("number") == number and pr.get("state") == "closed" and pr.get("closed_at"):
+                prs[number] = pr
+    return {number: {"state": pr["state"], "closed_at": pr.get("closed_at"),
+                     "head": {"sha": pr.get("head", {}).get("sha")}}
+            for number, pr in prs.items() if number in numbers}
+
+
+def interrupted_edge_targets(runs, tags):
+    """Keep a failed promotion's source tag until a later success for that source."""
+    pending = set()
+    seen = set()
+    for run in sorted(runs, key=lambda row: (row["created_at"], row["id"]), reverse=True):
+        tag = "sha-" + run["head_sha"]
+        if tag in tags and tag not in seen:
+            if run["conclusion"] != "success":
+                pending.add(tags[tag])
+            seen.add(tag)
+    return pending
+
+
 def inspect_package_manifests(package, digests):
     repo = f"experience83/{package}"
     auth = graph.pull_token(repo=repo)
@@ -457,18 +490,11 @@ def run_lifecycle_plan(pages_by_pkg, revision="", now=None, include_evidence=Fal
         edge_runs = fetch_edge_runs()
         deliveries = None
     latest_main_sha = None if channel_review else latest_published_main(tags_by_pkg)
-    prs = fetch_open_prs()
-    if channel_review or simulation:
-        for tag in sorted(set().union(*tags_by_pkg.values())):
-            match = PR_CANDIDATE_TAG_RE.fullmatch(tag)
-            if match and int(match[1]) not in prs:
-                try:
-                    pr = read_json(["gh", "api", "--method", "GET",
-                                    f"repos/eXPerience83/remote-dev-containers/pulls/{match[1]}"], 30, "PR GET")
-                except ValueError:
-                    continue
-                if pr.get("number") == int(match[1]) and pr.get("state") == "closed" and pr.get("closed_at"):
-                    prs[pr["number"]] = pr
+    prs = candidate_pr_states(tags_by_pkg, include_closed=channel_review or simulation)
+    pending = {}
+    if simulation:
+        runtime = REMOTE_PROPOSAL.runtime
+        pending[runtime] = interrupted_edge_targets(edge_runs, tags_by_pkg[runtime])
 
     manifests = {}
     referrers = {}
@@ -504,12 +530,20 @@ def run_lifecycle_plan(pages_by_pkg, revision="", now=None, include_evidence=Fal
         revision=revision,
         policy=CHANNEL_REVIEW if channel_review else REMOTE_PROPOSAL if simulation else CURRENT,
         missing_subjects=missing_subjects,
+        partial_promotions=pending,
     )
     if simulation:
         require(fetch_publisher_runs("publish-edge-amd64.yml") == edge_runs
                 and fetch_publisher_runs("release-stable-amd64.yml") == stable_runs
                 and fetch_releases() == releases,
                 "Publication history changed during simulation")
+        require(candidate_pr_states(tags_by_pkg, include_closed=True) == prs,
+                "PR state changed during simulation")
+        require(latest_published_main(tags_by_pkg) == latest_main_sha,
+                "Published main changed during simulation")
+        require(fetch_referrers_for_package(runtime, inventories[runtime].keys(),
+                                            tags_by_pkg[runtime], auth) == referrers[runtime],
+                "Referrer evidence changed during simulation")
     if include_evidence:
         return plan, inventories, manifests, referrers, tags_by_pkg
     return plan, inventories

@@ -4,7 +4,9 @@ The weekly diagnostic uses read-only permissions and retains versions for 30
 days inclusive. Stable, Beta, latest and the two most recent distinct successful
 Edge deliveries remain protected beyond the cutoff, with their OCI dependencies.
 It reads only `remote-dev`, rechecks the inventory and publication history,
-and reports Runtime totals. The historical Base package is outside the weekly
+and reports Runtime totals. A changed PR, published main or referrer observation
+stops the review. A failed Edge promotion holds its source target until a later
+successful promotion of the same source. The historical Base package is outside the weekly
 job. It stops before reporting candidates when an Edge or Stable promotion
 is active or its history changed. Missing subjects need a direct manifest 404.
 
@@ -20,7 +22,9 @@ versioned Stable roots and two distinct source-tagged Edge roots in each
 package, with their platform manifests and attestations. In Runtime the
 26 and 27 December receipts for the same source identify different digests.
 The one-off selection retired the untagged 26 December index (1848054738).
-The weekly review stops while this is a required delivery. Five historical pins were retired. The
+The owner closed the incident without restoration after verifying that no
+surviving root depends on the retired index. The weekly review stops while this
+is a required delivery. Five historical pins were retired. The
 remaining recorded pin is still protected. Use the ordinary 30-day policy for
 future work. The one-off diagnostic is read-only and cannot authorize a new batch.
 
