@@ -1,10 +1,47 @@
 # GHCR lifecycle review
 
+The weekly diagnostic uses read-only permissions and retains versions for 30
+days inclusive. Stable, Beta, latest and the two most recent distinct successful
+Edge deliveries remain protected beyond the cutoff, with their OCI dependencies.
+It reads only `remote-dev`, rechecks the inventory and publication history,
+and reports Runtime totals. The historical Base package is outside the weekly
+job. It stops before reporting candidates when an Edge or Stable promotion
+is active or its history changed. Missing subjects need a direct manifest 404.
+
+The weekly review verifies the promotion receipts for the latest two distinct
+Edge deliveries, including rebuilds of the same commit. A missing receipt
+or absent required digest stops the review. An older `index-sha256-<hex>` alias follows its
+Edge digest only if a receipt binds that exact digest to the `sha-<commit>`
+tag. An isolated or mismatched alias stays on hold.
+
+The [one-off operation](https://github.com/eXPerience83/remote-dev-containers/actions/runs/52362407178)
+retired 161 versions from each package. The surviving inventory includes three
+versioned Stable roots and two distinct source-tagged Edge roots in each
+package, with their platform manifests and attestations. In Runtime the
+26 and 27 December receipts for the same source identify different digests.
+The one-off selection retired the untagged 26 December index (1848054738).
+The weekly review stops while this is a required delivery. Five historical pins were retired. The
+remaining recorded pin is still protected. Use the ordinary 30-day policy for
+future work. The one-off diagnostic is read-only and cannot authorize a new batch.
+
+The one-off review in #269 used `--channel-review` with the exact local revision.
+It keeps those channels and their closure without an age threshold. The two
+superseded Edge roots and their platform manifests recorded in receipts
+7647679860 and 7802014576 remain historical evidence. The same applies to
+other former deployment or rollback references unless independently required.
+It verifies two distinct Edge digests against the active aliases. A missing
+explicit pin stops planning. A double 404 needs a complete inventory and graph,
+verified roots and no incoming retained references. Uncertain items stay on hold.
+Neither diagnostic supplies a deletion hash or Base retirement scope. The one-off
+selection cannot be used by the scheduled workflow. Unattended deletion requires
+passing CI, CodeRabbit, an independent ASTRA audit and explicit owner approval.
+
 The owner-only workflow produces a read-only lifecycle review. Its public artifact
 contains aggregate counts and the plan hash only; the full JSON and CSV contain
 private Base metadata and belong in owner-restricted storage. The hash identifies
 an exact plan; dispatching apply is the authorization to execute it.
 
+The existing manual main workflow uses the following additional safeguards.
 Versions at most 30 days old are retained, as are published final and beta
 releases, the most recent successful main build with an image in either package,
 current Edge and its identified rollback, open PR candidates, known deployment
@@ -64,6 +101,12 @@ file handoff. A vetted local execution must load the same unchanged pin file and
 recheck its hash-bound plan and guards before any deletion.
 
 ## Temporary maintenance window
+
+The one-off operation in #269 additionally requires independent review of its
+exact revision, fresh preview and separate authorization. The exception in #502
+is limited to the two exact queued records after confirming their identities,
+zero jobs and retirement of the dispatcher and worker. Recheck them and the
+publisher states before writes. The weekly diagnostic has no such exception.
 
 Do not disable workflows during preview. For the actual window, record the exact
 state of `publish-edge-amd64.yml`, `release-stable-amd64.yml`,
