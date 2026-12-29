@@ -20,7 +20,7 @@ edge -> stable = latest
 
 These concepts stay separate from human-readable build identity and immutable provenance. Stable v0.2.0 was first published on 2026-11-05, followed by v0.3.0 on 2026-11-22 (accepted scope and evidence: #346). Stable v0.3.1 was published on 2026-11-24 as the maintenance/security patch tracked in #377. Source preparation alone does **not** publish an image or move `stable`/`latest`. Edge retains its dated build identity.
 
-For new stable releases, use the owner-dispatched Release Stable AMD64 workflow described below, with the exact reviewed version matching `versions.env`. The #380 publisher supports explicit owner-authorized publication after the read-only preflight and acceptance gates; dry run is optional and unchecked by default. The historical workflow was retired in place and the administrative inventory was reviewed in [#380](https://github.com/eXPerience83/remote-dev-containers/issues/380); preserve and recheck those controls before publication. Before creating a release tag, verify the effective `v*` tag immutability rules and every authorized GHCR writer; do not rerun obsolete publishers. Until authorized publication, preserve the last stable OCI indexes. Promotion is non-atomic: a partial failure requires inventory and reconciliation of all six aliases. Use `edge`/`edge-amd64` only for experimental testing.
+For new stable releases, use the owner-dispatched Release Stable AMD64 workflow described below, with the exact reviewed version matching `versions.env`. The #380 publisher supports explicit owner-authorized publication after the read-only preflight and acceptance gates; dry run is optional and unchecked by default. The historical workflow was retired in place and the administrative inventory was reviewed in [#380](https://github.com/eXPerience83/remote-dev-containers/issues/380); preserve and recheck those controls before publication. Before creating a release tag, verify the effective `v*` tag immutability rules and every authorized GHCR writer; do not rerun obsolete publishers. Until authorized publication, preserve the last stable OCI indexes. Promotion is non-atomic: a partial failure requires inventory and reconciliation of all four aliases. Use `edge`/`edge-amd64` only for experimental testing.
 
 ## Identity layers
 
@@ -164,9 +164,9 @@ documentation-only delta may reuse prior functional deployment evidence with own
 approval, recording the tested SHA/digest separately from the fresh CI/Edge identity. The latest successful exact-main Build,
 Edge and CodeQL runs must pass all required jobs. Edge uploads a small
 `edge-promotion-receipt-<attempt>` artifact after successful promotion and
-registry readback, containing the exact source, run/attempt and base/runtime
-index digests. Stable resolves and verifies the receipt and both `sha-<full-sha>`
-registry tags, pinning the resulting runtime digest for the remaining jobs. If Edge has no receipt, the receipt has
+registry readback, containing the exact source, run/attempt and Runtime index
+digest (schema 2). Stable verifies the receipt and Runtime `sha-<full-sha>` tag.
+For historical receipts with two digests it also verifies the Base revision tag. If Edge has no receipt, the receipt has
 expired, a later Edge run is pending/failed, or the resolved digest changes during dispatch, stop; obtain fresh evidence
 and a new owner dispatch. Do not substitute the current mutable `edge` tag. This freshness
 requirement applies through the last pre-promotion check, not after a successful
@@ -186,7 +186,7 @@ is: read-only validation; draft-aware duplicate Release check and creation or
 verification of the exact lightweight tag in the existing contents-write job;
 independent Stable image build,
 scan and guarded promotion in a packages-write job; then a separate contents-write finalization job that independently reads
-all six aliases before creating and verifying the exact GitHub Release draft.
+all four aliases before creating and verifying the exact GitHub Release draft.
 The finalization job automatically attaches `stable-publication-reports.zip` and
 `stable-promotion-journal.zip` from the exact same run after verifying their
 artifact hashes. It includes the source-access links and never overwrites an
@@ -225,36 +225,45 @@ Do not remove or rename the inert workflow or relax its disabled state.
 The connector's inability to inspect an administrative endpoint is not a pass.
 Never test the gate by creating a real release tag or by moving an alias.
 
-The publisher verifies identity and notices on both exact AMD64 child
-manifests. Startup, authentication and isolation run on the Runtime child.
-Both children get SPDX and Trivy reports. The Chromium ZIP, binary and license
-records establish provenance. Trivy does not scan Chromium from that ZIP.
-Both final SPDX documents pass `pyspdxtools` with wheels pinned by
+The publisher builds Runtime once with Base as an internal stage. Verify the
+exact AMD64 child, notices, startup, authentication and isolation. Match the
+Ubuntu digest pinned in `versions.env` against BuildKit provenance. SPDX and
+Trivy cover the final image. The Chromium ZIP, binary and license records
+establish provenance. Trivy does not scan Chromium from that ZIP.
+The SPDX document passes `pyspdxtools` with wheels pinned by
 `scripts/spdx-validator-requirements.lock.txt`. Installation uses
 `pip --require-hashes` and wheels only. If the runner ABI changes, review and
-validate the new wheel hashes before releasing. Fixable CRITICAL findings
-block promotion.
+validate the new wheel hashes before releasing. CRITICAL findings block promotion unless a current, explicit
+exception covers the exact digests and reports.
 
-Each repository's aliases must resolve to its validated OCI **index**, which
-contains the tested AMD64 child:
+For an exception, supply an issue number in `critical_review_issue` on a fresh
+manual dispatch. Review that run's uploaded report and image digest. Within
+five minutes, the owner must post one unedited comment on that issue using the
+fingerprint printed by the run, in the form
+`Accept CRITICAL <fingerprint> until YYYY-MM-DDTHH:MM:SSZ because <justification>`.
+The decision applies to that attempt only. The publisher checks the original
+comment and expiry before each registry write. An interruption requires
+reconciliation of any writes already completed.
+
+Only the tested Runtime **OCI index** is published. Base is an internal stage. Previous
+Base aliases belong to historical releases and are outside this promotion.
 
 | Repository | Aliases |
 | --- | --- |
-| `ghcr.io/experience83/remote-dev-base` | `vMAJOR.MINOR.PATCH`, `stable-amd64` |
 | `ghcr.io/experience83/remote-dev` | `vMAJOR.MINOR.PATCH`, `stable`, `stable-amd64`, `latest` |
 
 Use `ghcr.io/experience83/remote-dev:stable-amd64` as the stable AMD64 selector.
 
-Before writing, the guard reads all six aliases and rejects version-tag
+Before writing, the guard reads all four aliases and rejects version-tag
 overwrites and downgrades. The publisher rejects workflow reruns. GHCR
-promotion is non-atomic. A failed run can leave a subset of the six aliases
+promotion is non-atomic. A failed run can leave a subset of the four aliases
 updated.
 
 ### If GitHub Release finalization fails
 
 Do not rerun the publisher or rebuild images. Keep main and other writers
 paused; inspect the original successful publish job, its source/tag and
-accepted Edge digest, promotion journal and all six live alias digests.
+accepted Edge digest, promotion journal and all four live alias digests.
 If they match the exact scanned candidate, inspect the existing GitHub Release
 for the protected tag first. If absent, the owner may separately authorize
 manual draft creation; if present, verify its source and recorded digests. A draft
@@ -267,23 +276,19 @@ Release first.
 
 1. Freeze all registry writers and historical reruns. Keep the logs,
    `stable-promotion-preflight.json`, promotion metadata and the accepted and
-   candidate index digests. Inventory all six aliases from the table,
-   recording the prior and current digest or absence for each. Check the two
-   content aliases against the candidate digests. Both indexes must be
-   recoverable by digest before the first version tag is written. The
-   content aliases point at those same indexes and are not release channels.
-2. Identify which writes succeeded. For an existing release, the operator may
-   restore stable aliases using their recorded previous indexes. Reconcile both
-   version tags as well. If Base was published but Runtime failed, restoring
-   Base `stable-amd64` alone leaves an orphaned version tag and blocks retry.
-   An explicitly authorized completion must use the exact reviewed and
-   scanned candidate indexes.
+   candidate index digests. Inventory all four aliases from the table,
+   recording prior and current digests or absence. Verify the Runtime index
+   by digest and its content alias.
+2. Identify completed writes, including the version tag. Restore a previous
+   release's aliases from its recorded digest or complete the authorized
+   promotion using the exact reviewed and scanned index. For historical
+   two-package incidents, also reconcile the Base version tag and alias.
 3. On the first release, aliases that were absent have no previous digest.
    Restoring absence requires operator approval and verification of every
    affected tag and dependency. Deleting a GHCR package version can delete
    every alias attached to the digest. If safe removal is unavailable, record
    the blocked state and leave the shared version intact.
-4. Reread all six aliases after authorized reconciliation, including expected
+4. Reread all four aliases after authorized reconciliation, including expected
    absences. Verify the guard's consistency requirements before deciding on
    another attempt.
 
@@ -330,10 +335,10 @@ Before the owner dispatch creates the **Git stable-version tag**, verify the exa
 
 **After creating the reviewed Git tag: stable-candidate gates, promotion and post-publication acceptance** (in that order):
 
-1. Build the stable base and runtime candidates locally and bind the index and exact runnable AMD64 manifest digests to the tagged source SHA, channel and version; run startup, authentication and isolation smoke tests on that candidate.
-2. Verify notices and both SPDX documents, including supplemental Chromium package/file provenance, and validate both candidate-bound Trivy image reports with Ubuntu and language-package scan coverage. Reject fixable `CRITICAL` findings.
-3. After checking both local indexes, their attestations and source availability, run the immutable SemVer tag/monotonic-stable promotion guard. After all gates, push each full index under its content alias `index-sha256-<hex>`. Docker requires a tag. This prefix avoids the OCI referrers fallback namespace. Verify both by digest and read back the aliases before creating version tags from the verified indexes. Then promote and read back the remaining aliases. Verify that the promoted OCI index contains the exact tested AMD64 child. Registry updates are non-atomic: a failed job can have moved some aliases, requiring human reconciliation by immutable digest.
-4. Independently reread all six aliases, create and verify the exact GitHub Release draft, then review and publish it manually in GitHub Releases; verify the published release and latest designation. If a tag exists without a completed release or promotion was partial, reconcile the recorded digests before a new attempt; never blindly rebuild, overwrite or rerun the historical publisher.
+1. Build Runtime locally with internal Base. Bind the index and AMD64 manifest to the tagged SHA, version and channel. Verify startup, authentication and isolation.
+2. Validate notices, SPDX, Chromium evidence and the candidate-bound Trivy report for Ubuntu and language packages. Block `CRITICAL` findings unless the candidate has a valid exception.
+3. Check the local index, attestations and source availability. Run the immutable SemVer and monotonic Stable guard. Push Runtime under `index-sha256-<hex>`, verify the digest and AMD64 child and read back the content alias before writing a version tag. Promote and verify the remaining aliases. Reconcile partial writes by digest.
+4. Independently reread all four aliases, create and verify the exact GitHub Release draft, then review and publish it manually in GitHub Releases; verify the published release and latest designation. If a tag exists without a completed release or promotion was partial, reconcile the recorded digests before a new attempt; never blindly rebuild, overwrite or rerun the historical publisher.
 5. Test the resulting stable image on TrueNAS under the operator's acceptance plan before declaring the release complete.
 
 Optional/future #181/#170/#124/#95/#159/#71/#112/#121/#148/#151 work is not automatically a stable blocker unless the active release tracker or the corresponding issue identifies a concrete dependency for the release claim.
@@ -356,9 +361,7 @@ Rollback must not broaden mounts or silently copy/migrate state. If a newer rele
 
 A source check failure before export wakes inspection of the original manual owner dispatch. The pinned action checks the Edge or Stable run ID and the catalog. If sources are missing, it sends only that ID as `publication_run` to `third-party-sources/main`. Sources checks the same incident and remaining pairs before writing. Remote Dev validates the returned run ID and records the link. If recovery is still pending, the runner exits. Sources verifies the public files before appending the catalog. Check the linked run and the public catalog for the exact pairs before proceeding. The next publication validates coverage again. The owner must review publication state before dispatching again. The publisher rejects reruns.
 
-If a push failed, preserve the logs and digests. Check both indexes by digest and their `index-sha256-<hex>` content aliases. If either is missing, verify that the revision and channel tags are unchanged. Keep any uploaded index, leave tags untouched and start a fresh owner dispatch from main once the source gate passes. Stop and reconcile first if an alias points to another digest or any tag changed.
-
-If both indexes and their aliases are available, reconcile both `sha-<commit>` tags, Base `edge-amd64` and Runtime `edge` and `edge-amd64` against the recorded digests. Edge moves revision tags only after verifying both indexes and content aliases. A rebuild of the same commit can change the revision tag. Use the digest and receipt for delivery identity.
+If a push failed, keep the logs and check the Runtime index by digest and its `index-sha256-<hex>` alias. Compare `sha-<commit>`, `edge` and `edge-amd64` with the recorded values. Reconcile any changed tags first. If the upload was incomplete and tags are unchanged, keep the uploaded index and recheck sources before a fresh owner dispatch. For historical two-digest incidents also verify the Base index, content alias and tags. Use the digest and receipt for delivery identity.
 
 The private Source-Recovery App must be installed only on `eXPerience83/third-party-sources` with Actions read/write and Metadata read-only. Configure `SOURCE_RECOVERY_CLIENT_ID` and `SOURCE_RECOVERY_PRIVATE_KEY` in Remote Dev and the exact bot ID variable `SOURCE_RECOVERY_APP_ACTOR_ID` in Sources. The App token is short-lived, explicitly limited to the archive repository and Actions write, revoked by the pinned official token action. No credentials in PRs or logs. The owner-only manual run of **Recover missing sources after a manual publication attempt** on main checks the explicitly scoped installation token's repository list, then performs an App-authenticated `dry_run: true` dispatch and verifies that the archive job was skipped. It never requests an Edge retry. This proves key/token capability and the issued token's repository scope, not the full installation scope or every granted App permission. Verify the complete installation and permission configuration in GitHub settings. No full-installation token is minted. Natural missing-source recovery and bounded retry have since been observed. See the [2026-12-24 evidence](publication-evidence/2026-12-24.md) for exact identities and limits.
 

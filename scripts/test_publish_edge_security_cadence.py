@@ -123,25 +123,35 @@ def validate_python_315_publisher_wiring(workflow: str) -> None:
         "Python 3.15 output inside the image metadata run block",
     )
 
-    base = named_workflow_step(workflow, "Build untagged edge base candidate")
-    require_text(base, "id: base", "named base candidate step id")
-    require_text(base, "file: images/base/Dockerfile", "base candidate Dockerfile")
+    base = named_workflow_step(workflow, "Build untagged edge Remote Dev candidate")
+    require_text(base, "id: runtime", "named runtime candidate step id")
+    require_text(base, "file: ${{ runner.temp }}/Runtime.Dockerfile", "runtime candidate Dockerfile")
     _, separator, build_args = base.partition("\n          build-args: |\n")
-    require(bool(separator), "base candidate step must declare build arguments")
+    require(bool(separator), "runtime candidate step must declare build arguments")
     build_args = build_args.partition("\n          labels:")[0]
     require_text(
         build_args,
         'PYTHON_315_VERSION=${{ steps.metadata.outputs.python_315_version }}',
-        "reviewed Python 3.15 pin inside base candidate build arguments",
+        "reviewed Python 3.15 pin inside runtime candidate build arguments",
     )
+
+
+def validate_internal_base() -> None:
+    dockerfile = subprocess.check_output(
+        ["bash", "scripts/build-local.sh", "--publication-dockerfile"], cwd=ROOT, text=True)
+    base = (ROOT / "images/base/Dockerfile").read_text().splitlines()
+    runtime = (ROOT / "images/codex/Dockerfile").read_text().splitlines()
+    base[3] += " AS internal_base"
+    expected = base + ["", "FROM internal_base AS runtime"] + runtime[3:]
+    require(dockerfile.splitlines() == expected, "publication must use both complete instruction sets")
+    require(dockerfile.count("ARG SOURCE_ARCHIVE_PUBLICATION_CHECK=") == 2,
+            "both build stages require fresh source checks")
 
 
 def validate_trivy_db_cache_reuse(workflow: str) -> None:
     """Only the first scan restores the Actions cache; later scans reuse the local DB."""
     steps = (
-        "Generate exact edge base SPDX SBOM",
         "Generate exact edge Remote Dev SPDX SBOM",
-        "Scan exact edge base candidate for critical vulnerabilities",
         "Scan exact edge Remote Dev candidate for critical vulnerabilities",
     )
     pin = "uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25"
@@ -240,11 +250,17 @@ def validate_source_recovery_boundary() -> None:
 def main() -> None:
     workflow = WORKFLOW.read_text(encoding="utf-8")
     trigger = workflow.split("\non:\n", 1)[1].split("\npermissions:", 1)[0].strip()
-    require(trigger == "workflow_dispatch:", "only a manual Edge dispatch may start publication")
+    require(trigger == """workflow_dispatch:
+    inputs:
+      critical_review_issue:
+        description: "Optional issue for a live owner decision on this exact build"
+        required: false
+        type: string""", "only a manual Edge dispatch may start publication")
     require_text(workflow, "permissions:\n  contents: read", "read-only workflow default")
     require(workflow.count("packages: write") == 1, "write permission belongs to the publication job")
     require_text(workflow, "persist-credentials: false", "credential-free checkout")
     validate_python_315_publisher_wiring(workflow)
+    validate_internal_base()
     validate_trivy_db_cache_reuse(workflow)
     test_resolver_contract()
     validate_source_recovery_boundary()
