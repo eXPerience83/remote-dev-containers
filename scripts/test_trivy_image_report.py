@@ -265,11 +265,22 @@ def test_expiring_image_admission():
             patch.object(gate, "datetime", wraps=datetime) as clock,
         ):
             clock.now.return_value = now
+            read.return_value = [comment]
+            with patch.object(gate.time, "monotonic", side_effect=[0, 299, 300]):
+                rejected(lambda: run(recheck=False))
+            read.side_effect = gate.TemporaryUnavailable(301)
+            rejected(lambda: run(recheck=False))
+            read.side_effect = None
             read.return_value = [comment, comment]
             rejected(lambda: run(recheck=False))
             outsider = {**comment, "user": {**comment["user"], "id": 0}}
-            read.return_value = [outsider, comment]
-            run(recheck=False)
+            with patch.object(gate.time, "sleep") as pause:
+                read.side_effect = [
+                    TimeoutError(), gate.TemporaryUnavailable(20), [outsider, comment],
+                ]
+                run(recheck=False)
+                assert [call.args for call in pause.call_args_list] == [(15,), (20,)]
+            read.side_effect = None
             read.return_value = comment
             run()
             for changed in ({"candidate": ["sha256:" + "d" * 64, "c" * 64]},

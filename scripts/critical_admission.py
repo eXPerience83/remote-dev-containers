@@ -35,6 +35,12 @@ def decision(comment, digest, now, *, after=None):
     return expires
 
 
+class TemporaryUnavailable(ValueError):
+    def __init__(self, wait):
+        super().__init__("Owner decision temporarily unavailable")
+        self.wait = wait
+
+
 def read_comments(repository, suffix):
     """Read only from the fixed repository. Never execute text from an issue."""
     connection = http.client.HTTPSConnection("api.github.com", timeout=15)
@@ -42,6 +48,12 @@ def read_comments(repository, suffix):
         connection.request("GET", f"/repos/{repository}/issues/{suffix}",
                            headers={"Accept": "application/vnd.github+json", "User-Agent": "image-admission"})
         response = connection.getresponse()
+        if response.status in (403, 429) or 500 <= response.status <= 599:
+            delay = response.getheader("Retry-After")
+            if delay and re.fullmatch(r"[0-9]{1,6}", delay):
+                raise TemporaryUnavailable(max(15, int(delay)))
+            if response.status >= 500 and not delay:
+                raise TemporaryUnavailable(15)
         if response.status != 200:
             raise ValueError("Owner decision unavailable")
         raw = response.read(4 * 1024**2 + 1)
@@ -87,9 +99,19 @@ def approve(repo, workflows, source, images, *, issue, recheck=False):
     requested = datetime.now(timezone.utc).replace(microsecond=0)
     print(f"Review the exact reports for run {run}. For this attempt only, comment on issue #{issue}:")
     print(f"Accept CRITICAL {digest} until YYYY-MM-DDTHH:MM:SSZ because <justification>", flush=True)
+    since = requested.isoformat().replace("+00:00", "Z")
     deadline = time.monotonic() + 300
     while time.monotonic() < deadline:
-        comments = read_comments(repo, f"{issue}/comments?per_page=100&since={requested.isoformat().replace('+00:00', 'Z')}")
+        try:
+            comments = read_comments(repo, f"{issue}/comments?per_page=100&since={since}")
+        except (TemporaryUnavailable, OSError, http.client.HTTPException) as error:
+            wait = error.wait if isinstance(error, TemporaryUnavailable) else 15
+            if wait >= deadline - time.monotonic():
+                break
+            time.sleep(wait)
+            continue
+        if time.monotonic() >= deadline:
+            break
         if not isinstance(comments, list) or len(comments) >= 100:
             raise ValueError("Incomplete owner decision listing")
         matching = [
