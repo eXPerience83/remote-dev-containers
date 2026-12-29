@@ -12,8 +12,8 @@ PIN = "aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25"
 SCANS = (
     ("Generate base image SPDX SBOM", "remote-dev-base:local", "spdx-json", "sbom-base.spdx.json"),
     ("Generate Remote Dev image SPDX SBOM", "remote-dev:local", "spdx-json", "sbom-remote-dev.spdx.json"),
-    ("Scan base image for critical vulnerabilities", "remote-dev-base:local", "json", "trivy-base.json"),
-    ("Scan Remote Dev image for critical vulnerabilities", "remote-dev:local", "json", "trivy-remote-dev.json"),
+    ("Scan base image for high and critical vulnerabilities", "remote-dev-base:local", "json", "trivy-base.json"),
+    ("Scan Remote Dev image for high and critical vulnerabilities", "remote-dev:local", "json", "trivy-remote-dev.json"),
     ("Record before base spdx-json evidence", "remote-dev-base:pr2-before", "spdx-json", "sbom-before-base.spdx.json"),
     ("Record before base json evidence", "remote-dev-base:pr2-before", "json", "trivy-before-base.json"),
     ("Record before runtime spdx-json evidence", "remote-dev:pr2-before", "spdx-json", "sbom-before-runtime.spdx.json"),
@@ -69,16 +69,31 @@ def validate(workflow: str) -> None:
             require("exit-code: '0'" in body, f"optional comparison exit code changed: {name}")
         elif index in (2, 3):
             for setting in ("scanners: vuln", "vuln-type: os,library",
-                            "severity: CRITICAL", 'exit-code: "0"'):
+                            "severity: HIGH,CRITICAL", 'exit-code: "0"'):
                 require(setting in body, f"critical scan setting lost in {name}: {setting}")
         positions.append(workflow.index(f"      - name: {name}\n"))
 
     require(positions == sorted(positions), "Trivy scan order changed")
-    gate = "      - name: Enforce no fixable critical vulnerabilities\n"
+    gate = "      - name: Validate image scans and report findings\n"
     require(workflow.count(gate) == 1, "missing or duplicate critical vulnerability gate")
     require(positions[-1] < workflow.index(gate), "security gate must follow all scans")
-    require("python3 scripts/validate-trivy-image-report.py" in steps["Enforce no fixable critical vulnerabilities"],
-            "fixable critical vulnerability gate removed")
+    scan = steps["Validate image scans and report findings"]
+    require(scan.count("python3 scripts/validate-trivy-image-report.py") == 2
+            and scan.count("--report-only --expect-image") == 2
+            and scan.count("--expect-local-id") == 2 and "--publication" not in scan,
+            "both local scans must validate their exact IDs and report findings")
+    promotion = (ROOT / "scripts/promote-publication-indexes.sh").read_text(
+        encoding="utf-8")
+    require(promotion.count("--publication --expect-image remote-dev:local") == 1
+            and "--recheck" in promotion and "--report-only" not in promotion,
+            "promotion must recheck the same Runtime report before writing")
+    for publisher in ("publish-edge-amd64.yml", "release-stable-amd64.yml"):
+        text = (WORKFLOW.parent / publisher).read_text(encoding="utf-8")
+        require(text.count("--publication --expect-image remote-dev:local") == 1
+                and "bash scripts/promote-publication-indexes.sh" in text
+                and "--report-only" not in text
+                and text.count("severity: HIGH,CRITICAL") == 1,
+                f"strict publication gate lost in {publisher}")
     require("sbom-base.spdx.json" in steps["Upload security and SBOM reports"]
             and "trivy-remote-dev.json" in steps["Upload security and SBOM reports"],
             "security artifacts must still be uploaded")

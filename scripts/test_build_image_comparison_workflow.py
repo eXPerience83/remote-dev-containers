@@ -22,9 +22,9 @@ MANDATORY = (
     'Build and smoke test', 'Reproduce publisher mise isolation fixture',
     'Verify canonical and legacy local aliases', 'Verify bundled notices',
     'Generate base image SPDX SBOM', 'Generate Remote Dev image SPDX SBOM',
-    'Scan base image for critical vulnerabilities',
-    'Scan Remote Dev image for critical vulnerabilities',
-    'Enforce no fixable critical vulnerabilities',
+    'Scan base image for high and critical vulnerabilities',
+    'Scan Remote Dev image for high and critical vulnerabilities',
+    'Validate image scans and report findings',
 )
 
 
@@ -75,7 +75,7 @@ def validate(text):
     for name in MANDATORY:
         assert condition(blocks[name]) == FULL_BUILD, 'incorrect full-build guard: ' + name
     assert condition(blocks['Upload security and SBOM reports']) == 'always() && ' + FULL_BUILD
-    assert "fetch-depth: ${{ " + GUARD + " && '0' || github.event_name == 'pull_request' && '2' || '1' }}" in text
+    assert "fetch-depth: ${{ " + GUARD + " && '0' || github.event_name != 'workflow_dispatch' && '2' || '1' }}" in text
     assert 'run: bash scripts/measure-tooling-image-delta.sh' in blocks[COMPARISON[0]]
     expected = (
         ('remote-dev-base:pr2-before', 'spdx-json', 'sbom-before-base.spdx.json'),

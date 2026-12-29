@@ -8,9 +8,7 @@ import sys
 import tempfile
 
 PROMOTE = Path(__file__).resolve().with_name("promote-publication-indexes.sh")
-BASE = "ghcr.io/experience83/remote-dev-base"
 RUNTIME = "ghcr.io/experience83/remote-dev"
-BASE_DIGEST = "sha256:" + "a" * 64
 RUNTIME_DIGEST = "sha256:" + "b" * 64
 SHA = "c" * 40
 VERSION = "v0.3.0"
@@ -79,19 +77,19 @@ else:
 
 
 def main() -> None:
-    for channel, identifier, base_tags, runtime_tags in (
-        ("edge", SHA, ["edge-amd64", "sha-" + SHA], ["edge", "edge-amd64", "sha-" + SHA]),
-        ("stable", VERSION, [VERSION, "stable-amd64"], [VERSION, "stable", "stable-amd64", "latest"]),
+    for channel, identifier, runtime_tags in (
+        ("edge", SHA, ["edge", "edge-amd64", "sha-" + SHA]),
+        ("stable", VERSION, [VERSION, "stable", "stable-amd64", "latest"]),
     ):
-        base_targets = [f"{BASE}:{tag}" for tag in base_tags]
         runtime_targets = [f"{RUNTIME}:{tag}" for tag in runtime_tags]
-        readbacks = dict.fromkeys(base_targets, BASE_DIGEST) | dict.fromkeys(runtime_targets, RUNTIME_DIGEST)
+        readbacks = dict.fromkeys(runtime_targets, RUNTIME_DIGEST)
         primary = "sha-" + SHA if channel == "edge" else VERSION
-        versions = [f"{BASE}:{primary}", f"{RUNTIME}:{primary}"]
-        first = [f"{BASE}:index-sha256-{BASE_DIGEST[7:]}", f"{RUNTIME}:index-sha256-{RUNTIME_DIGEST[7:]}"]
-        readbacks.update(zip(first, (BASE_DIGEST, RUNTIME_DIGEST)))
-        failures = ["", "local", "push", "runtime-push", "write", "runtime-write", "metadata",
-                    *base_targets, *runtime_targets, *first, "version-write"]
+        versions = [f"{RUNTIME}:{primary}"]
+        first = [f"{RUNTIME}:index-sha256-{RUNTIME_DIGEST[7:]}"]
+        readbacks[first[0]] = RUNTIME_DIGEST
+        failures = ["", "local", "push", "write", "metadata",
+                    *(f"expired-{i}" for i in range(1, len(runtime_targets) + 2)),
+                    *runtime_targets, *first, "version-write"]
         if channel == "edge":
             failures.append("content-conflict")
         for failure in failures:
@@ -100,12 +98,23 @@ def main() -> None:
                 stub = root / "docker"
                 stub.write_text("#!" + sys.executable + "\n" + STUB, encoding="utf-8")
                 stub.chmod(0o755)
-                base_ref = f"{BASE}@{BASE_DIGEST}"
+                python = root / "python3"
+                python.write_text("""#!/bin/bash
+set -euo pipefail
+if [[ "$1" != */validate-trivy-image-report.py ]]; then
+  exec "$REAL_PYTHON" "$@"
+fi
+[[ "$*" == *" --expect-local-id $EXPECTED --expect-ubuntu 26.04 --recheck" ]]
+echo check >> checks
+[[ "$FAIL" != "expired-$(wc -l < checks)" ]]
+""", encoding="utf-8")
+                python.chmod(0o755)
                 runtime_ref = f"{RUNTIME}@{RUNTIME_DIGEST}"
                 result = subprocess.run(
-                    ["bash", str(PROMOTE), channel, base_ref, runtime_ref, identifier],
+                    ["bash", str(PROMOTE), channel, runtime_ref, identifier],
                     cwd=root, capture_output=True, text=True, timeout=15,
                     env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}",
+                         "REAL_PYTHON": sys.executable, "EXPECTED": RUNTIME_DIGEST, "UBUNTU_VERSION": "26.04",
                          "GITHUB_SHA": SHA, "FAIL": failure, "READBACKS": json.dumps(readbacks)},
                 )
                 assert (result.returncode == 0) == (not failure), (channel, failure, result.stderr)
@@ -115,17 +124,23 @@ def main() -> None:
                     assert not (root / "calls.jsonl").exists()
                     continue
                 local = [json.loads(line) for line in (root / "local.jsonl").read_text().splitlines()]
+                assert "remote-dev-base" not in str(local)
                 pushes = [call[1] for call in local if call[0] == "push"]
+                if failure.startswith("expired-"):
+                    blocked = int(failure[-1])
+                    assert len((root / "checks").read_text().splitlines()) == blocked
+                    assert pushes == (first if blocked > 1 else [])
+                    calls = root / "calls.jsonl"
+                    if blocked == 1:
+                        assert not calls.exists()
+                    else:
+                        assert sum(json.loads(line)[0] == "create" for line in calls.read_text().splitlines()) == blocked - 2
+                    continue
                 if failure in ("local", "push"):
                     assert pushes == ([] if failure == "local" else first[:1])
                     assert not (root / "calls.jsonl").exists()
                     continue
                 calls = [json.loads(line) for line in (root / "calls.jsonl").read_text().splitlines()]
-                if failure == "runtime-push":
-                    assert pushes == first and [call[1] for call in calls] == first[:1]
-                    assert f"Verified {first[0]} at {BASE_DIGEST}" in result.stdout
-                    assert "Promoting" not in result.stdout
-                    continue
                 if failure == first[0]:
                     assert pushes == first[:1]
                     assert [call[1] for call in calls] == first[:1]
@@ -133,7 +148,7 @@ def main() -> None:
                 assert pushes == first, (channel, failure, pushes, result.stderr)
                 expected = [("inspect", target, []) for target in first]
                 if failure not in first:
-                    for ref, version in zip((base_ref, runtime_ref), versions):
+                    for ref, version in zip((runtime_ref,), versions):
                         expected.append(("create", ref, [version]))
                         if failure == "version-write" and ref == runtime_ref:
                             break
@@ -141,10 +156,12 @@ def main() -> None:
                         if failure == version:
                             break
                 if failure not in first and failure not in versions and failure != "version-write":
-                    for ref, targets, initial in ((base_ref, base_targets, versions[0]),
-                                                  (runtime_ref, runtime_targets, versions[1])):
+                    for ref, targets, initial in ((runtime_ref, runtime_targets, versions[0]),):
                         aliases = [target for target in targets if target != initial]
-                        expected.append(("create", ref, aliases))
+                        for alias in aliases:
+                            expected.append(("create", ref, [alias]))
+                            if failure in ("write", "metadata", "runtime-write"):
+                                break
                         if failure in ("write", "metadata") or (failure == "runtime-write" and ref == runtime_ref):
                             break
                         for target in [initial, *aliases]:

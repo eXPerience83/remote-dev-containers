@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if (( $# != 4 )); then
-  echo "Usage: $0 <base-index-digest> <runtime-index-digest> <source-sha> <edge-version|vMAJOR.MINOR.PATCH>" >&2
+if (( $# != 3 )); then
+  echo "Usage: $0 <runtime-index-digest> <source-sha> <edge-version|vMAJOR.MINOR.PATCH>" >&2
   exit 2
 fi
 
-base_ref=remote-dev-base:local
 runtime_ref=remote-dev:local
-expected_revision="$3"
-expected_version="$4"
+runtime_image_id="$1"
+expected_revision="$2"
+expected_version="$3"
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 
 fail() {
@@ -17,11 +17,8 @@ fail() {
   exit 1
 }
 
-for index in "$1" "$2"; do
-  [[ "$index" =~ ^sha256:[0-9a-f]{64}$ ]] || fail "invalid publication index"
-done
-[[ "$(docker image inspect "$base_ref" --format '{{.Id}}')" == "$1" ]] || fail "local base index differs"
-[[ "$(docker image inspect "$runtime_ref" --format '{{.Id}}')" == "$2" ]] || fail "local runtime index differs"
+[[ "$runtime_image_id" =~ ^sha256:[0-9a-f]{64}$ ]] || fail "invalid publication index"
+[[ "$(docker image inspect "$runtime_ref" --format '{{.Id}}')" == "$runtime_image_id" ]] || fail "local runtime index differs"
 [[ "$expected_revision" =~ ^[0-9a-f]{40}$ ]] \
   || fail "expected source revision must be a full lowercase Git SHA"
 # Historical filename retained for existing Edge fixtures; this verifier also
@@ -37,14 +34,6 @@ else
 fi
 
 export REMOTE_DEV_SOURCE_GUIDE="https://github.com/eXPerience83/remote-dev-containers/blob/$expected_revision/third_party/README.md#obtaining-third-party-source-files"
-runtime_image_id="$2"
-# Keep the Base prefix and the exact runtime together even when using a local tag.
-base_layers="$(docker image inspect "$base_ref" --format '{{json .RootFS.Layers}}')"
-runtime_layers="$(docker image inspect "$runtime_ref" --format '{{json .RootFS.Layers}}')"
-jq -en --argjson base "$base_layers" --argjson runtime "$runtime_layers" \
-  '($base | length) > 0 and ($runtime | length) > ($base | length) and $runtime[:($base | length)] == $base' \
-  >/dev/null || fail "Runtime does not inherit the validated Base layers"
-
 assert_label() {
   local ref="$1"
   local key="$2"
@@ -56,17 +45,13 @@ assert_label() {
     || fail "$ref label $key is '$actual', expected '$expected'"
 }
 
-for ref in "$base_ref" "$runtime_ref"; do
-  platform="$(docker image inspect "$ref" --format '{{.Os}}/{{.Architecture}}')" \
-    || fail "could not inspect platform on $ref"
-  [[ "$platform" == linux/amd64 ]] \
-    || fail "$ref platform is '$platform', expected 'linux/amd64'"
-  assert_label "$ref" org.opencontainers.image.source "https://github.com/eXPerience83/remote-dev-containers"
-  assert_label "$ref" org.opencontainers.image.revision "$expected_revision"
-  assert_label "$ref" org.opencontainers.image.documentation "$REMOTE_DEV_SOURCE_GUIDE"
-  assert_label "$ref" org.opencontainers.image.version "$expected_version"
-  assert_label "$ref" io.github.experience83.remote-dev.channel "$expected_channel"
-done
+platform="$(docker image inspect "$runtime_ref" --format '{{.Os}}/{{.Architecture}}')"
+[[ "$platform" == linux/amd64 ]] || fail "unexpected runtime platform"
+assert_label "$runtime_ref" org.opencontainers.image.source "https://github.com/eXPerience83/remote-dev-containers"
+assert_label "$runtime_ref" org.opencontainers.image.revision "$expected_revision"
+assert_label "$runtime_ref" org.opencontainers.image.documentation "$REMOTE_DEV_SOURCE_GUIDE"
+assert_label "$runtime_ref" org.opencontainers.image.version "$expected_version"
+assert_label "$runtime_ref" io.github.experience83.remote-dev.channel "$expected_channel"
 
 candidate_startup_metadata() {
   echo "Exact candidate startup config (safe fields only):" >&2
@@ -207,9 +192,6 @@ candidate_startup_metadata
 strict_launcher_preflight \
   || fail "strict launcher candidate preflight failed"
 
-# Bundled notices must validate on the exact runnable manifests that may be reached
-# through the validated local publication indexes.
-docker run --rm --pull=never --entrypoint remote-dev-notices "$base_ref" --check
 docker run --rm --pull=never --entrypoint remote-dev-notices "$runtime_ref" --check
 
 bash "$root/scripts/run-runtime-publication-probes.sh" \

@@ -31,7 +31,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: ${{ github.event_name == 'workflow_dispatch' && inputs.compare_images == true && '0' || github.event_name == 'pull_request' && '2' || '1' }}
+          # PR merge commits and main squash commits both need the previous tree.
+          fetch-depth: ${{ github.event_name == 'workflow_dispatch' && inputs.compare_images == true && '0' || github.event_name != 'workflow_dispatch' && '2' || '1' }}
 
       - name: Select validation scope
         id: scope
@@ -434,7 +435,7 @@ jobs:
           fi
           python3 scripts/check-ubuntu-source-archive.py ubuntu-sources-base.json ubuntu-sources-remote-dev.json --output ubuntu-source-archive-comparison.json --image-ref remote-dev-base:local --image-ref remote-dev:local "${delta[@]}"
 
-      - name: Scan base image for critical vulnerabilities
+      - name: Scan base image for high and critical vulnerabilities
         if: steps.scope.outputs.scope != 'documentation-only'
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -445,10 +446,10 @@ jobs:
           cache: false
           scanners: vuln
           vuln-type: os,library
-          severity: CRITICAL
+          severity: HIGH,CRITICAL
           exit-code: "0"
 
-      - name: Scan Remote Dev image for critical vulnerabilities
+      - name: Scan Remote Dev image for high and critical vulnerabilities
         if: steps.scope.outputs.scope != 'documentation-only'
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -459,7 +460,7 @@ jobs:
           cache: false
           scanners: vuln
           vuln-type: os,library
-          severity: CRITICAL
+          severity: HIGH,CRITICAL
           exit-code: "0"
 
       - name: Record before base spdx-json evidence
@@ -537,7 +538,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-      - name: Enforce no fixable critical vulnerabilities
+      - name: Validate image scans and report findings
         id: image_gate
         if: steps.scope.outputs.scope != 'documentation-only'
         env:
@@ -547,9 +548,9 @@ jobs:
           set -euo pipefail
           source versions.env
           python3 scripts/validate-trivy-image-report.py trivy-base.json \
-            --expect-image remote-dev-base:local --expect-local-id "$BASE_IMAGE_ID" --expect-ubuntu "$UBUNTU_VERSION"
+            --report-only --expect-image remote-dev-base:local --expect-local-id "$BASE_IMAGE_ID" --expect-ubuntu "$UBUNTU_VERSION"
           python3 scripts/validate-trivy-image-report.py trivy-remote-dev.json \
-            --expect-image remote-dev:local --expect-local-id "$RUNTIME_IMAGE_ID" --expect-ubuntu "$UBUNTU_VERSION"
+            --report-only --expect-image remote-dev:local --expect-local-id "$RUNTIME_IMAGE_ID" --expect-ubuntu "$UBUNTU_VERSION"
 
       - name: Confirm validation completed
         env:
