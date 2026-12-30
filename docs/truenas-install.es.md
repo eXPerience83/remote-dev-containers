@@ -98,14 +98,14 @@ Usa **`$SETUP/compose/truenas.yml`**, descargado del mismo `REV` que la imagen y
 SOURCE_COMPOSE="$SETUP/compose/truenas.yml"
 PINNED_COMPOSE="$SETUP/truenas-pinned.yml"
 [[ -f "$SOURCE_COMPOSE" ]] || { echo 'Falta el YAML Compose de origen' >&2; exit 1; }
-[[ "$(head -n 1 "$SOURCE_COMPOSE")" == 'x-remote-dev-image: &remote-dev-image '* ]] || {
+[[ "$PINNED_IMAGE" =~ ^ghcr\.io/experience83/remote-dev@sha256:[0-9a-f]{64}$ &&
+   "$(grep -c '^x-remote-dev-image:' "$SOURCE_COMPOSE")" == 1 &&
+   "$(grep -c '^x-remote-dev-image: &remote-dev-image ' "$SOURCE_COMPOSE")" == 1 ]] || {
   echo 'Ancla de imagen Compose inesperada; inspecciona la plantilla' >&2
   exit 1
 }
-{
-  printf 'x-remote-dev-image: &remote-dev-image %s\n' "$PINNED_IMAGE"
-  tail -n +2 "$SOURCE_COMPOSE"
-} > "$PINNED_COMPOSE"
+sed "s|^x-remote-dev-image: &remote-dev-image .*|x-remote-dev-image: \\&remote-dev-image $PINNED_IMAGE|" \
+  "$SOURCE_COMPOSE" > "$PINNED_COMPOSE"
 echo "Edita y pega este YAML fijado para Custom App: $PINNED_COMPOSE"
 ~~~
 
