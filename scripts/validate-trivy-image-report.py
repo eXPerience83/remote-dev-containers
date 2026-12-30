@@ -192,10 +192,12 @@ def validate(report: object, expected_image: str | None = None,
 
 
 def warn_findings(image, report, fixable, unfixed):
-    high = sum(v["Severity"] == "HIGH" for row in report["Results"] for v in row.get("Vulnerabilities", []))
+    high = [v for row in report["Results"] for v in row.get("Vulnerabilities", []) if v["Severity"] == "HIGH"]
     if high or fixable or unfixed:
-        print(f"::warning::Image vulnerability review needed for {image}. HIGH={high}, "
-              f"CRITICAL={fixable + unfixed}, fixable CRITICAL={fixable}. See the exact scan artifact.")
+        high_fixed = sum(bool((v.get("FixedVersion") or "").strip()) for v in high)
+        print(f"::warning::Image vulnerability review needed for {image}. HIGH={len(high)}, "
+              f"CRITICAL={fixable + unfixed}, fixable HIGH={high_fixed}, fixable CRITICAL={fixable}. "
+              "See the exact scan artifact for affected versions and fixes.")
 
 
 def main() -> int:
