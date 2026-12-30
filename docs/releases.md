@@ -237,9 +237,9 @@ validate the new wheel hashes before releasing. CRITICAL findings block promotio
 exception covers the exact digests and reports.
 
 If CRITICAL findings require an exception, the publisher opens **CRITICAL
-review decision** automatically. In **Review deployments**, choose
-`critical-review-publication` and approve with the comment empty, or reject.
-Review the exact candidate and evidence in the auxiliary workflow. A decision
+review decision** automatically. Review the exact candidate and evidence in
+the auxiliary workflow. Then open **Review deployments**, choose
+`critical-review-publication` and approve with the comment empty, or reject. A decision
 expires after 15 minutes. A valid approval gives the original job five minutes
 to finish promotion, with a fresh check before every registry write. An
 interruption requires reconciliation of any writes already completed.

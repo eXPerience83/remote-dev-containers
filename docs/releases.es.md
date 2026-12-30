@@ -247,9 +247,10 @@ validar los nuevos hashes antes de publicar. Los hallazgos CRITICAL bloquean la 
 vigente para los informes y digests exactos.
 
 Si los hallazgos CRITICAL requieren una excepción, el publicador inicia
-**CRITICAL review decision** automáticamente. En **Review deployments**, elige
-`critical-review-publication` y aprueba con el comentario vacío, o rechaza.
-Revisa el candidato exacto y sus evidencias en el workflow auxiliar. El plazo
+**CRITICAL review decision** automáticamente. Revisa el candidato exacto y
+sus evidencias en el workflow auxiliar. Después, en **Review deployments**,
+elige `critical-review-publication` y aprueba con el comentario vacío, o
+rechaza. El plazo
 de decisión es de 15 minutos. Una aprobación válida da al original cinco
 minutos para promocionar, con una comprobación antes de cada escritura en el
 registro. Si se interrumpe, concilia las escrituras ya realizadas.
