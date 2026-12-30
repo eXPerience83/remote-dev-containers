@@ -157,13 +157,22 @@ def dispatch(api, request, markdown):
     return number
 
 
-def review_run(api, request, number):
+class ReviewTitlePending(ValueError):
+    """The exact dispatched run is queued and its title may still be initializing."""
+
+
+def review_run(api, request, number, *, allow_title_lag=False):
     scope = request["scope"]
     run = api.request("GET", f"actions/runs/{number}")
     run_identity(run, number, scope["sha"], REVIEW, BOT)
-    require(run["display_title"] == f"CRITICAL pilot / {scope['run']} / {fingerprint(request)}"
-            and request["requested_at"] <= timestamp(run["created_at"]) < request["decision_deadline"],
-            "Review run is unrelated or outside the decision window")
+    require(request["requested_at"] <= timestamp(run["created_at"]) < request["decision_deadline"],
+            "Review run was created outside the decision window")
+    title = run["display_title"]
+    if title != f"CRITICAL pilot / {scope['run']} / {fingerprint(request)}":
+        if (allow_title_lag and title == "CRITICAL pilot decision (synthetic)"
+                and run["status"] == "queued" and run["conclusion"] is None):
+            raise ReviewTitlePending("Queued review run title does not yet match the request")
+        raise ValueError("Review run title does not match the request")
     return run
 
 
@@ -195,8 +204,16 @@ def await_review(api, request, number, protection, *, now=time.time, sleep=time.
     def remaining():
         return min(deadline - now(), elapsed_deadline - time.monotonic())
 
+    first_read = True
     while remaining() > 0:
-        run = review_run(api, request, number)
+        try:
+            run = review_run(api, request, number, allow_title_lag=first_read)
+        except ReviewTitlePending as error:
+            print(f"{error}. Rechecking the dispatched run once.", flush=True)
+            first_read = False
+            sleep(max(0, min(5, remaining())))
+            continue
+        first_read = False
         if run["status"] == "completed":
             conclusion = run["conclusion"]
             require(conclusion in ("success", "failure"), f"Review ended with {conclusion}")

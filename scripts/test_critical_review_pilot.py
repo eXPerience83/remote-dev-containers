@@ -299,6 +299,73 @@ class ReviewTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "decision window expired"):
             pilot.await_review(api, request, CHILD, protection, now=lambda: next(readings))
 
+    def test_queued_title_projection_gets_one_bounded_retry(self):
+        request, api = self.prepare()
+        protection = pilot.environment(api)
+        exact_title = api.child["display_title"]
+        api.child.update(status="queued", conclusion=None, display_title="CRITICAL pilot decision (synthetic)")
+        clock = [request["requested_at"]]
+        sleeps = []
+
+        def advance(seconds):
+            self.assertNotIn(("GET", f"actions/runs/{CHILD}/approvals"), api.calls)
+            clock[0] += seconds
+            sleeps.append(seconds)
+            api.child.update(status="completed", conclusion="success", display_title=exact_title)
+
+        receipt = pilot.await_review(api, request, CHILD, protection, now=lambda: clock[0], sleep=advance)
+        self.assertEqual(sleeps, [5])
+        self.assertEqual(receipt["review_run"], CHILD)
+
+    def test_persistent_mismatch_and_completed_mismatch_never_reach_approval(self):
+        request, api = self.prepare()
+        protection = pilot.environment(api)
+        api.child.update(status="queued", conclusion=None, display_title="Wrong request")
+        with self.assertRaisesRegex(ValueError, "title does not match"):
+            pilot.await_review(api, request, CHILD, protection, sleep=self.fail)
+        api.child["display_title"] = "CRITICAL pilot decision (synthetic)"
+        clock = [request["requested_at"]]
+        sleeps = []
+
+        def advance(seconds):
+            clock[0] += seconds
+            sleeps.append(seconds)
+
+        with self.assertRaisesRegex(ValueError, "title does not match"):
+            pilot.await_review(api, request, CHILD, protection, now=lambda: clock[0], sleep=advance)
+        self.assertEqual(sleeps, [5])
+        api.child.update(status="completed", conclusion="success")
+        with self.assertRaisesRegex(ValueError, "title does not match"):
+            pilot.await_review(api, request, CHILD, protection, sleep=self.fail)
+        self.assertNotIn(("GET", f"actions/runs/{CHILD}/approvals"), api.calls)
+
+    def test_title_retry_preserves_identity_and_decision_deadline(self):
+        request, api = self.prepare()
+        protection = pilot.environment(api)
+        api.child.update(status="queued", conclusion=None, display_title="CRITICAL pilot decision (synthetic)")
+        actor = api.child["actor"]
+        api.child["actor"] = dict(actor, id=1)
+        with self.assertRaisesRegex(ValueError, "identity or actor changed"):
+            pilot.await_review(api, request, CHILD, protection, sleep=self.fail)
+        api.child["actor"] = actor
+        creation = api.child["created_at"]
+        api.child["created_at"] = pilot.utc(request["requested_at"] - 1)
+        with self.assertRaisesRegex(ValueError, "created outside"):
+            pilot.await_review(api, request, CHILD, protection, sleep=self.fail)
+        api.child["created_at"] = creation
+        clock = [request["decision_deadline"] - 2]
+        sleeps = []
+
+        def advance(seconds):
+            sleeps.append(seconds)
+            clock[0] = request["decision_deadline"]
+
+        with self.assertRaisesRegex(ValueError, "decision window expired"):
+            pilot.await_review(api, request, CHILD, protection, now=lambda: clock[0], sleep=advance)
+        self.assertAlmostEqual(sum(sleeps), 2, places=2)
+        self.assertTrue(all(seconds <= 2 for seconds in sleeps))
+        self.assertNotIn(("GET", f"actions/runs/{CHILD}/approvals"), api.calls)
+
     def test_pending_expiration_and_cleanup_exact_run_only(self):
         request, api = self.prepare()
         protection = pilot.environment(api)
