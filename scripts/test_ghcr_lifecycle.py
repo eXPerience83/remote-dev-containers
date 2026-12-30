@@ -402,11 +402,13 @@ class GhcrLifecycleTests(unittest.TestCase):
     def test_stable_and_beta_protected_regardless_of_age(self):
         d_stable = digest("stable-old")
         d_beta = digest("beta-old")
+        d_oci_beta = digest("beta-oci-only")
         d_forged = digest("forged-v9")
         inventories = {
             "remote-dev": {
                 d_stable: make_rec(1, d_stable, ["v0.2.0"], "2024-01-01T00:00:00Z"),
                 d_beta: make_rec(2, d_beta, ["v0.3.0-beta.1"], "2024-02-01T00:00:00Z"),
+                d_oci_beta: make_rec(4, d_oci_beta, ["v0.5.0-beta.2"], "2024-02-01T00:00:00Z"),
                 d_forged: make_rec(3, d_forged, ["v9.9.9"], "2024-03-01T00:00:00Z"),
             },
             "remote-dev-base": {},
@@ -415,6 +417,7 @@ class GhcrLifecycleTests(unittest.TestCase):
             "remote-dev": {
                 d_stable: img_manifest([digest("l1")]),
                 d_beta: img_manifest([digest("l2")]),
+                d_oci_beta: img_manifest([digest("l4")]),
                 d_forged: img_manifest([digest("l3")]),
             },
             "remote-dev-base": {},
@@ -430,6 +433,8 @@ class GhcrLifecycleTests(unittest.TestCase):
         self.assertEqual(res[d_stable]["reason"], "stable-release")
         self.assertEqual(res[d_beta]["status"], lc.PROTECTED)
         self.assertEqual(res[d_beta]["reason"], "beta-release")
+        self.assertEqual(res[d_oci_beta]["status"], lc.PROTECTED)
+        self.assertEqual(res[d_oci_beta]["reason"], "version-tag")
         self.assertEqual(res[d_forged]["status"], lc.PROTECTED)
         self.assertEqual(res[d_forged]["reason"], "version-tag")
 

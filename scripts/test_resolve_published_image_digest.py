@@ -88,16 +88,18 @@ class ResolveDigestTests(unittest.TestCase):
         self.assertEqual(completed.returncode, 2)
         self.assertIn("unsupported published image repository", completed.stderr)
 
-    def test_stable_uses_the_same_immutable_digest_check(self) -> None:
+    def test_release_channels_use_the_same_immutable_digest_check(self) -> None:
         expected = f"{RUNTIME}@sha256:" + "f" * 64
-        completed = self.run_resolver(RUNTIME, "stable-amd64", [expected])
-        self.assertEqual(completed.returncode, 0, completed.stderr)
-        self.assertEqual(completed.stdout.strip(), expected)
+        for tag in ("stable-amd64", "beta-amd64"):
+            with self.subTest(tag=tag):
+                completed = self.run_resolver(RUNTIME, tag, [expected])
+                self.assertEqual(completed.returncode, 0, completed.stderr)
+                self.assertEqual(completed.stdout.strip(), expected)
 
     def test_other_channels_are_rejected(self) -> None:
-        for tag in ("latest", "stable", "beta-amd64"):
-            with self.subTest(tag=tag):
-                completed = self.run_resolver(RUNTIME, tag, [])
+        for repository, tag in ((RUNTIME, "latest"), (RUNTIME, "stable"), (BASE, "beta-amd64")):
+            with self.subTest(tag=tag, repository=repository):
+                completed = self.run_resolver(repository, tag, [])
                 self.assertEqual(completed.returncode, 2)
                 self.assertIn("unsupported published channel", completed.stderr)
 

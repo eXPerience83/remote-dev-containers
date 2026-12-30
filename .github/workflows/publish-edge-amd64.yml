@@ -2,6 +2,14 @@ name: Publish edge AMD64
 
 on:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      beta_number:
+        type: string
+        required: true
+      beta_dry_run:
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -52,12 +60,27 @@ jobs:
 
       - name: Resolve image metadata
         id: metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BETA_NUMBER: ${{ inputs.beta_number }}
         run: |
+          set -euo pipefail
           source versions.env
-          build_date="$(date -u +%F)"
-          project_version="$(python3 scripts/format-edge-build-identity.py \
-            --date "$build_date" \
-            --source-revision "$GITHUB_SHA")"
+          case "$GITHUB_WORKFLOW_REF" in
+            "$GITHUB_REPOSITORY/.github/workflows/publish-edge-amd64.yml@refs/heads/main")
+              test -z "$BETA_NUMBER"
+              channel=edge
+              build_date="$(date -u +%F)"
+              project_version="$(python3 scripts/format-edge-build-identity.py \
+                --date "$build_date" --source-revision "$GITHUB_SHA")"
+              ;;
+            "$GITHUB_REPOSITORY/.github/workflows/publish-beta-amd64.yml@refs/heads/main")
+              channel=beta
+              project_version="$(python3 scripts/beta-publication-policy.py preflight "$BETA_NUMBER")"
+              ;;
+            *) exit 1 ;;
+          esac
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
           echo "namespace=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
           echo "project_version=$project_version" >> "$GITHUB_OUTPUT"
           echo "ubuntu_version=$UBUNTU_VERSION" >> "$GITHUB_OUTPUT"
@@ -124,14 +147,14 @@ jobs:
             CODEX_AMD64_SHA256=${{ steps.metadata.outputs.codex_amd64_sha256 }}
             CODEX_ARM64_SHA256=${{ steps.metadata.outputs.codex_arm64_sha256 }}
             PROJECT_VERSION=${{ steps.metadata.outputs.project_version }}
-            PROJECT_CHANNEL=edge
+            PROJECT_CHANNEL=${{ steps.metadata.outputs.channel }}
             SOURCE_REVISION=${{ github.sha }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.documentation=https://github.com/eXPerience83/remote-dev-containers/blob/${{ github.sha }}/third_party/README.md#obtaining-third-party-source-files
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.version=${{ steps.metadata.outputs.project_version }}
-            io.github.experience83.remote-dev.channel=edge
+            io.github.experience83.remote-dev.channel=${{ steps.metadata.outputs.channel }}
           annotations: |
             index:org.opencontainers.image.description=Remote Dev - sources and notices: https://github.com/eXPerience83/remote-dev-containers/blob/${{ github.sha }}/third_party/README.md#obtaining-third-party-source-files
           provenance: mode=max
@@ -208,7 +231,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: edge-publication-reports-${{ github.run_attempt }}
+          name: ${{ steps.metadata.outputs.channel }}-publication-reports-${{ github.run_attempt }}
           path: |
             sbom-publish-remote-dev.spdx.json
             ubuntu-sources-remote-dev.json
@@ -218,40 +241,57 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-      - name: Enforce critical vulnerability admission before export
+      - name: Validate Beta dry-run vulnerability report
+        if: steps.metadata.outputs.channel == 'beta' && inputs.beta_dry_run == true
         env:
-          GH_TOKEN: ${{  github.token }}
-          REMOTE_DEV_DIGEST: ${{  steps.runtime.outputs.digest }}
-          UBUNTU_VERSION: ${{  steps.metadata.outputs.ubuntu_version }}
+          REMOTE_DEV_DIGEST: ${{ steps.runtime.outputs.digest }}
+          UBUNTU_VERSION: ${{ steps.metadata.outputs.ubuntu_version }}
         run: |
           set -euo pipefail
-          python3 scripts/review-publication-critical.py gate edge "$REMOTE_DEV_DIGEST" "$UBUNTU_VERSION"
+          python3 scripts/validate-trivy-image-report.py trivy-publish-remote-dev.json \
+            --report-only --expect-image remote-dev:local --expect-local-id "$REMOTE_DEV_DIGEST" --expect-ubuntu "$UBUNTU_VERSION"
+
+      - name: Enforce critical vulnerability admission before export
+        if: inputs.beta_dry_run != true
+        env:
+          PUBLICATION_CHANNEL: ${{ steps.metadata.outputs.channel }}
+          GH_TOKEN: ${{ github.token }}
+          REMOTE_DEV_DIGEST: ${{ steps.runtime.outputs.digest }}
+          UBUNTU_VERSION: ${{ steps.metadata.outputs.ubuntu_version }}
+        run: |
+          set -euo pipefail
+          python3 scripts/review-publication-critical.py gate "$PUBLICATION_CHANNEL" "$REMOTE_DEV_DIGEST" "$UBUNTU_VERSION"
 
       - name: Cancel the pending native review if cancelled
-        if: cancelled()
+        if: cancelled() && steps.metadata.outputs.channel != ''
         env:
-          GH_TOKEN: ${{  github.token }}
-          REMOTE_DEV_DIGEST: ${{  steps.runtime.outputs.digest }}
-          UBUNTU_VERSION: ${{  steps.metadata.outputs.ubuntu_version }}
-        run: python3 scripts/review-publication-critical.py cancel edge "$REMOTE_DEV_DIGEST" "$UBUNTU_VERSION"
+          PUBLICATION_CHANNEL: ${{ steps.metadata.outputs.channel }}
+          GH_TOKEN: ${{ github.token }}
+          REMOTE_DEV_DIGEST: ${{ steps.runtime.outputs.digest }}
+          UBUNTU_VERSION: ${{ steps.metadata.outputs.ubuntu_version }}
+        run: python3 scripts/review-publication-critical.py cancel "$PUBLICATION_CHANNEL" "$REMOTE_DEV_DIGEST" "$UBUNTU_VERSION"
 
       - name: Upload native review evidence
-        if: ${{  !cancelled() }}
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: edge-critical-review-${{  github.run_attempt }}
-          path: ${{  runner.temp }}/publication-critical-review/
+          name: ${{ steps.metadata.outputs.channel }}-critical-review-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/publication-critical-review/
           if-no-files-found: ignore
           retention-days: 14
 
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        if: inputs.beta_dry_run != true
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Promote one scanned and smoke-tested digest to canonical edge tags
+      - name: Promote one scanned and smoke-tested digest to its channel tags
+        if: inputs.beta_dry_run != true
         env:
+          PUBLICATION_CHANNEL: ${{ steps.metadata.outputs.channel }}
+          PROJECT_VERSION: ${{ steps.metadata.outputs.project_version }}
           UBUNTU_VERSION: ${{ steps.metadata.outputs.ubuntu_version }}
           GH_TOKEN: ${{ github.token }}
           NAMESPACE: ${{ steps.metadata.outputs.namespace }}
@@ -260,12 +300,18 @@ jobs:
           set -euo pipefail
           jq -e '.status == "matched"' ubuntu-source-archive-comparison.json >/dev/null
           test "$(gh api "repos/${GITHUB_REPOSITORY}/branches/main" --jq '.commit.sha')" = "$GITHUB_SHA"
-          bash scripts/promote-publication-indexes.sh edge \
-            "ghcr.io/${NAMESPACE}/remote-dev@${REMOTE_DEV_DIGEST}" "$GITHUB_SHA"
+          case "$PUBLICATION_CHANNEL" in
+            edge) identifier="$GITHUB_SHA" ;;
+            beta) identifier="$PROJECT_VERSION" ;;
+            *) exit 1 ;;
+          esac
+          bash scripts/promote-publication-indexes.sh "$PUBLICATION_CHANNEL" \
+            "ghcr.io/${NAMESPACE}/remote-dev@${REMOTE_DEV_DIGEST}" "$identifier"
 
       # Only a successful promotion (including registry readback) may produce
       # this small receipt. The owner must separately accept the runtime digest.
       - name: Record exact promoted Edge identity
+        if: steps.metadata.outputs.channel == 'edge'
         env:
           RUNTIME_DIGEST: ${{ steps.runtime.outputs.digest }}
         run: |
@@ -278,9 +324,32 @@ jobs:
             > edge-promotion-receipt.json
 
       - name: Upload exact promoted Edge identity
+        if: steps.metadata.outputs.channel == 'edge'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: edge-promotion-receipt-${{ github.run_attempt }}
           path: edge-promotion-receipt.json
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Record exact promoted Beta identity
+        if: steps.metadata.outputs.channel == 'beta' && inputs.beta_dry_run == false
+        env:
+          RUNTIME_DIGEST: ${{ steps.runtime.outputs.digest }}
+          BETA_TAG: ${{ steps.metadata.outputs.project_version }}
+        run: |
+          set -euo pipefail
+          [[ "$RUNTIME_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+          jq -n --arg source "$GITHUB_SHA" --arg runtime "$RUNTIME_DIGEST" \
+            --arg version "$BETA_TAG" --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" \
+            '{schema:1,channel:"beta",source_sha:$source,runtime_digest:$runtime,version:$version,run_id:$run,run_attempt:$attempt}' \
+            > beta-promotion-receipt.json
+
+      - name: Upload exact promoted Beta identity
+        if: steps.metadata.outputs.channel == 'beta' && inputs.beta_dry_run == false
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: beta-promotion-receipt-${{ github.run_attempt }}
+          path: beta-promotion-receipt.json
           if-no-files-found: error
           retention-days: 90

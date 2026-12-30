@@ -44,6 +44,17 @@ if args[-1] == "--raw":
                                      "mediaType": "application/vnd.oci.image.manifest.v1+json",
                                      "digest": "sha256:" + "d" * 64}]}))
     sys.exit(0)
+if (args[2] == "inspect" and os.environ["EXPECTED_CHANNEL"] == "beta"
+        and args[3] in refs and "-beta." in args[3] and not Path("version-created").exists()):
+    if failure == "beta-version-conflict":
+        print(json.dumps(refs[args[3]]))
+        sys.exit(0)
+    print("manifest unknown", file=sys.stderr)
+    sys.exit(1)
+if (args[2] == "inspect" and os.environ["EXPECTED_CHANNEL"] == "beta"
+        and args[3].endswith((":beta", ":beta-amd64")) and not Path("version-created").exists()):
+    print("manifest unknown", file=sys.stderr)
+    sys.exit(1)
 if args[2] == "inspect" and not Path("local.jsonl").exists():
     if failure == "content-conflict" and "remote-dev:" in args[3]:
         print(json.dumps("sha256:" + "0" * 64))
@@ -56,6 +67,7 @@ if args[2] == "create":
     if failure == "version-write" and "--metadata-file" not in args and "remote-dev@" in args[-1]:
         sys.exit(73)
     if "--metadata-file" not in args:
+        Path("version-created").touch()
         sys.exit(0)
     if failure == "write" or (failure == "runtime-write" and "remote-dev@" in args[-1]):
         sys.exit(73)
@@ -80,18 +92,21 @@ def main() -> None:
     for channel, identifier, runtime_tags in (
         ("edge", SHA, ["edge", "edge-amd64", "sha-" + SHA]),
         ("stable", VERSION, [VERSION, "stable", "stable-amd64", "latest"]),
+        ("beta", VERSION + "-beta.1", [VERSION + "-beta.1", "beta", "beta-amd64"]),
     ):
         runtime_targets = [f"{RUNTIME}:{tag}" for tag in runtime_tags]
         readbacks = dict.fromkeys(runtime_targets, RUNTIME_DIGEST)
-        primary = "sha-" + SHA if channel == "edge" else VERSION
+        primary = "sha-" + SHA if channel == "edge" else identifier
         versions = [f"{RUNTIME}:{primary}"]
         first = [f"{RUNTIME}:index-sha256-{RUNTIME_DIGEST[7:]}"]
         readbacks[first[0]] = RUNTIME_DIGEST
         failures = ["", "local", "push", "write", "metadata",
                     *(f"expired-{i}" for i in range(1, len(runtime_targets) + 2)),
                     *runtime_targets, *first, "version-write"]
-        if channel == "edge":
+        if channel in ("edge", "beta"):
             failures.append("content-conflict")
+        if channel == "beta":
+            failures.append("beta-version-conflict")
         for failure in failures:
             with tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
@@ -118,8 +133,11 @@ echo check >> checks
                          "GITHUB_SHA": SHA, "FAIL": failure, "READBACKS": json.dumps(readbacks)},
                 )
                 assert (result.returncode == 0) == (not failure), (channel, failure, result.stderr)
-                if failure == "content-conflict":
-                    assert "content tag points at another index" in result.stdout
+                if failure in ("content-conflict", "beta-version-conflict"):
+                    if failure == "content-conflict":
+                        assert "content tag points at another index" in result.stdout
+                    else:
+                        assert "immutable Beta tag already exists" in result.stderr
                     assert not (root / "local.jsonl").exists()
                     assert not (root / "calls.jsonl").exists()
                     continue

@@ -46,6 +46,7 @@ Source revision: 22a3bda...<full SHA>
 | Tag/reference | Source | Movement | Intended use |
 | --- | --- | --- | --- |
 | `edge` / `edge-amd64` | Integrated `main` | Mutable after successful edge publication | Normal experimental deployment |
+| `beta` / `beta-amd64` | Explicit opt-in Beta build | Mutable after an authorized newer Beta | Prerelease testing |
 | `stable` / `stable-amd64` | Latest explicit stable SemVer release | Mutable only when a newer stable release is published | Stable deployment once available |
 | `latest` | Exact same digest as `stable` | Moves only with `stable` | Conventional stable alias |
 | `vMAJOR.MINOR.PATCH` | Exact stable release tag | Version-addressed | Named stable release |
@@ -117,6 +118,27 @@ Renovate has a separate ownership boundary.
 - Renovate remains `automerge: false`.
 
 The repository validator enforces both automation boundaries offline. Human-authored changelog text outside their explicit markers is not an automation target.
+
+## Beta AMD64 (#538)
+
+After the native publication Environment has been configured, an authorized
+owner can run **Publish Beta AMD64** on reviewed `main`, providing a positive
+`beta_number`. The identity comes from `BASE_VERSION` in that checkout, for
+example `v0.5.0-beta.1`. Dry run defaults to on. It builds and validates the
+image locally and uploads the evidence. It does not request a real exception
+or contact GHCR to publish. A separately authorized publication uses the same
+build and native CRITICAL admission as Edge, with one Runtime package. It
+creates the version tag in GHCR and moves only `beta` and `beta-amd64`.
+`latest` remains Stable.
+
+Use the Beta receipt, reviewed SHA and immutable digest for any downstream
+test. Current GHCR retention protects version tags and the Beta aliases.
+The publisher refuses to reuse a version tag, promote a lower version, or
+proceed when existing Beta aliases disagree. Reconcile any partial promotion
+by digest before dispatching again. Beta applies the full source-archive check.
+The existing automated recovery accepts only Edge and Stable. If Beta reports
+missing sources, use its exact source evidence to request recovery through the
+existing owner-approved process before starting a fresh Beta candidate.
 
 ## Accepted beta baseline → first stable v0.2.0
 

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 if (( $# != 3 )); then
-  echo "Usage: $0 <runtime-index-digest> <source-sha> <edge-version|vMAJOR.MINOR.PATCH>" >&2
+  echo "Usage: $0 <runtime-index-digest> <source-sha> <edge-version|vMAJOR.MINOR.PATCH[-beta.N]>" >&2
   exit 2
 fi
 
@@ -29,8 +29,10 @@ if [[ "$expected_version" =~ ^edge-[0-9]{4}\.[0-9]{2}\.[0-9]{2}-[0-9a-f]{7}$ ]];
     || fail "edge version short SHA does not match expected source revision"
 elif [[ "$expected_version" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
   expected_channel=stable
+elif [[ "$expected_version" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-beta\.[1-9][0-9]*$ ]]; then
+  expected_channel=beta
 else
-  fail "expected well-formed Edge identity or stable release tag"
+  fail "expected well-formed Edge, Beta or Stable identity"
 fi
 
 export REMOTE_DEV_SOURCE_GUIDE="https://github.com/eXPerience83/remote-dev-containers/blob/$expected_revision/third_party/README.md#obtaining-third-party-source-files"

@@ -111,8 +111,8 @@ class ContractTests(unittest.TestCase):
         login = edge[edge.index("      - uses: docker/login-action"):edge.index("      - name: Promote one scanned")]
         for invalid in (
             edge.replace('"$GITHUB_RUN_ATTEMPT" != 1', 'false'),
-            edge.replace("      - name: Promote one scanned and smoke-tested digest to canonical edge tags",
-                         "      - name: Promote one scanned and smoke-tested digest to canonical edge tags\n        if: true"),
+            edge.replace("digest to its channel tags\n        if: inputs.beta_dry_run != true",
+                         "digest to its channel tags\n        if: true"),
             edge.replace(login, "").replace("      - name: Resolve image metadata",
                                              login + "      - name: Resolve image metadata"),
         ):

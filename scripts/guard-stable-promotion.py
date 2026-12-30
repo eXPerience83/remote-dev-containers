@@ -65,7 +65,7 @@ def read_tag(image: str, tag: str) -> str | None:
     return value
 
 
-def image_release(ref: str) -> str:
+def image_release(ref: str, pattern=VERSION, *, channel=None) -> str:
     resolver = Path(__file__).resolve().with_name("resolve-oci-platform-manifest.sh")
     child = run("bash", str(resolver), ref, "linux", "amd64")
     demand(child.returncode == 0, "old stable index has no unique linux/amd64 child")
@@ -87,8 +87,11 @@ def image_release(ref: str) -> str:
     labels = config.get("config", {}).get("Labels")
     demand(isinstance(labels, dict), "previous stable image config has no labels")
     version = labels.get("org.opencontainers.image.version")
-    demand(isinstance(version, str) and VERSION.fullmatch(version) is not None,
-           "existing stable image has invalid version label")
+    demand(isinstance(version, str) and pattern.fullmatch(version) is not None,
+           "existing image has invalid version label")
+    if channel is not None:
+        demand(labels.get("io.github.experience83.remote-dev.channel") == channel,
+               "existing image has wrong publication channel label")
     return version
 
 

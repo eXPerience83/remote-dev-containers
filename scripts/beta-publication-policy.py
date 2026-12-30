@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""Read-only checks for a Beta candidate from reviewed main."""
+
+import argparse
+import importlib
+import os
+from pathlib import Path
+import re
+import sys
+
+stable = importlib.import_module("stable-release-policy")
+registry = importlib.import_module("guard-stable-promotion")
+BETA_VERSION = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-beta\.([1-9][0-9]*)")
+
+
+def version_parts(tag):
+    match = BETA_VERSION.fullmatch(tag)
+    registry.demand(len(tag) <= 128 and match is not None, "Expected vMAJOR.MINOR.PATCH-beta.N")
+    return tuple(map(int, match.groups()))
+
+
+def identity(number, versions):
+    registry.demand(re.fullmatch(r"[1-9][0-9]*", number), "Beta number must be a positive decimal integer")
+    pins = [line for line in versions.splitlines() if re.match(r"^\s*(?:export\s+)?BASE_VERSION\b", line)]
+    registry.demand(len(pins) == 1 and pins[0].startswith("BASE_VERSION="),
+                    "Expected a unique literal BASE_VERSION")
+    tag = f"v{pins[0].removeprefix('BASE_VERSION=')}-beta.{number}"
+    version_parts(tag)
+    return tag
+
+
+def verify_ci(sha):
+    required = {key: value for key, value in stable.REQUIRED_WORKFLOWS.items() if key != stable.EDGE_WORKFLOW}
+    required[446004506] = (".github/workflows/workflow-security.yml", {"push"}, {"zizmor"})
+
+    def latest():
+        return stable.validate_runs(stable.api(f"actions/runs?head_sha={sha}&per_page=100", paginate=True),
+                                    sha, required)
+
+    runs = latest()
+    for workflow, run in runs.items():
+        jobs = stable.api(f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100",
+                          paginate=True)
+        stable.validate_jobs(jobs, workflow, required)
+    fresh = latest()
+    registry.demand(all((run["id"], run["run_attempt"]) == (fresh[key]["id"], fresh[key]["run_attempt"])
+                        for key, run in runs.items()), "Required Beta CI changed during verification")
+
+
+def guard(tag):
+    candidate = version_parts(tag)
+    registry.demand(registry.read_tag("remote-dev", tag) is None, "The immutable Beta tag already exists")
+    beta = registry.read_tag("remote-dev", "beta")
+    registry.demand(beta == registry.read_tag("remote-dev", "beta-amd64"), "Existing Beta aliases disagree")
+    if beta is not None:
+        current = registry.image_release(f"ghcr.io/experience83/remote-dev@{beta}", BETA_VERSION, channel="beta")
+        registry.demand(version_parts(current) < candidate, "Beta promotion must advance the prerelease version")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=("preflight", "guard"))
+    parser.add_argument("value", help="Beta number for preflight, exact Beta tag for guard")
+    args = parser.parse_args()
+    if args.mode == "guard":
+        guard(args.value)
+    else:
+        tag = identity(args.value, Path("versions.env").read_text())
+        verify_ci(os.environ["GITHUB_SHA"])
+        print(tag)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, KeyError, OSError) as error:
+        sys.exit(f"Beta publication blocked: {error}")

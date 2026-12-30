@@ -17,7 +17,8 @@ case "$repository" in
     ;;
 esac
 
-if [[ "$tag" != edge-amd64 && "$tag" != stable-amd64 ]]; then
+if [[ "$tag" != edge-amd64 && "$tag" != stable-amd64 &&
+      ( "$tag" != beta-amd64 || "$repository" != ghcr.io/experience83/remote-dev ) ]]; then
   echo "ERROR: unsupported published channel" >&2
   exit 2
 fi
