@@ -1,0 +1,66 @@
+name: CRITICAL pilot decision (synthetic)
+run-name: CRITICAL pilot / ${{ inputs.origin }} / ${{ inputs.request }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      origin:
+        description: Original synthetic run ID
+        required: true
+      request:
+        description: Bound request SHA-256
+        required: true
+      deadline:
+        description: Exclusive UTC deadline in epoch seconds
+        required: true
+      summary:
+        description: Bounded human-readable candidate summary
+        required: true
+      summary_sha256:
+        description: SHA-256 of the summary bytes
+        required: true
+
+permissions: {}
+
+jobs:
+  show-summary:
+    if: >-
+      github.repository == 'eXPerience83/remote-dev-containers' &&
+      github.ref == 'refs/heads/main' && github.run_attempt == 1 &&
+      github.actor_id == '41898282'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Show the exact review summary before the Environment gate
+        env:
+          ORIGIN: ${{ inputs.origin }}
+          REQUEST: ${{ inputs.request }}
+          DEADLINE: ${{ inputs.deadline }}
+          REVIEW_SUMMARY: ${{ inputs.summary }}
+          SUMMARY_SHA256: ${{ inputs.summary_sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$ORIGIN" =~ ^[1-9][0-9]{0,18}$ && "$REQUEST" =~ ^[a-f0-9]{64}$ && "$DEADLINE" =~ ^[1-9][0-9]{9}$ ]]
+          [[ "$SUMMARY_SHA256" =~ ^[a-f0-9]{64}$ && -n "$REVIEW_SUMMARY" ]]
+          printf '%s' "$REVIEW_SUMMARY" | sha256sum --check --status <(printf '%s  -\n' "$SUMMARY_SHA256")
+          (( $(date -u +%s) < DEADLINE ))
+          {
+            echo '## Synthetic Edge review / Revisión Edge simulada'
+            printf 'Original evidence / Evidencias originales: [Actions run %s](https://github.com/eXPerience83/remote-dev-containers/actions/runs/%s)\n\n' "$ORIGIN" "$ORIGIN"
+            printf '%s\n' "$REVIEW_SUMMARY"
+            echo 'Use Review deployments. Approve with the comment blank or reject. / Usa Review deployments. Aprueba con el comentario vacío o rechaza.'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  decision:
+    needs: show-summary
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    environment:
+      name: critical-review-pilot
+      deployment: false
+    steps:
+      - name: Verify the review is still within the decision window
+        env:
+          DEADLINE: ${{ inputs.deadline }}
+        run: |
+          [[ "$DEADLINE" =~ ^[1-9][0-9]{9}$ ]] && (( $(date -u +%s) < DEADLINE ))
