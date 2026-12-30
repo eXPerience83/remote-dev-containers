@@ -27,8 +27,7 @@ jobs:
     if: >-
       github.repository == 'eXPerience83/remote-dev-containers' &&
       github.ref == 'refs/heads/main' && github.run_attempt == 1 &&
-      github.actor_id == '41898282' && github.actor == 'github-actions[bot]' &&
-      github.actor == github.triggering_actor
+      github.actor_id == '41898282'
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
