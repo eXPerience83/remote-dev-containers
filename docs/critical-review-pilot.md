@@ -107,7 +107,7 @@ to 15 more runner minutes. Consider it only after measuring the 15-minute pilot.
 2. In **Actions → CRITICAL review pilot (synthetic Edge) → Run workflow**, select
    `main` and `clean`. Expect four simulated writes and no auxiliary review.
 3. Start a fresh run with `critical`. On the phone, open the GitHub Actions
-   notification or open **Actions → CRITICAL pilot decision (synthetic)** in
+   notification or open **Actions → CRITICAL review decision** in
    your mobile browser. Read the findings, changes, patches, justification and deadline in the
    auxiliary **Summary**. Its link opens the original run and the
    **synthetic-edge-evidence** artifact.

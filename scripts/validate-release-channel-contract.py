@@ -96,13 +96,7 @@ jobs:
         raise ContractError("historical publisher must remain an inert retired workflow")
 
     edge_trigger = active(bounded(edge, "on:\n", "\npermissions:", "edge trigger"))
-    if edge_trigger.strip() != """on:
-  workflow_dispatch:
-    inputs:
-      critical_review_issue:
-        description: "Optional issue for a live owner decision on this exact build"
-        required: false
-        type: string""":
+    if edge_trigger.strip() != "on:\n  workflow_dispatch:":
         raise ContractError("Edge must have only workflow_dispatch")
     edge_guard = active(
         bounded(
@@ -131,23 +125,17 @@ jobs:
                     "file: ${{ runner.temp }}/Runtime.Dockerfile", "tags: remote-dev:local",
                     "SOURCE_ARCHIVE_PUBLICATION_CHECK=${{ github.run_id }}-${{ github.run_attempt }}",
                     "--image-ref remote-dev:local", "pyspdxtools\" -i sbom-publish-remote-dev.spdx.json",
-                    "scripts/validate-trivy-image-report.py",
+                    "scripts/review-publication-critical.py gate",
                     "jq -e '.status == \"matched\"' ubuntu-source-archive-comparison.json >/dev/null")
         require(publication, required, channel + " local publication gate")
-        if publication.count("--publication-index") != 1 or publication.count("--expect-local-id") != 1:
-            raise ContractError("the exact Runtime index must be validated before publication")
-        command = (
-            'python3 scripts/validate-trivy-image-report.py trivy-publish-remote-dev.json \\\n'
-            '            --publication --expect-image remote-dev:local --expect-local-id "$REMOTE_DEV_DIGEST" '
-            '--expect-ubuntu "$UBUNTU_VERSION"'
-        )
-        if (publication.count(command + "\n") != 1
-                or publication.count("CRITICAL_REVIEW_ISSUE: ${{ inputs.critical_review_issue }}") != 2):
-            raise ContractError("the Runtime identity requires strict admission and a final recheck")
+        command = f'python3 scripts/review-publication-critical.py gate {channel} "$REMOTE_DEV_DIGEST" "$UBUNTU_VERSION"'
+        if publication.count("--publication-index") != 1 or publication.count(command + "\n") != 1:
+            raise ContractError("the exact Runtime index requires native admission before publishing")
+        reject(publication, ("CRITICAL_REVIEW_ISSUE",), "no alternate publication approval")
         if publication.count("severity: HIGH,CRITICAL") != 1:
             raise ContractError("the publication scan must include high and critical findings")
         gates = ("scripts/validate-edge-publication-candidate.sh", "--publication-index",
-                 "scripts/check-ubuntu-source-archive.py", "scripts/validate-trivy-image-report.py",
+                 "scripts/check-ubuntu-source-archive.py", "scripts/review-publication-critical.py gate",
                  "ubuntu-source-archive-comparison.json >/dev/null")
         for step in publication.split("\n      - "):
             if any(gate in step for gate in gates):
@@ -156,9 +144,7 @@ jobs:
                     reject(step, ("\n        if:",), "conditional publication gate")
     promotion_script = read(root, "scripts/promote-publication-indexes.sh")
     require(promotion_script, (
-        'python3 "$root/validate-trivy-image-report.py" trivy-publish-remote-dev.json \\\n'
-        '    --publication --expect-image remote-dev:local --expect-local-id "${runtime_ref##*@}" '
-        '--expect-ubuntu "$UBUNTU_VERSION" --recheck',
+        'python3 "$root/review-publication-critical.py" recheck "$channel" "${runtime_ref##*@}" "$UBUNTU_VERSION"',
         'for tag in "$@"; do\n    echo "Promoting $ref to: $repository:$tag"\n'
         '    recheck_admission\n    docker buildx imagetools create --prefer-index=false --metadata-file "$metadata" \\\n'
         '      --tag "$repository:$tag" "$ref"',
@@ -172,8 +158,8 @@ jobs:
     for workflow, gate in ((edge, "Promote one scanned"), (stable_publisher, "Guard stable promotion")):
         login = workflow.find("docker/login-action@")
         if (workflow.count("docker/login-action@") != 1 or
-                not workflow.index("scripts/validate-trivy-image-report.py") < login < workflow.index(gate)
-                or not workflow.rindex("scripts/validate-trivy-image-report.py")
+                not workflow.index("scripts/review-publication-critical.py gate") < login < workflow.index(gate)
+                or not workflow.rindex("scripts/review-publication-critical.py gate")
                 < workflow.index("bash scripts/promote-publication-indexes.sh")):
             raise ContractError("publisher login must follow local validation and precede registry access")
     edge_reports = active(bounded(edge, "      - name: Upload exact publication evidence\n",
@@ -265,7 +251,6 @@ jobs:
     if promotion.rstrip() != r'''      - name: Promote one scanned digest to canonical stable tags
         if: steps.promotion_guard.outputs.mode == 'fresh'
         env:
-          CRITICAL_REVIEW_ISSUE: ${{ inputs.critical_review_issue }}
           UBUNTU_VERSION: ${{ steps.versions.outputs.ubuntu_version }}
           GH_TOKEN: ${{ github.token }}
           NAMESPACE: ${{ steps.registry.outputs.namespace }}

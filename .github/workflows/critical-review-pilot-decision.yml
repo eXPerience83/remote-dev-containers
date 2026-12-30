@@ -1,9 +1,12 @@
-name: CRITICAL pilot decision (synthetic)
-run-name: CRITICAL pilot / ${{ inputs.origin }} / ${{ inputs.request }}
+name: CRITICAL review decision
+run-name: ${{ (inputs.kind == 'publication' && 'CRITICAL publication' || 'CRITICAL pilot') }} / ${{ inputs.origin }} / ${{ inputs.request }}
 
 on:
   workflow_dispatch:
     inputs:
+      kind:
+        description: Review scope
+        required: true
       origin:
         description: Original synthetic run ID
         required: true
@@ -27,7 +30,8 @@ jobs:
     if: >-
       github.repository == 'eXPerience83/remote-dev-containers' &&
       github.ref == 'refs/heads/main' && github.run_attempt == 1 &&
-      github.actor_id == '41898282'
+      github.actor_id == '41898282' &&
+      (inputs.kind == 'synthetic' || inputs.kind == 'publication')
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -45,7 +49,7 @@ jobs:
           printf '%s' "$REVIEW_SUMMARY" | sha256sum --check --status <(printf '%s  -\n' "$SUMMARY_SHA256")
           (( $(date -u +%s) < DEADLINE ))
           {
-            echo '## Synthetic Edge review / Revisión Edge simulada'
+            echo '## Critical candidate review / Revisión del candidato'
             printf 'Original evidence / Evidencias originales: [Actions run %s](https://github.com/eXPerience83/remote-dev-containers/actions/runs/%s)\n\n' "$ORIGIN" "$ORIGIN"
             printf '%s\n' "$REVIEW_SUMMARY"
             echo 'Use Review deployments. Approve with the comment blank or reject. / Usa Review deployments. Aprueba con el comentario vacío o rechaza.'
@@ -56,7 +60,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 2
     environment:
-      name: critical-review-pilot
+      name: ${{  inputs.kind == 'publication' && 'critical-review-publication' || 'critical-review-pilot' }}
       deployment: false
     steps:
       - name: Verify the review is still within the decision window

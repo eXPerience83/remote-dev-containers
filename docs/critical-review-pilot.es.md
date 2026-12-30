@@ -112,8 +112,8 @@ adicionales. Valórala después de medir el piloto de 15 minutos.
    selecciona `main` y `clean`. Debe mostrar cuatro escrituras simuladas sin
    solicitud auxiliar.
 3. Inicia una ejecución nueva con `critical`. En el teléfono, abre el aviso
-   de GitHub Actions o entra con el navegador en **Actions → CRITICAL pilot
-   decision (synthetic)**. Revisa los hallazgos, cambios, parches, motivo
+   de GitHub Actions o entra con el navegador en **Actions → CRITICAL review
+   decision**. Revisa los hallazgos, cambios, parches, motivo
    propuesto y plazo en su **Summary**. El enlace abre la ejecución original
    y el artefacto **synthetic-edge-evidence**.
 4. Vuelve a la ejecución auxiliar, elige **Review deployments**, selecciona

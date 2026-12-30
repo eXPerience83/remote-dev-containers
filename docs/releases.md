@@ -236,17 +236,21 @@ The SPDX document passes `pyspdxtools` with wheels pinned by
 validate the new wheel hashes before releasing. CRITICAL findings block promotion unless a current, explicit
 exception covers the exact digests and reports.
 
-For an exception, supply an issue number in `critical_review_issue` on a fresh
-manual dispatch. Review that run's uploaded report and image digest. Within
-five minutes, the owner must post one unedited comment on that issue using the
-fingerprint printed by the run, in the form
-`Accept CRITICAL <fingerprint> until YYYY-MM-DDTHH:MM:SSZ because <justification>`.
-The decision applies to that attempt only. The publisher checks the original
-comment and expiry before each registry write. An interruption requires
-reconciliation of any writes already completed.
+If CRITICAL findings require an exception, the publisher opens **CRITICAL
+review decision** automatically. In **Review deployments**, choose
+`critical-review-publication` and approve with the comment empty, or reject.
+Review the exact candidate and evidence in the auxiliary workflow. A decision
+expires after 15 minutes. A valid approval gives the original job five minutes
+to finish promotion, with a fresh check before every registry write. An
+interruption requires reconciliation of any writes already completed.
 
-The [synthetic native-review pilot](critical-review-pilot.md) tracks #535.
-Use the comment procedure above for operational publication.
+Before enabling this policy, configure `critical-review-publication` with
+`eXPerience83` as its sole reviewer, **Prevent self-review** enabled,
+administrator bypass disabled, exactly the `main` branch allowed, and no
+secrets. The build remains on the original runner. The publisher requires
+`actions: write` for the dispatch and cancellation endpoints and
+`deployments: read` for the protection checks. No extra token or service is
+required. See the [synthetic runbook](critical-review-pilot.md).
 
 Only the tested Runtime **OCI index** is published. Base is an internal stage. Previous
 Base aliases belong to historical releases and are outside this promotion.
