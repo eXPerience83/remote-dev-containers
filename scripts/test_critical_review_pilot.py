@@ -50,11 +50,14 @@ class FakeAPI:
         self.child = run(CHILD, SHA, pilot.REVIEW, pilot.BOT, status="completed", conclusion="success",
                          created_at=pilot.utc(request["requested_at"]),
                          display_title=f"CRITICAL pilot / {request['scope']['run']} / {pilot.fingerprint(request)}")
+        # Get an environment includes a branch_policy marker in protection_rules.
         self.protection = {"id": 8, "name": pilot.ENVIRONMENT, "updated_at": pilot.utc(START),
-                           "protection_rules": [{"id": 7, "type": "required_reviewers",
-                                                 "prevent_self_review": True,
-                                                 "reviewers": [{"type": "User",
-                                                                "reviewer": user(pilot.OWNER_ACCOUNT)}]}],
+                           "protection_rules": [
+                               {"id": 3755, "node_id": "MDQ6R2F0ZTM3NTU=", "type": "required_reviewers",
+                                "prevent_self_review": True,
+                                "reviewers": [{"type": "User", "reviewer": user(pilot.OWNER_ACCOUNT)}]},
+                               {"id": 3756, "node_id": "MDQ6R2F0ZTM3NTY=", "type": "branch_policy"},
+                           ],
                            "deployment_branch_policy": {"protected_branches": False, "custom_branch_policies": True}}
         self.branches = {"total_count": 1, "branch_policies": [{"id": 9, "name": "main", "type": "branch"}]}
         self.history = [{"state": "approved", "user": user(pilot.OWNER_ACCOUNT), "comment": "",
@@ -160,11 +163,23 @@ class ReviewTests(unittest.TestCase):
         for modification in (
             lambda api: api.failure.update({path: ValueError("HTTP 404")}),
             lambda api: api.protection.update(protection_rules=[]),
+            lambda api: api.protection["protection_rules"].pop(),
+            lambda api: api.protection["protection_rules"].pop(0),
+            lambda api: api.protection["protection_rules"].append({"id": 3736, "type": "wait_timer", "wait_timer": 30}),
+            lambda api: api.protection["protection_rules"][1].update(type="required_reviewers"),
+            lambda api: api.protection["protection_rules"][1].update(type="custom_rule"),
+            lambda api: api.protection["protection_rules"][1].update(id=3755),
             lambda api: api.protection.update(can_admins_bypass=True),
+            lambda api: api.protection.update(deployment_branch_policy=None),
             lambda api: api.branches["branch_policies"][0].update(type="tag"),
+            lambda api: api.branches["branch_policies"][0].pop("type"),
+            lambda api: api.branches["branch_policies"][0].update(name="*"),
+            lambda api: api.branches["branch_policies"][0].update(name="Main"),
             lambda api: api.branches.update(total_count=2),
             lambda api: api.protection["protection_rules"][0].update(prevent_self_review=False),
             lambda api: api.protection["protection_rules"][0]["reviewers"][0]["reviewer"].update(id=9),
+            lambda api: api.protection["protection_rules"][0]["reviewers"].append(
+                {"type": "User", "reviewer": user(pilot.OWNER_ACCOUNT)}),
         ):
             api = FakeAPI(request)
             modification(api)
@@ -173,16 +188,30 @@ class ReviewTests(unittest.TestCase):
             self.assertEqual(self.writes, [])
             self.assertTrue(all(method == "GET" for method, _ in api.calls))
 
+    def test_documented_environment_rules_can_arrive_in_either_order(self):
+        _, api = self.prepare()
+        protection = pilot.environment(api)
+        self.assertEqual(protection["rule_id"], 3755)
+        self.assertEqual(protection["branch_rule_id"], 3756)
+        self.assertEqual(protection["branch_id"], 9)
+        api.protection["protection_rules"].reverse()
+        self.assertEqual(pilot.environment(api), protection)
+        api.protection["protection_rules"][0]["id"] = 3757
+        self.assertNotEqual(pilot.environment(api), protection)
+
     def test_native_approval_required(self):
         request, _ = self.prepare()
         for modification in (
             lambda api: api.history.clear(),
             lambda api: api.history.append(deepcopy(api.history[0])),
             lambda api: api.history[0].update(state="rejected"),
+            lambda api: api.history[0].update(state="pending"),
             lambda api: api.history[0].update(comment="Administrative bypass"),
+            lambda api: api.history[0].update(comment=None),
             lambda api: api.history[0]["user"].update(id=9),
             lambda api: api.history[0]["user"].update(type="Bot"),
             lambda api: api.history[0]["environments"][0].update(id=4),
+            lambda api: api.history[0]["environments"].append({"name": "other", "id": 4}),
         ):
             api = FakeAPI(request)
             modification(api)
@@ -196,6 +225,8 @@ class ReviewTests(unittest.TestCase):
             {"actor": user(pilot.OWNER_ACCOUNT)}, {"triggering_actor": user(pilot.OWNER_ACCOUNT)},
             {"created_at": pilot.utc(request["requested_at"] - 1)}, {"display_title": "stale / other request"},
             {"path": f".github/workflows/{pilot.ORIGIN}"},
+            {"path": f".github/workflows/{pilot.REVIEW}@release"},
+            {"path": f"other/repo/.github/workflows/{pilot.REVIEW}@main"},
             {"repository": {"full_name": "other/repo"}},
         ):
             with self.subTest(change=change):
@@ -203,6 +234,13 @@ class ReviewTests(unittest.TestCase):
                 api.child.update(change)
                 with self.assertRaises(ValueError):
                     self.receipt(request, api)
+
+    def test_documented_main_workflow_paths(self):
+        request, api = self.prepare()
+        api.original["path"] = f".github/workflows/{pilot.ORIGIN}@main"
+        api.child["path"] = f"{pilot.REPO}/.github/workflows/{pilot.REVIEW}@main"
+        pilot.origin_live(api, request["scope"])
+        self.assertEqual(self.receipt(request, api)["review_run"], CHILD)
 
     def test_request_reuse_and_concurrency(self):
         request, api = self.prepare()
@@ -360,6 +398,16 @@ class ReviewTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "exact review run"):
             pilot.dispatch(api, request, (self.evidence / "review.md").read_text())
         api.request.assert_called_once()
+
+    def test_legacy_dispatch_without_run_details_is_rejected(self):
+        request, _ = self.prepare()
+        with patch.object(pilot.http.client, "HTTPSConnection") as factory:
+            connection = factory.return_value
+            connection.getresponse.return_value.status = 204
+            with self.assertRaisesRegex(ValueError, "HTTP 204"):
+                pilot.dispatch(pilot.API("synthetic-token"), request, (self.evidence / "review.md").read_text())
+            connection.request.assert_called_once()
+            self.assertEqual(connection.request.call_args.kwargs["headers"]["X-GitHub-Api-Version"], "2026-03-10")
 
 
 if __name__ == "__main__":

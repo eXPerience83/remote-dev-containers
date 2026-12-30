@@ -37,6 +37,12 @@ solo dicha configuración. La aprobación acredita una decisión registrada
 por la cuenta autorizada. El historial no distingue el dispositivo ni un clic
 en el navegador de una llamada a la API hecha con esa cuenta.
 
+El Environment debe devolver exactamente una regla de revisores obligatorios y
+una de política de rama. La consulta específica de políticas debe identificar
+explícitamente una única rama llamada `main`. Algunos ejemplos de GitHub
+omiten el campo `type`. El piloto bloquea si falta ese campo. Compruébalo en
+el ensayo real.
+
 El resumen muestra hallazgos nuevos, iguales y retirados frente a la referencia
 sintética, versiones instaladas, parches conocidos, hashes de las evidencias y
 el motivo propuesto. El historial de GitHub no expone la hora de la decisión.

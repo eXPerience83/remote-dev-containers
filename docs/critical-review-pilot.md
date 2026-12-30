@@ -36,6 +36,12 @@ receipt does not independently attest to its UI setting. An approval proves the
 authorized GitHub account recorded a decision. The history does not identify the
 device or distinguish a browser action from an authorized account API call.
 
+The Environment must report exactly one required-reviewer rule and one branch
+policy rule. The separate branch-policy response must explicitly identify a
+single branch named `main`. Some GitHub examples omit the policy's `type`
+field. The pilot blocks if GitHub omits it, so verify this field during the
+live test.
+
 The report shows new, unchanged and removed findings against the synthetic
 reference, installed versions, known patches, evidence hashes and the proposed
 reason. GitHub's review history does not expose a decision timestamp. The

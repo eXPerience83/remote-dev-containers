@@ -85,32 +85,45 @@ def environment(api):
     data = api.request("GET", path)
     rules = data["protection_rules"]
     require(data["name"] == ENVIRONMENT and positive(data["id"])
-            and isinstance(rules, list) and len(rules) == 1, "Missing or unexpected Environment protection")
-    rule = rules[0]
+            and isinstance(rules, list) and len(rules) == 2, "Missing or unexpected Environment protection")
+    by_type = {rule["type"]: rule for rule in rules}
+    require(by_type.keys() == {"required_reviewers", "branch_policy"},
+            "Expected one required-reviewer rule and one branch-policy rule")
+    rule = by_type["required_reviewers"]
+    branch_rule = by_type["branch_policy"]
+    require(positive(branch_rule["id"]) and branch_rule["id"] != rule["id"], "Invalid branch-policy rule ID")
     reviewers = rule["reviewers"]
-    require(positive(rule["id"]) and rule["type"] == "required_reviewers"
-            and rule["prevent_self_review"] is True
-            and len(reviewers) == 1 and reviewers[0]["type"] == "User"
+    require(positive(rule["id"]) and rule["prevent_self_review"] is True
+            and isinstance(reviewers, list) and len(reviewers) == 1 and reviewers[0]["type"] == "User"
             and account(reviewers[0]["reviewer"]) == OWNER_ACCOUNT,
             "Expected the owner as sole required reviewer, with self-review blocked")
     # GitHub's documented REST response omits this switch. The operator must
     # disable bypass in Settings and verify its behavior before any rollout.
     require(data.get("can_admins_bypass", False) is False, "Administrator bypass is enabled")
-    require(data["deployment_branch_policy"] == {"protected_branches": False, "custom_branch_policies": True},
+    settings = data["deployment_branch_policy"]
+    require(isinstance(settings, dict) and settings.keys() == {"protected_branches", "custom_branch_policies"}
+            and settings["protected_branches"] is False and settings["custom_branch_policies"] is True,
             "Expected a custom Environment branch policy")
     policies = api.request("GET", f"{path}/deployment-branch-policies")
-    require(policies["total_count"] == 1 and len(policies["branch_policies"]) == 1, "Unexpected Environment refs")
-    branch = policies["branch_policies"][0]
-    require(branch["name"] == "main" and branch["type"] == "branch" and positive(branch["id"]),
+    branches = policies["branch_policies"]
+    require(positive(policies["total_count"]) and policies["total_count"] == 1
+            and isinstance(branches, list) and len(branches) == 1, "Unexpected Environment refs")
+    branch = branches[0]
+    # Older examples omit the type. Require explicit proof this is a branch.
+    require(branch["name"] == "main" and branch.get("type") == "branch" and positive(branch["id"]),
             "Environment must allow only the main branch")
     timestamp(data["updated_at"])
-    return {"id": data["id"], "rule_id": rule["id"], "branch_id": branch["id"], "updated_at": data["updated_at"]}
+    return {"id": data["id"], "rule_id": rule["id"], "branch_rule_id": branch_rule["id"],
+            "branch_id": branch["id"], "updated_at": data["updated_at"]}
 
 
 def run_identity(run, number, sha, workflow, actor):
+    path = f".github/workflows/{workflow}"
+    # The REST examples include a ref suffix and may qualify the path with the repository.
+    main_paths = (path, f"{path}@main", f"{REPO}/{path}@main")
     require(run["id"] == number and run["head_sha"] == sha and run["run_attempt"] == 1
             and run["head_branch"] == "main" and run["event"] == "workflow_dispatch"
-            and run["path"] == f".github/workflows/{workflow}"
+            and run["path"] in main_paths
             and run["repository"]["full_name"] == REPO and run["head_repository"]["full_name"] == REPO
             and account(run["actor"]) == actor and account(run["triggering_actor"]) == actor,
             "Workflow run identity or actor changed")
