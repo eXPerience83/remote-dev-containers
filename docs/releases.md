@@ -245,6 +245,9 @@ The decision applies to that attempt only. The publisher checks the original
 comment and expiry before each registry write. An interruption requires
 reconciliation of any writes already completed.
 
+The [synthetic native-review pilot](critical-review-pilot.md) tracks #535.
+Use the comment procedure above for operational publication.
+
 Only the tested Runtime **OCI index** is published. Base is an internal stage. Previous
 Base aliases belong to historical releases and are outside this promotion.
 

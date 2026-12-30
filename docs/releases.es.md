@@ -255,6 +255,9 @@ La decisión solo vale para ese intento. El publicador comprueba el comentario
 original y su caducidad antes de cada escritura. Si se interrumpe, hay que
 conciliar las escrituras ya realizadas.
 
+El [piloto sintético de revisión nativa](critical-review-pilot.es.md) se sigue en #535.
+Para publicaciones operativas, aplica el procedimiento anterior mediante comentario.
+
 Solo se publica el **índice OCI** probado de Runtime. Base es una etapa interna. Los alias
 previos de Base pertenecen al historial y quedan fuera de esta promoción.
 
