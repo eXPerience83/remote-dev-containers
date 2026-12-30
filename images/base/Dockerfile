@@ -62,6 +62,8 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # vulnerability scans before public tags are promoted.
 # Retain the original and first APT transaction source identities: upgrading
 # packages does not remove their earlier bytes from the inherited image layers.
+# Request both inherited shadow packages explicitly so APT applies security
+# updates even when the pinned Ubuntu image still ships an older revision.
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
     --mount=type=bind,source=scripts/capture-ubuntu-layer-sources.sh,target=/tmp/capture-ubuntu-layer-sources.sh,ro \
@@ -91,11 +93,13 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
         libreadline-dev \
         libsqlite3-dev \
         libssl-dev \
+        login.defs \
         lsof \
         nano \
         netcat-openbsd \
         openssh-client \
         openssl \
+        passwd \
         patch \
         pkg-config \
         procps \
