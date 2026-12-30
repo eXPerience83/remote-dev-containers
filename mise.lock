@@ -36,7 +36,7 @@ url = "https://nodejs.org/dist/v26.15.1/node-v26.15.1-linux-x64.tar.gz"
 version = "4.7.0"
 backend = "pypi:pre-commit"
 specifiers = ["4.7.0"]
-uv = { path = ".mise/locks/pypi-pre-commit/4.7.0~70495040", digest = "sha256:a02a4926df7e38e240f328e9a1acd39a09c27b011120a055c2ca6cf09641528d" }
+uv = { path = ".mise/locks/pypi-pre-commit/4.7.0~70495040", digest = "sha256:0f8d2edce39478c5fcf48160822dde29c13e4d4309f51d945dfa82dd3197ca31" }
 
 [tools."pypi:pre-commit".options]
 python = "3.14.11"
@@ -45,7 +45,7 @@ python = "3.14.11"
 version = "9.2.0"
 backend = "pypi:pytest"
 specifiers = ["9.2.0"]
-uv = { path = ".mise/locks/pypi-pytest/9.2.0~19e3d7b3", digest = "sha256:582abfd0df33225ee407a6f12f530be50e8325ca661d219f4491fcc9e6f78be6" }
+uv = { path = ".mise/locks/pypi-pytest/9.2.0~19e3d7b3", digest = "sha256:efde2aaa5c107d9d529bf62a40d2717926721c482287354b0d9153af2420d417" }
 
 [tools."pypi:pytest".options]
 python = "3.14.11"

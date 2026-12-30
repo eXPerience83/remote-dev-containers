@@ -49,21 +49,36 @@
         "NOTICES.txt": "0a191c2853e35878950fbbc4f171f5b6587e83c037f6f78a3dfec78de1dfe514"
       }
     },
-    "filelock-4.6.2": {
+    "filelock-4.7.0": {
       "name": "filelock",
-      "version": "4.6.2",
+      "version": "4.7.0",
       "license": "MIT",
       "wheels": [
         {
-          "url": "https://files.pythonhosted.org/packages/61/fe/ff61ca3deea39427f160258a1ab5219db9058893e3eca33f62c881d43614/filelock-4.6.2-py3-none-any.whl",
-          "hash": "sha256:115d34506566898db8d5ff1e2a09a7a5714442ba3e85c9865bd8fa77d7ce3a05",
-          "size": 250162,
-          "upload-time": "2026-12-18T00:16:34.519Z"
+          "url": "https://files.pythonhosted.org/packages/98/67/9a25620cfe8714d1cbc824dfa137726f51c3f96907d03481d59dc4b9a826/filelock-4.7.0-py3-none-any.whl",
+          "hash": "sha256:4683ff145006a0a568ae9ebcacedab5b7c36974ff1852beb8d24eb543b68769b",
+          "size": 250968,
+          "upload-time": "2026-12-18T23:46:03.958Z"
         }
       ],
       "notices": {
-        "NOTICES.txt": "f7f6bdb1210aeb5df8dae3f8657070f3ad416def046adf487e5934dbe0b071e9"
-      }
+        "NOTICES.txt": "0d5bc37200026fe800b7208d9c32a835758269a1591510a5789022c22b389c05"
+      },
+      "wheel_evidence": [
+        {
+          "metadata": {
+            "License-Expression": "MIT",
+            "License-File": [
+              "LICENSE"
+            ]
+          },
+          "members": [
+            "filelock-4.7.0.dist-info/licenses/LICENSE"
+          ],
+          "size": 1175,
+          "sha256": "0d5bc37200026fe800b7208d9c32a835758269a1591510a5789022c22b389c05"
+        }
+      ]
     },
     "identify-2.6.20": {
       "name": "identify",
@@ -177,21 +192,38 @@
         "NOTICES.txt": "9a57c08e1b72aafca6a92354707c9cb11d539f816a7752510dd0ca392a931a13"
       }
     },
-    "pygments-2.21.0": {
+    "pygments-2.21.1": {
       "name": "pygments",
-      "version": "2.21.0",
+      "version": "2.21.1",
       "license": "BSD-2-Clause",
       "wheels": [
         {
-          "url": "https://files.pythonhosted.org/packages/71/46/17f022dd3e953bf20a04a028a21ec746d942f8d2af30fa0f124fa0e6a684/pygments-2.21.0-py3-none-any.whl",
-          "hash": "sha256:2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9",
-          "size": 1250147,
-          "upload-time": "2026-08-17T08:02:44.912Z"
+          "url": "https://files.pythonhosted.org/packages/1e/69/7571ad1e4f4bc84a53d917d18e4cf0b75c2c71b2ee5baeb44637a91c47f6/pygments-2.21.1-py3-none-any.whl",
+          "hash": "sha256:25abec17e464ad42ce80606a0f2f9d9097c59868e168ec41f28620c1d74f15e6",
+          "size": 1256096,
+          "upload-time": "2026-12-22T15:21:59.604Z"
         }
       ],
       "notices": {
-        "NOTICES.txt": "76d5ed0de0cc3707230cab378a14cc751d6ff925947f7081cb706adcee70ee2e"
-      }
+        "NOTICES.txt": "974ae1432a11af40443b2a756dbb5434642cb7b10155ab91ce6208d1790971d3"
+      },
+      "wheel_evidence": [
+        {
+          "metadata": {
+            "License-Expression": "BSD-2-Clause",
+            "License-File": [
+              "AUTHORS",
+              "LICENSE"
+            ]
+          },
+          "members": [
+            "pygments-2.21.1.dist-info/licenses/AUTHORS",
+            "pygments-2.21.1.dist-info/licenses/LICENSE"
+          ],
+          "size": 12558,
+          "sha256": "974ae1432a11af40443b2a756dbb5434642cb7b10155ab91ce6208d1790971d3"
+        }
+      ]
     },
     "pytest-9.2.0": {
       "name": "pytest",
@@ -209,21 +241,36 @@
         "NOTICES.txt": "1999c92a2fe8543295af05a6d819c28daf5db220e21f9df1eeddcf077877eeca"
       }
     },
-    "python-discovery-1.9.14": {
+    "python-discovery-1.9.16": {
       "name": "python-discovery",
-      "version": "1.9.14",
+      "version": "1.9.16",
       "license": "MIT",
       "wheels": [
         {
-          "url": "https://files.pythonhosted.org/packages/35/c3/beb6bc72b975da2463e170ec11d4a41e91eaf1e13f6229675224b0059fa0/python_discovery-1.9.14-py3-none-any.whl",
-          "hash": "sha256:371c2c51ee56565568e6fbd4e969284bac43229faedf22a1dfe307aa6cf2e52e",
-          "size": 101476,
-          "upload-time": "2026-12-15T00:14:51.061Z"
+          "url": "https://files.pythonhosted.org/packages/29/0c/9b71d2541077e8cab9735cd25f9aa47e9e5f3e663d0412335bfc6b29a649/python_discovery-1.9.16-py3-none-any.whl",
+          "hash": "sha256:9223903b3c5170eeeef83a545acdcb3ded286c1e6907a114b1d6d7d60b48156a",
+          "size": 101575,
+          "upload-time": "2026-12-23T16:43:59.319Z"
         }
       ],
       "notices": {
-        "NOTICES.txt": "0acc42e8722987617a299f5993117cc1e4ae69a988c5cc8743d005ab723ca4ab"
-      }
+        "NOTICES.txt": "110b1c61bd35b548fbbf018a8bb2a30f8118b7d9fd1d2380bc34e58383a6cf85"
+      },
+      "wheel_evidence": [
+        {
+          "metadata": {
+            "License-Expression": "MIT",
+            "License-File": [
+              "LICENSE"
+            ]
+          },
+          "members": [
+            "python_discovery-1.9.16.dist-info/licenses/LICENSE"
+          ],
+          "size": 1128,
+          "sha256": "110b1c61bd35b548fbbf018a8bb2a30f8118b7d9fd1d2380bc34e58383a6cf85"
+        }
+      ]
     },
     "pyyaml-6.0.5": {
       "name": "pyyaml",
