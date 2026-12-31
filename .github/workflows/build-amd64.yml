@@ -102,6 +102,7 @@ jobs:
             ' actionlint -shellcheck= -pyflakes= \
             /review/.github/workflows/build-amd64.yml \
             /review/.github/workflows/publish-edge-amd64.yml \
+            /review/.github/workflows/publish-beta-amd64.yml \
             /review/.github/workflows/recover-edge-sources.yml \
             /review/.github/workflows/release-stable-amd64.yml \
             /review/.github/workflows/critical-review-pilot.yml \
@@ -222,6 +223,7 @@ jobs:
           python3 scripts/test_new_oci_index_visibility.py
           python3 -O scripts/test_stable_release_policy.py
           python3 scripts/test_promote_publication_indexes.py
+          python3 scripts/test_beta_publication_policy.py
           python3 scripts/update-third-party-inventory.py --check
           python3 scripts/compact-python-runtime-notices.py --check
           python3 scripts/validate-standalone-artifact-inspection.py

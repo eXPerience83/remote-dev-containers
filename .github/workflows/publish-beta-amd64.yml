@@ -1,0 +1,28 @@
+name: Publish Beta AMD64
+
+on:
+  workflow_dispatch:
+    inputs:
+      beta_number:
+        description: Positive Beta sequence number for the BASE_VERSION in main
+        required: true
+        type: string
+      dry_run:
+        description: Build, smoke-test and scan locally without publishing or requesting an exception
+        type: boolean
+        default: true
+
+permissions: {}
+
+jobs:
+  publish-beta:
+    if: github.repository == 'eXPerience83/remote-dev-containers' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.actor_id == '16572400' && github.actor == github.triggering_actor
+    permissions:
+      contents: read
+      actions: write
+      deployments: read
+      packages: write
+    uses: ./.github/workflows/publish-edge-amd64.yml
+    with:
+      beta_number: ${{ inputs.beta_number }}
+      beta_dry_run: ${{ inputs.dry_run }}

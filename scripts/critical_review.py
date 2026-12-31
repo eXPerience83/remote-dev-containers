@@ -20,7 +20,11 @@ REVIEW = "critical-review-pilot-decision.yml"
 ENVIRONMENT = "critical-review-pilot"
 PUBLICATION_ENVIRONMENT = "critical-review-publication"
 WORKFLOW_NAME = "CRITICAL review decision"
-PUBLICATION_WORKFLOWS = {"edge": "publish-edge-amd64.yml", "stable": "release-stable-amd64.yml"}
+PUBLICATION_WORKFLOWS = {
+    "edge": "publish-edge-amd64.yml",
+    "beta": "publish-beta-amd64.yml",
+    "stable": "release-stable-amd64.yml",
+}
 BOT = ("github-actions[bot]", 41898282, "Bot")
 OWNER_ACCOUNT = (OWNER, OWNER_ID, "User")
 DECISION_SECONDS = 15 * 60

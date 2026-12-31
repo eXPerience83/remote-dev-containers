@@ -50,6 +50,16 @@ remote_dev_validate_image_identity() {
         return 1
       fi
       ;;
+    beta)
+      if [[ ! "$version" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-beta\.[1-9][0-9]*$ ]]; then
+        echo "ERROR: beta image version must use vMAJOR.MINOR.PATCH-beta.N; got $version" >&2
+        return 1
+      fi
+      if [[ ! "$source_revision" =~ ^[0-9a-f]{40}$ ]]; then
+        echo "ERROR: beta source revision must be a lowercase 40-character Git SHA" >&2
+        return 1
+      fi
+      ;;
     stable)
       if [[ ! "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
         echo "ERROR: stable image version must use vMAJOR.MINOR.PATCH; got $version" >&2
@@ -61,7 +71,7 @@ remote_dev_validate_image_identity() {
       fi
       ;;
     *)
-      echo "ERROR: image channel must be one of local, dev, edge or stable; got $channel" >&2
+      echo "ERROR: image channel must be one of local, dev, edge, beta or stable; got $channel" >&2
       return 1
       ;;
   esac

@@ -90,31 +90,31 @@ REQUIRED_WORKFLOWS = {
 }
 
 
-def validate_runs(pages, selected):
+def validate_runs(pages, selected, required=REQUIRED_WORKFLOWS):
     """Return latest exact-main run per required workflow; never fall back to old success."""
     latest = {}
     for page in pages:
         for run in page["workflow_runs"]:
             workflow = run["workflow_id"]
-            if workflow not in REQUIRED_WORKFLOWS:
+            if workflow not in required:
                 continue
             if run["head_sha"] != selected or run["head_branch"] != "main":
                 continue
-            path, events, _ = REQUIRED_WORKFLOWS[workflow]
+            path, events, _ = required[workflow]
             if run["path"].split("@", 1)[0] != path or run["event"] not in events:
                 continue
             if workflow not in latest or run["id"] > latest[workflow]["id"]:
                 latest[workflow] = run
-    for workflow, (path, _, _) in REQUIRED_WORKFLOWS.items():
+    for workflow, (path, _, _) in required.items():
         run = latest.get(workflow, {})
         if run.get("status") != "completed" or run.get("conclusion") != "success":
             raise ReleasePolicyError(f"Required exact-main workflow missing or not successful: {path}")
     return latest
 
 
-def validate_jobs(pages, workflow):
+def validate_jobs(pages, workflow, required=REQUIRED_WORKFLOWS):
     """A successful aggregate cannot substitute for a required successful job."""
-    expected = REQUIRED_WORKFLOWS[workflow][2]
+    expected = required[workflow][2]
     jobs = [job for page in pages for job in page["jobs"]]
     for name in expected:
         matches = [job for job in jobs if job["name"] == name]

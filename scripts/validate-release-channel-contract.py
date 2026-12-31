@@ -96,8 +96,47 @@ jobs:
         raise ContractError("historical publisher must remain an inert retired workflow")
 
     edge_trigger = active(bounded(edge, "on:\n", "\npermissions:", "edge trigger"))
-    if edge_trigger.strip() != "on:\n  workflow_dispatch:":
-        raise ContractError("Edge must have only workflow_dispatch")
+    if edge_trigger.strip() != """on:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      beta_number:
+        type: string
+        required: true
+      beta_dry_run:
+        type: boolean
+        default: true""":
+        raise ContractError("Edge must be manually dispatched or called through the Beta contract")
+    beta = active(read(root, ".github/workflows/publish-beta-amd64.yml"))
+    require(beta, (
+        "on:\n  workflow_dispatch:\n", "beta_number:\n", "type: boolean\n        default: true",
+        "github.ref == 'refs/heads/main'", "github.run_attempt == 1", "github.actor_id == '16572400'",
+        "github.actor == github.triggering_actor", "uses: ./.github/workflows/publish-edge-amd64.yml",
+        "beta_number: ${{ inputs.beta_number }}", "beta_dry_run: ${{ inputs.dry_run }}",
+    ), "Beta dispatch boundary")
+    reject(beta, ("workflow_run:", "workflow_call:", "schedule:", "pull_request:", "push:", "secrets: inherit"),
+           "Beta must be an owner dispatch")
+    require(edge, ('/publish-beta-amd64.yml@refs/heads/main', 'beta-publication-policy.py preflight',
+                   'PROJECT_CHANNEL=${{ steps.metadata.outputs.channel }}',
+                   'name: beta-promotion-receipt-', 'if: inputs.beta_dry_run != true'),
+            "shared Beta candidate and dry-run boundary")
+    require(active(edge), ("jobs:\n  publish-edge:\n"
+                   "    concurrency:\n      group: publish-edge-amd64\n"
+                   "      cancel-in-progress: false\n",), "shared Edge and Beta publisher lock")
+    beta_guard = active(bounded(edge, "      - name: Guard Beta version before building\n",
+                               "      - name: Require local OCI index storage\n", "early Beta guard"))
+    if beta_guard.strip() != """- name: Guard Beta version before building
+        if: steps.metadata.outputs.channel == 'beta' && inputs.beta_dry_run != true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROJECT_VERSION: ${{ steps.metadata.outputs.project_version }}
+        run: python3 scripts/beta-publication-policy.py guard "$PROJECT_VERSION"
+""".strip():
+        raise ContractError("Beta must reject existing versions before building, except in dry run")
+    if not (edge.index("      - name: Resolve image metadata") <
+            edge.index("      - name: Guard Beta version before building") <
+            edge.index("      - name: Assemble the internal Base and Runtime stages")):
+        raise ContractError("Beta registry guard must run between metadata and build")
     edge_guard = active(
         bounded(
             edge,
@@ -111,8 +150,9 @@ jobs:
         '"$GITHUB_RUN_ATTEMPT" != 1', '"$GITHUB_ACTOR_ID" != 16572400', '"$GITHUB_REPOSITORY" != eXPerience83/remote-dev-containers',
     ), "edge owner and main guard")
     for workflow, channel in ((edge, "edge"), (stable, "stable")):
-        publication = bounded(workflow, f"      - name: Assemble the internal Base and Runtime stages",
-                              f"          bash scripts/promote-publication-indexes.sh {channel}", channel)
+        publish_channel = '"$PUBLICATION_CHANNEL"' if channel == "edge" else channel
+        publication = bounded(workflow, "      - name: Assemble the internal Base and Runtime stages",
+                              f"          bash scripts/promote-publication-indexes.sh {publish_channel}", channel)
         reject(publication, ("push=true", "push-by-digest", "docker push", "docker image push",
                              "continue-on-error:", "push: true", "remote-dev-base", "--base-index", "steps.base."), "premature or unchecked publication")
         for setting in ("outputs: type=image,store=true,push=false", "builder: default",
@@ -128,7 +168,7 @@ jobs:
                     "scripts/review-publication-critical.py gate",
                     "jq -e '.status == \"matched\"' ubuntu-source-archive-comparison.json >/dev/null")
         require(publication, required, channel + " local publication gate")
-        command = f'python3 scripts/review-publication-critical.py gate {channel} "$REMOTE_DEV_DIGEST" "$UBUNTU_VERSION"'
+        command = f'python3 scripts/review-publication-critical.py gate {publish_channel} "$REMOTE_DEV_DIGEST" "$UBUNTU_VERSION"'
         if publication.count("--publication-index") != 1 or publication.count(command + "\n") != 1:
             raise ContractError("the exact Runtime index requires native admission before publishing")
         reject(publication, ("CRITICAL_REVIEW_ISSUE",), "no alternate publication approval")
@@ -140,7 +180,10 @@ jobs:
         for step in publication.split("\n      - "):
             if any(gate in step for gate in gates):
                 reject(step, ("||", "continue-on-error:", "set +e"), "conditional publication gate")
-                if channel == "edge" or "ubuntu-source-archive-comparison.json >/dev/null" not in step:
+                if channel == "edge" and ("review-publication-critical.py gate" in step
+                                          or "ubuntu-source-archive-comparison.json >/dev/null" in step):
+                    require(step, ("\n        if: inputs.beta_dry_run != true\n",), "dry-run write boundary")
+                elif "ubuntu-source-archive-comparison.json >/dev/null" not in step:
                     reject(step, ("\n        if:",), "conditional publication gate")
     promotion_script = read(root, "scripts/promote-publication-indexes.sh")
     require(promotion_script, (
@@ -165,7 +208,7 @@ jobs:
     edge_reports = active(bounded(edge, "      - name: Upload exact publication evidence\n",
                                   "      - name: Enforce critical vulnerability admission before export\n",
                                   "edge reports"))
-    require(edge_reports, ("          name: edge-publication-reports-${{ github.run_attempt }}\n",),
+    require(edge_reports, ("          name: ${{ steps.metadata.outputs.channel }}-publication-reports-${{ github.run_attempt }}\n",),
             "attempt-specific Edge reports")
     stable_trigger = active(bounded(stable, "on:\n", "\npermissions:", "stable trigger"))
     require(stable_trigger, ("workflow_dispatch:", "release_ref:\n", "        required: false\n        type: string\n", "dry_run:"), "stable trigger")

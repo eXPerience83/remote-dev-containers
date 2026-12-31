@@ -27,9 +27,9 @@ For new stable releases, use the owner-dispatched Release Stable AMD64 workflow 
 From strongest reproduction identity to most human-oriented label:
 
 1. **OCI digest** — `@sha256:<digest>` is the exact immutable registry object and the strongest rollback/reproduction reference.
-2. **Full source revision** — the complete Git commit SHA identifies the source tree. Published `main` revisions also receive `sha-<full-sha>` tags.
-3. **Build/release identity** — edge uses `edge-YYYY.MM.DD-<7-char-sha>`; stable uses exact `vMAJOR.MINOR.PATCH`; historical PR candidates keep their original identity.
-4. **Channel** — `edge` or `stable` is the mutable maturity pointer. `latest` is always an alias of `stable`.
+2. **Full source revision** — the complete Git commit SHA identifies the source tree. Published Edge revisions receive `sha-<full-sha>` tags; Beta uses its own version tag and digest.
+3. **Build/release identity** — edge uses `edge-YYYY.MM.DD-<7-char-sha>`; beta uses `vMAJOR.MINOR.PATCH-beta.N`; stable uses exact `vMAJOR.MINOR.PATCH`; historical PR candidates keep their original identity.
+4. **Channel** — `edge`, `beta` or `stable` is the mutable maturity pointer. `latest` is always an alias of `stable`.
 
 The date in an edge identity is the UTC publication date. It is never treated as stronger evidence than the full source SHA or OCI digest.
 
@@ -46,10 +46,12 @@ Source revision: 22a3bda...<full SHA>
 | Tag/reference | Source | Movement | Intended use |
 | --- | --- | --- | --- |
 | `edge` / `edge-amd64` | Integrated `main` | Mutable after successful edge publication | Normal experimental deployment |
+| `beta` / `beta-amd64` | Explicit opt-in Beta build | Mutable after an authorized newer Beta | Prerelease testing |
 | `stable` / `stable-amd64` | Latest explicit stable SemVer release | Mutable only when a newer stable release is published | Stable deployment once available |
 | `latest` | Exact same digest as `stable` | Moves only with `stable` | Conventional stable alias |
 | `vMAJOR.MINOR.PATCH` | Exact stable release tag | Version-addressed | Named stable release |
-| `sha-<full-sha>` | One published `main` revision | Source-addressed | Integrated source audit |
+| `vMAJOR.MINOR.PATCH-beta.N` | Exact Beta publication | Version-addressed | Named prerelease |
+| `sha-<full-sha>` | One published Edge revision | Source-addressed | Integrated Edge source audit |
 | `@sha256:<digest>` | Exact OCI manifest | Immutable | Exact validation/reproduction/rollback |
 
 `latest` must never point to `dev` or `edge`.
@@ -117,6 +119,35 @@ Renovate has a separate ownership boundary.
 - Renovate remains `automerge: false`.
 
 The repository validator enforces both automation boundaries offline. Human-authored changelog text outside their explicit markers is not an automation target.
+
+## Beta AMD64 (#538)
+
+After the native publication Environment has been configured, an authorized
+owner can run **Publish Beta AMD64** on reviewed `main`, providing a positive
+`beta_number`. The identity comes from `BASE_VERSION` in that checkout, for
+example `v0.5.0-beta.1`. Dry run defaults to on. It builds and validates the
+image locally and uploads the evidence. It does not request a real exception
+or contact GHCR to publish. A separately authorized publication uses the same
+build and native CRITICAL admission as Edge, with one Runtime package. It
+creates the version tag in GHCR and moves only `beta` and `beta-amd64`.
+`latest` remains Stable.
+
+Use the Beta receipt, reviewed SHA and immutable digest for any downstream
+test. Current GHCR retention protects version tags and the Beta aliases.
+Before building a publication, the publisher reads public GHCR and refuses to
+reuse a version tag, publish a Beta at or below an existing Beta, publish a
+Beta whose base version is not above all published Stable versions, or proceed
+when existing Beta aliases disagree. The dry run skips this registry check.
+Edge and Beta share a non-cancelling publisher job lock. Reconcile any partial promotion by digest
+only with separate owner authorization, preserving the reviewed digest, before
+dispatching again. Beta applies the full source-archive check.
+If Beta reports missing sources, collect each exact Ubuntu source package and
+version from the failed source gate in the build log. After separate approval
+to publish those sources, the owner can run [Archive missing Ubuntu sources](https://github.com/eXPerience83/third-party-sources/actions/workflows/archive-ubuntu.yml)
+on Sources `main` with `distribution=ubuntu` and the exact `package` and
+`version` for one missing pair per dispatch. Leave `publication_run` blank.
+Confirm that every missing pair is publicly available in the catalog before
+starting a fresh Beta candidate. Automated incident recovery covers Edge and Stable.
 
 ## Accepted beta baseline → first stable v0.2.0
 

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 if (( $# != 3 )); then
-  echo "Usage: $0 edge|stable RUNTIME_INDEX_REF SHA_OR_RELEASE" >&2
+  echo "Usage: $0 edge|beta|stable RUNTIME_INDEX_REF SHA_OR_RELEASE" >&2
   exit 2
 fi
 
@@ -20,6 +20,11 @@ case "$1" in
     primary="sha-$identifier"
     runtime_tags=(edge edge-amd64)
     ;;
+  beta)
+    [[ "$identifier" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-beta\.[1-9][0-9]*$ ]] || exit 2
+    primary="$identifier"
+    runtime_tags=(beta beta-amd64)
+    ;;
   stable)
     [[ "$identifier" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || exit 2
     primary="$identifier"
@@ -35,8 +40,11 @@ fi
 
 # Publish only the validated Runtime index. Stage it by content before moving aliases.
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-if [[ "$1" == edge ]]; then
+if [[ "$channel" == edge || "$channel" == beta ]]; then
   python3 "$root/guard-stable-promotion.py" --content-only --runtime "$runtime_ref"
+fi
+if [[ "$channel" == beta ]]; then
+  python3 "$root/beta-publication-policy.py" guard "$identifier"
 fi
 
 upload_target() {
@@ -96,6 +104,10 @@ promote() {
 
 target="${runtime_ref%@*}:$primary"
 echo "Publishing $target from $runtime_ref"
+if [[ "$channel" == beta ]]; then
+  # The previous Beta can originate from a different reviewed revision.
+  env -u REMOTE_DEV_SOURCE_GUIDE python3 "$root/beta-publication-policy.py" guard "$identifier"
+fi
 recheck_admission
 docker buildx imagetools create --prefer-index=false --tag "$target" "$runtime_ref"
 verify_tag "$target" "${runtime_ref##*@}"

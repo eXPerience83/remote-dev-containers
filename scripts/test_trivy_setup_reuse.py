@@ -89,13 +89,18 @@ def validate(workflow: str) -> None:
     admission = (ROOT / "scripts/review-publication-critical.py").read_text(encoding="utf-8")
     require('trivy["validate"](report, review.IMAGE, ubuntu, identity["digest"], include_high=True)' in admission
             and 'scope == request["scope"]' in admission, "native admission must validate and recheck the exact scan")
-    for publisher, channel in (("publish-edge-amd64.yml", "edge"), ("release-stable-amd64.yml", "stable")):
+    for publisher, channel in (("publish-edge-amd64.yml", '"$PUBLICATION_CHANNEL"'), ("release-stable-amd64.yml", "stable")):
         text = (WORKFLOW.parent / publisher).read_text(encoding="utf-8")
         require(text.count(f'review-publication-critical.py gate {channel} "$REMOTE_DEV_DIGEST" "$UBUNTU_VERSION"') == 1
                 and "bash scripts/promote-publication-indexes.sh" in text
-                and "--report-only" not in text
                 and text.count("severity: HIGH,CRITICAL") == 1,
                 f"strict publication gate lost in {publisher}")
+        if publisher == "publish-edge-amd64.yml":
+            require(text.count("--report-only") == 1
+                    and "if: steps.metadata.outputs.channel == 'beta' && inputs.beta_dry_run == true" in text,
+                    "only Beta dry-run may use the report-only publication path")
+        else:
+            require("--report-only" not in text, "Stable must not use a report-only publication gate")
     require("sbom-base.spdx.json" in steps["Upload security and SBOM reports"]
             and "trivy-remote-dev.json" in steps["Upload security and SBOM reports"],
             "security artifacts must still be uploaded")

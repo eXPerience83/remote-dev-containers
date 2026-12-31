@@ -97,7 +97,7 @@ class GhcrLifecycleTests(unittest.TestCase):
                 planner.fetch_edge_runs()
 
     def test_weekly_history_rejects_active_promotions(self):
-        for path in ("publish-edge-amd64.yml", "release-stable-amd64.yml"):
+        for path in ("publish-edge-amd64.yml", "publish-beta-amd64.yml", "release-stable-amd64.yml"):
             for status in ("queued", "in_progress"):
                 run = dict(id=1, status=status, head_branch="main", path=f".github/workflows/{path}",
                            head_sha="a"*40, created_at="2026-12-01T00:00:00Z")
@@ -264,10 +264,19 @@ class GhcrLifecycleTests(unittest.TestCase):
             changed = [[dict(pages[runtime][0][0], id=9), *pages[runtime][0][1:]]]
             with mock.patch.object(planner, "inventory", side_effect=[pages[runtime], changed]):
                 self.assertEqual(planner.main(), 1)
-            for changed_history in ([runs[:1], []], [runs, runs[:1]]):
-                with mock.patch.object(planner, "fetch_publisher_runs",
-                                       side_effect=[runs, [], *changed_history]):
+            paths = ("publish-edge-amd64.yml", "publish-beta-amd64.yml", "release-stable-amd64.yml")
+            initial = {paths[0]: runs, paths[1]: [], paths[2]: []}
+            for changed_path in paths:
+                calls = {path: 0 for path in paths}
+                def changed_history(path):
+                    calls[path] += 1
+                    if calls[path] == 2 and path == changed_path:
+                        return runs[:1]
+                    return initial[path]
+                with self.subTest(changed_path=changed_path), mock.patch.object(
+                        planner, "fetch_publisher_runs", side_effect=changed_history):
                     self.assertEqual(planner.main(), 1)
+                    self.assertEqual(calls, dict.fromkeys(paths, 2))
             with mock.patch.object(planner, "extra_pins", return_value={
                     "remote-dev": set(), "remote-dev-base": {digest("base")}}):
                 self.assertEqual(planner.main(), 1)
@@ -402,11 +411,13 @@ class GhcrLifecycleTests(unittest.TestCase):
     def test_stable_and_beta_protected_regardless_of_age(self):
         d_stable = digest("stable-old")
         d_beta = digest("beta-old")
+        d_oci_beta = digest("beta-oci-only")
         d_forged = digest("forged-v9")
         inventories = {
             "remote-dev": {
                 d_stable: make_rec(1, d_stable, ["v0.2.0"], "2024-01-01T00:00:00Z"),
                 d_beta: make_rec(2, d_beta, ["v0.3.0-beta.1"], "2024-02-01T00:00:00Z"),
+                d_oci_beta: make_rec(4, d_oci_beta, ["v0.5.0-beta.2"], "2024-02-01T00:00:00Z"),
                 d_forged: make_rec(3, d_forged, ["v9.9.9"], "2024-03-01T00:00:00Z"),
             },
             "remote-dev-base": {},
@@ -415,6 +426,7 @@ class GhcrLifecycleTests(unittest.TestCase):
             "remote-dev": {
                 d_stable: img_manifest([digest("l1")]),
                 d_beta: img_manifest([digest("l2")]),
+                d_oci_beta: img_manifest([digest("l4")]),
                 d_forged: img_manifest([digest("l3")]),
             },
             "remote-dev-base": {},
@@ -430,6 +442,8 @@ class GhcrLifecycleTests(unittest.TestCase):
         self.assertEqual(res[d_stable]["reason"], "stable-release")
         self.assertEqual(res[d_beta]["status"], lc.PROTECTED)
         self.assertEqual(res[d_beta]["reason"], "beta-release")
+        self.assertEqual(res[d_oci_beta]["status"], lc.PROTECTED)
+        self.assertEqual(res[d_oci_beta]["reason"], "version-tag")
         self.assertEqual(res[d_forged]["status"], lc.PROTECTED)
         self.assertEqual(res[d_forged]["reason"], "version-tag")
 

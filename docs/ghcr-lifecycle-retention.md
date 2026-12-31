@@ -113,7 +113,8 @@ zero jobs and retirement of the dispatcher and worker. Recheck them and the
 publisher states before writes. The weekly diagnostic has no such exception.
 
 Do not disable workflows during preview. For the actual window, record the exact
-state of `publish-edge-amd64.yml`, `release-stable-amd64.yml`,
+state of `publish-edge-amd64.yml`, `publish-beta-amd64.yml`,
+`release-stable-amd64.yml`,
 `publish-pr-candidate-worker-amd64.yml`, and its indirect dispatcher
 `publish-pr-candidate-amd64.yml` with the Actions workflow GET API. Also prevent
 other package writers, including manual or external automation, from publishing.
@@ -123,12 +124,12 @@ The old `publish-amd64.yml` is retired and must not be enabled. The source
 recovery and image rescan workflows do not publish these images. The cleanup
 workflow itself is also a writer when apply is dispatched: run only one copy.
 
-Disable only those four workflows that were active, using the Actions workflow
+Disable the workflows from that list that were active, using the Actions workflow
 disable API. Install a shell `trap` before the first disable to re-enable exactly
 those that were active, even after errors or interruption; leave previously
 inactive workflows untouched. Verify each resulting state by GET. Drain and
 check all queued, requested, pending, waiting and in-progress runs and jobs,
-including already dispatched worker runs. On main, any other observed active run
+including already dispatched worker runs and Edge or Beta runs using their shared publisher. On main, any other observed active run
 blocks preview and apply, including stale queued runs with zero jobs. If such a
 run persists and GitHub cannot cancel it, restore the publishers and stop the
 main procedure until GitHub clears the run. Check the registry inventory and

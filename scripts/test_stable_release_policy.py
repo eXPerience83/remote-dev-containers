@@ -104,6 +104,26 @@ class ContractTests(unittest.TestCase):
                         with self.assertRaises(contract.ContractError):
                             contract.validate_other_channels(root)
 
+    def test_beta_requires_the_early_fail_closed_guard_and_shared_lock(self):
+        root = Path(__file__).resolve().parents[1]
+        path = ".github/workflows/publish-edge-amd64.yml"
+        workflow = (root / path).read_text(encoding="utf-8")
+        start = workflow.index("      - name: Guard Beta version before building")
+        end = workflow.index("      - name: Require local OCI index storage")
+        guard = workflow[start:end]
+        for invalid in (
+            workflow.replace(guard, ""),
+            workflow.replace(guard, "") + guard,
+            workflow.replace(guard, guard.replace(" && inputs.beta_dry_run != true", "")),
+            workflow.replace(guard, guard.replace('guard "$PROJECT_VERSION"', 'guard "$PROJECT_VERSION" || true')),
+            workflow.replace("group: publish-edge-amd64", "group: ${{ github.workflow }}"),
+            workflow.replace("cancel-in-progress: false", "cancel-in-progress: true"),
+        ):
+            with self.subTest(change=invalid[start:start + 80]), patch.object(
+                    contract, "read", side_effect=lambda r, p: invalid if p == path else (r / p).read_text()):
+                with self.assertRaises(contract.ContractError):
+                    contract.validate_other_channels(root)
+
     def test_edge_rejects_reruns_and_premature_login(self):
         root = Path(__file__).resolve().parents[1]
         path = ".github/workflows/publish-edge-amd64.yml"
@@ -111,8 +131,8 @@ class ContractTests(unittest.TestCase):
         login = edge[edge.index("      - uses: docker/login-action"):edge.index("      - name: Promote one scanned")]
         for invalid in (
             edge.replace('"$GITHUB_RUN_ATTEMPT" != 1', 'false'),
-            edge.replace("      - name: Promote one scanned and smoke-tested digest to canonical edge tags",
-                         "      - name: Promote one scanned and smoke-tested digest to canonical edge tags\n        if: true"),
+            edge.replace("digest to its channel tags\n        if: inputs.beta_dry_run != true",
+                         "digest to its channel tags\n        if: true"),
             edge.replace(login, "").replace("      - name: Resolve image metadata",
                                              login + "      - name: Resolve image metadata"),
         ):

@@ -485,8 +485,9 @@ def run_lifecycle_plan(pages_by_pkg, revision="", now=None, include_evidence=Fal
         require(additional_pins[package] <= inventories[package].keys(), "extra pin missing from inventory")
     releases = fetch_releases()
     if simulation:
-        edge_runs = fetch_publisher_runs("publish-edge-amd64.yml")
-        stable_runs = fetch_publisher_runs("release-stable-amd64.yml")
+        publishers = ("publish-edge-amd64.yml", "publish-beta-amd64.yml", "release-stable-amd64.yml")
+        publication_runs = {path: fetch_publisher_runs(path) for path in publishers}
+        edge_runs = publication_runs["publish-edge-amd64.yml"]
         deliveries = weekly_edge_deliveries(edge_runs, tags_by_pkg[REMOTE_PROPOSAL.runtime])
     else:
         edge_runs = fetch_edge_runs()
@@ -535,8 +536,7 @@ def run_lifecycle_plan(pages_by_pkg, revision="", now=None, include_evidence=Fal
         partial_promotions=pending,
     )
     if simulation:
-        require(fetch_publisher_runs("publish-edge-amd64.yml") == edge_runs
-                and fetch_publisher_runs("release-stable-amd64.yml") == stable_runs
+        require({path: fetch_publisher_runs(path) for path in publishers} == publication_runs
                 and fetch_releases() == releases,
                 "Publication history changed during simulation")
         require(candidate_pr_states(tags_by_pkg, include_closed=True) == prs,

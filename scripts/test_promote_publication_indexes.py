@@ -37,13 +37,33 @@ if args[0] == "image":
 assert args[:2] == ["buildx", "imagetools"], args
 if args[-1] == "--raw":
     title = "Remote Dev Base" if "remote-dev-base" in args[3] else "Remote Dev"
-    guide = "https://github.com/eXPerience83/remote-dev-containers/blob/" + os.environ["GITHUB_SHA"] + "/third_party/README.md#obtaining-third-party-source-files"
+    revision = "a" * 40 if os.environ.get("PREVIOUS_BETA") and args[3].endswith("sha256:" + "a" * 64) else os.environ["GITHUB_SHA"]
+    guide = "https://github.com/eXPerience83/remote-dev-containers/blob/" + revision + "/third_party/README.md#obtaining-third-party-source-files"
     print(json.dumps({"mediaType": "application/vnd.oci.image.index.v1+json",
                       "annotations": {"org.opencontainers.image.description": title + " - sources and notices: " + guide},
                       "manifests": [{"platform": {"os": "linux", "architecture": "amd64"},
                                      "mediaType": "application/vnd.oci.image.manifest.v1+json",
                                      "digest": "sha256:" + "d" * 64}]}))
     sys.exit(0)
+if args[2] == "inspect" and args[-1] == "{{json .Image}}" and os.environ.get("PREVIOUS_BETA"):
+    print(json.dumps({"os": "linux", "architecture": "amd64", "config": {"Labels": {
+        "org.opencontainers.image.version": "v0.3.0-beta.1",
+        "io.github.experience83.remote-dev.channel": "beta"}}}))
+    sys.exit(0)
+if (args[2] == "inspect" and os.environ["EXPECTED_CHANNEL"] == "beta"
+        and args[3] in refs and "-beta." in args[3] and not Path("version-created").exists()):
+    if failure == "beta-version-conflict":
+        print(json.dumps(refs[args[3]]))
+        sys.exit(0)
+    print("manifest unknown", file=sys.stderr)
+    sys.exit(1)
+if (args[2] == "inspect" and os.environ["EXPECTED_CHANNEL"] == "beta"
+        and args[3].endswith((":beta", ":beta-amd64")) and not Path("version-created").exists()):
+    if os.environ.get("PREVIOUS_BETA"):
+        print(json.dumps("sha256:" + "a" * 64))
+        sys.exit(0)
+    print("manifest unknown", file=sys.stderr)
+    sys.exit(1)
 if args[2] == "inspect" and not Path("local.jsonl").exists():
     if failure == "content-conflict" and "remote-dev:" in args[3]:
         print(json.dumps("sha256:" + "0" * 64))
@@ -56,6 +76,7 @@ if args[2] == "create":
     if failure == "version-write" and "--metadata-file" not in args and "remote-dev@" in args[-1]:
         sys.exit(73)
     if "--metadata-file" not in args:
+        Path("version-created").touch()
         sys.exit(0)
     if failure == "write" or (failure == "runtime-write" and "remote-dev@" in args[-1]):
         sys.exit(73)
@@ -76,28 +97,58 @@ else:
 """
 
 
+def test_previous_beta_from_another_revision():
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        docker = root / "docker"
+        docker.write_text("#!" + sys.executable + "\n" + STUB, encoding="utf-8")
+        docker.chmod(0o755)
+        gh = root / "gh"
+        gh.write_text("#!" + sys.executable + "\nimport json,sys\nprint(json.dumps([] if 'page=2' in sys.argv[-1] else [{'id':1,'name':'sha256:'+'a'*64,'metadata':{'container':{'tags':['v0.3.0-beta.1']}}}]))\n", encoding="utf-8")
+        gh.chmod(0o755)
+        python = root / "python3"
+        python.write_text("#!/bin/bash\nif [[ $1 == */review-publication-critical.py ]]; then exit 0; fi\nexec \"$REAL_PYTHON\" \"$@\"\n", encoding="utf-8")
+        python.chmod(0o755)
+        tags = ["v0.3.0-beta.2", "beta", "beta-amd64", "index-sha256-" + RUNTIME_DIGEST[7:]]
+        refs = {f"{RUNTIME}:{tag}": RUNTIME_DIGEST for tag in tags}
+        result = subprocess.run(["bash", str(PROMOTE), "beta", f"{RUNTIME}@{RUNTIME_DIGEST}", tags[0]],
+            cwd=root, capture_output=True, text=True, timeout=15,
+            env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "REAL_PYTHON": sys.executable,
+                 "EXPECTED_CHANNEL": "beta", "GITHUB_SHA": SHA, "UBUNTU_VERSION": "26.04",
+                 "FAIL": "", "PREVIOUS_BETA": "1", "READBACKS": json.dumps(refs)})
+        assert result.returncode == 0, (result.stdout, result.stderr)
+        assert (root / "version-created").exists()
+
+
 def main() -> None:
+    test_previous_beta_from_another_revision()
     for channel, identifier, runtime_tags in (
         ("edge", SHA, ["edge", "edge-amd64", "sha-" + SHA]),
         ("stable", VERSION, [VERSION, "stable", "stable-amd64", "latest"]),
+        ("beta", VERSION + "-beta.1", [VERSION + "-beta.1", "beta", "beta-amd64"]),
     ):
         runtime_targets = [f"{RUNTIME}:{tag}" for tag in runtime_tags]
         readbacks = dict.fromkeys(runtime_targets, RUNTIME_DIGEST)
-        primary = "sha-" + SHA if channel == "edge" else VERSION
+        primary = "sha-" + SHA if channel == "edge" else identifier
         versions = [f"{RUNTIME}:{primary}"]
         first = [f"{RUNTIME}:index-sha256-{RUNTIME_DIGEST[7:]}"]
         readbacks[first[0]] = RUNTIME_DIGEST
         failures = ["", "local", "push", "write", "metadata",
                     *(f"expired-{i}" for i in range(1, len(runtime_targets) + 2)),
                     *runtime_targets, *first, "version-write"]
-        if channel == "edge":
+        if channel in ("edge", "beta"):
             failures.append("content-conflict")
+        if channel == "beta":
+            failures.extend(["beta-version-conflict", "beta-interrupted", "beta-late-newer"])
         for failure in failures:
             with tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 stub = root / "docker"
                 stub.write_text("#!" + sys.executable + "\n" + STUB, encoding="utf-8")
                 stub.chmod(0o755)
+                gh = root / "gh"
+                gh.write_text("#!" + sys.executable + "\nimport json, os, sys\nlog = __import__('pathlib').Path('local.jsonl')\npushed = log.exists() and any(json.loads(line)[0] == 'push' for line in log.read_text().splitlines())\ntags = ['edge', 'v0.3.0-beta.3'] if os.environ['FAIL'] == 'beta-interrupted' or (os.environ['FAIL'] == 'beta-late-newer' and pushed) else ['edge']\nprint(json.dumps([] if 'page=2' in sys.argv[-1] else [{'id': 1, 'name': 'sha256:' + 'a'*64, 'metadata': {'container': {'tags': tags}}}]))\n", encoding="utf-8")
+                gh.chmod(0o755)
                 python = root / "python3"
                 python.write_text("""#!/bin/bash
 set -euo pipefail
@@ -118,12 +169,24 @@ echo check >> checks
                          "GITHUB_SHA": SHA, "FAIL": failure, "READBACKS": json.dumps(readbacks)},
                 )
                 assert (result.returncode == 0) == (not failure), (channel, failure, result.stderr)
-                if failure == "content-conflict":
-                    assert "content tag points at another index" in result.stdout
+                if failure in ("content-conflict", "beta-version-conflict", "beta-interrupted"):
+                    if failure == "content-conflict":
+                        assert "content tag points at another index" in result.stdout
+                    elif failure == "beta-version-conflict":
+                        assert "immutable Beta tag already exists" in result.stderr
+                    else:
+                        assert "must advance" in result.stderr
                     assert not (root / "local.jsonl").exists()
                     assert not (root / "calls.jsonl").exists()
                     continue
                 local = [json.loads(line) for line in (root / "local.jsonl").read_text().splitlines()]
+                if failure == "beta-late-newer":
+                    assert "must advance" in result.stderr
+                    assert [call[1] for call in local if call[0] == "push"] == first
+                    calls = [json.loads(line) for line in (root / "calls.jsonl").read_text().splitlines()]
+                    assert not any(call[0] == "create" for call in calls)
+                    assert not (root / "version-created").exists()
+                    continue
                 assert "remote-dev-base" not in str(local)
                 pushes = [call[1] for call in local if call[0] == "push"]
                 if failure.startswith("expired-"):

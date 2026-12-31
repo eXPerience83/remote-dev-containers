@@ -20,6 +20,7 @@ ENDPOINT = f"users/{OWNER}/packages/container/{PACKAGE}"
 BATCH_IDS = (1225196851, 1283530770, 1524228192)
 ABSENT_REFERRERS = {"api-empty", "fallback-empty", "api-and-fallback-unavailable"}
 CHANNELS = {"stable", "stable-amd64", "latest", "edge", "edge-amd64", "dev", "dev-amd64"}
+BETA_CHANNELS = {"beta", "beta-amd64"}
 VERSION_TAG = re.compile(r"v?[0-9]+\.[0-9]+\.[0-9]+(?:[-.][A-Za-z0-9.-]+)?")
 HEX = re.compile(r"[0-9a-f]{64}")
 ACTIVE = ("queued", "in_progress", "requested", "waiting", "pending")
@@ -96,7 +97,7 @@ def protected_roots(records, pins):
     require(CHANNELS <= tags.keys(), "required protected channel missing")
     require(pins <= records.keys(), "preserved pin missing")
     return pins | {digest for tag, digest in tags.items()
-                   if tag in CHANNELS or VERSION_TAG.fullmatch(tag)}
+                   if tag in CHANNELS or tag in BETA_CHANNELS or VERSION_TAG.fullmatch(tag)}
 
 
 def verify_protected(roots, inspect):
