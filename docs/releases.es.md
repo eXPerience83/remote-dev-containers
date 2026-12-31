@@ -27,9 +27,9 @@ Para nuevas estables, utiliza el workflow Release Stable AMD64 descrito más aba
 De la identidad más fuerte para reproducir a la etiqueta más orientada a personas:
 
 1. **Digest OCI** — `@sha256:<digest>` identifica exactamente el objeto inmutable del registro y es la referencia más fuerte para rollback/reproducción.
-2. **Revisión completa del código fuente** — el SHA completo del commit Git identifica el árbol de código. Las revisiones publicadas de `main` también reciben tags `sha-<full-sha>`.
-3. **Identidad de build/release** — edge usa `edge-YYYY.MM.DD-<7-char-sha>`; stable usa `vMAJOR.MINOR.PATCH` exacto; los candidatos históricos de PR conservan su identidad original.
-4. **Canal** — `edge` o `stable` es el puntero mutable de madurez. `latest` es siempre un alias de `stable`.
+2. **Revisión completa del código fuente** — el SHA completo del commit Git identifica el árbol de código. Las revisiones publicadas de Edge reciben tags `sha-<full-sha>`; Beta usa su propio tag versionado y digest.
+3. **Identidad de build/release** — edge usa `edge-YYYY.MM.DD-<7-char-sha>`; beta usa `vMAJOR.MINOR.PATCH-beta.N`; stable usa `vMAJOR.MINOR.PATCH` exacto; los candidatos históricos de PR conservan su identidad original.
+4. **Canal** — `edge`, `beta` o `stable` es el puntero mutable de madurez. `latest` es siempre un alias de `stable`.
 
 La fecha de una identidad edge corresponde a la fecha UTC de publicación. Nunca se trata como evidencia más fuerte que el SHA completo o el digest OCI.
 
@@ -50,7 +50,8 @@ Source revision: 22a3bda...<SHA completo>
 | `stable` / `stable-amd64` | Última release SemVer estable explícita | Mutable solo al publicar una estable posterior | Despliegue estable cuando exista |
 | `latest` | Exactamente el mismo digest que `stable` | Se mueve solo con `stable` | Alias convencional de estable |
 | `vMAJOR.MINOR.PATCH` | Tag exacto de release estable | Direccionado por versión | Release estable con nombre |
-| `sha-<full-sha>` | Una revisión publicada de `main` | Direccionado por fuente | Auditoría de una revisión integrada |
+| `vMAJOR.MINOR.PATCH-beta.N` | Publicación Beta exacta | Direccionado por versión | Prerelease con nombre |
+| `sha-<full-sha>` | Una revisión Edge publicada | Direccionado por fuente | Auditoría de una revisión Edge integrada |
 | `@sha256:<digest>` | Manifest OCI exacto | Inmutable | Validación/reproducción/rollback exactos |
 
 `latest` es siempre un alias de `stable`; nunca debe apuntar a `dev` ni a `edge`.

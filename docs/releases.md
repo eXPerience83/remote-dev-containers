@@ -27,9 +27,9 @@ For new stable releases, use the owner-dispatched Release Stable AMD64 workflow 
 From strongest reproduction identity to most human-oriented label:
 
 1. **OCI digest** — `@sha256:<digest>` is the exact immutable registry object and the strongest rollback/reproduction reference.
-2. **Full source revision** — the complete Git commit SHA identifies the source tree. Published `main` revisions also receive `sha-<full-sha>` tags.
-3. **Build/release identity** — edge uses `edge-YYYY.MM.DD-<7-char-sha>`; stable uses exact `vMAJOR.MINOR.PATCH`; historical PR candidates keep their original identity.
-4. **Channel** — `edge` or `stable` is the mutable maturity pointer. `latest` is always an alias of `stable`.
+2. **Full source revision** — the complete Git commit SHA identifies the source tree. Published Edge revisions receive `sha-<full-sha>` tags; Beta uses its own version tag and digest.
+3. **Build/release identity** — edge uses `edge-YYYY.MM.DD-<7-char-sha>`; beta uses `vMAJOR.MINOR.PATCH-beta.N`; stable uses exact `vMAJOR.MINOR.PATCH`; historical PR candidates keep their original identity.
+4. **Channel** — `edge`, `beta` or `stable` is the mutable maturity pointer. `latest` is always an alias of `stable`.
 
 The date in an edge identity is the UTC publication date. It is never treated as stronger evidence than the full source SHA or OCI digest.
 
@@ -50,7 +50,8 @@ Source revision: 22a3bda...<full SHA>
 | `stable` / `stable-amd64` | Latest explicit stable SemVer release | Mutable only when a newer stable release is published | Stable deployment once available |
 | `latest` | Exact same digest as `stable` | Moves only with `stable` | Conventional stable alias |
 | `vMAJOR.MINOR.PATCH` | Exact stable release tag | Version-addressed | Named stable release |
-| `sha-<full-sha>` | One published `main` revision | Source-addressed | Integrated source audit |
+| `vMAJOR.MINOR.PATCH-beta.N` | Exact Beta publication | Version-addressed | Named prerelease |
+| `sha-<full-sha>` | One published Edge revision | Source-addressed | Integrated Edge source audit |
 | `@sha256:<digest>` | Exact OCI manifest | Immutable | Exact validation/reproduction/rollback |
 
 `latest` must never point to `dev` or `edge`.
