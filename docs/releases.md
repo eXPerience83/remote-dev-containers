@@ -138,9 +138,13 @@ reuse a version tag, promote a lower version, or proceed when existing Beta
 aliases disagree. The dry run skips this registry check. Edge and Beta share
 a non-cancelling publisher job lock. Reconcile any partial promotion
 by digest before dispatching again. Beta applies the full source-archive check.
-The existing automated recovery accepts only Edge and Stable. If Beta reports
-missing sources, use its exact source evidence to request recovery through the
-existing owner-approved process before starting a fresh Beta candidate.
+If Beta reports missing sources, collect each exact Ubuntu source package and
+version from the failed source gate in the build log. After separate approval
+to publish those sources, the owner can run [Archive missing Ubuntu sources](https://github.com/eXPerience83/third-party-sources/actions/workflows/archive-ubuntu.yml)
+on Sources `main` with `distribution=ubuntu` and the exact `package` and
+`version` for one missing pair per dispatch. Leave `publication_run` blank.
+Confirm that every missing pair is publicly available in the catalog before
+starting a fresh Beta candidate. Automated incident recovery covers Edge and Stable.
 
 ## Accepted beta baseline → first stable v0.2.0
 

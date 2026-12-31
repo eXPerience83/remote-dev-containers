@@ -138,10 +138,15 @@ y rechaza reutilizar un tag versionado, retroceder de versión o continuar si
 los dos alias existentes discrepan. El ensayo omite esta consulta. Edge y Beta
 se ejecutan en serie sin cancelar el job que ya se está ejecutando. Concilia por digest
 cualquier promoción parcial antes de un nuevo despacho. Beta aplica el
-control completo de fuentes. La recuperación automática vigente solo admite
-Edge y Stable. Si faltan fuentes en Beta, usa sus evidencias exactas para
-solicitar la recuperación por el procedimiento aprobado antes de un candidato
-Beta nuevo.
+control completo de fuentes. Si faltan fuentes en Beta, recoge cada par exacto
+de paquete fuente Ubuntu y versión del control fallido en el log del build.
+Tras autorizar por separado la publicación de esas fuentes, el propietario
+puede lanzar [Archive missing Ubuntu sources](https://github.com/eXPerience83/third-party-sources/actions/workflows/archive-ubuntu.yml)
+desde `main` de Sources, con `distribution=ubuntu` y los valores exactos de
+`package` y `version` para un par por despacho. Deja `publication_run` vacío.
+Confirma la disponibilidad pública de todos los pares en el catálogo antes de
+lanzar un candidato Beta nuevo. La recuperación automática por incidente cubre
+Edge y Stable.
 
 ## Beta aceptada → primera estable v0.2.0
 
