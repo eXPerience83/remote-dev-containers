@@ -264,10 +264,19 @@ class GhcrLifecycleTests(unittest.TestCase):
             changed = [[dict(pages[runtime][0][0], id=9), *pages[runtime][0][1:]]]
             with mock.patch.object(planner, "inventory", side_effect=[pages[runtime], changed]):
                 self.assertEqual(planner.main(), 1)
-            for changed_history in ([runs[:1], [], []], [runs, runs[:1], []], [runs, [], runs[:1]]):
-                with mock.patch.object(planner, "fetch_publisher_runs",
-                                       side_effect=[runs, [], [], *changed_history]):
+            paths = ("publish-edge-amd64.yml", "publish-beta-amd64.yml", "release-stable-amd64.yml")
+            initial = {paths[0]: runs, paths[1]: [], paths[2]: []}
+            for changed_path in paths:
+                calls = {path: 0 for path in paths}
+                def changed_history(path):
+                    calls[path] += 1
+                    if calls[path] == 2 and path == changed_path:
+                        return runs[:1]
+                    return initial[path]
+                with self.subTest(changed_path=changed_path), mock.patch.object(
+                        planner, "fetch_publisher_runs", side_effect=changed_history):
                     self.assertEqual(planner.main(), 1)
+                    self.assertEqual(calls, dict.fromkeys(paths, 2))
             with mock.patch.object(planner, "extra_pins", return_value={
                     "remote-dev": set(), "remote-dev-base": {digest("base")}}):
                 self.assertEqual(planner.main(), 1)

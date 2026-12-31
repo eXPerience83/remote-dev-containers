@@ -134,10 +134,12 @@ creates the version tag in GHCR and moves only `beta` and `beta-amd64`.
 Use the Beta receipt, reviewed SHA and immutable digest for any downstream
 test. Current GHCR retention protects version tags and the Beta aliases.
 Before building a publication, the publisher reads public GHCR and refuses to
-reuse a version tag, promote a lower version, or proceed when existing Beta
-aliases disagree. The dry run skips this registry check. Edge and Beta share
-a non-cancelling publisher job lock. Reconcile any partial promotion
-by digest before dispatching again. Beta applies the full source-archive check.
+reuse a version tag, publish a Beta at or below an existing Beta, publish a
+Beta whose base version is not above all published Stable versions, or proceed
+when existing Beta aliases disagree. The dry run skips this registry check.
+Edge and Beta share a non-cancelling publisher job lock. Reconcile any partial promotion by digest
+only with separate owner authorization, preserving the reviewed digest, before
+dispatching again. Beta applies the full source-archive check.
 If Beta reports missing sources, collect each exact Ubuntu source package and
 version from the failed source gate in the build log. After separate approval
 to publish those sources, the owner can run [Archive missing Ubuntu sources](https://github.com/eXPerience83/third-party-sources/actions/workflows/archive-ubuntu.yml)

@@ -49,7 +49,7 @@ def verify_ci(sha):
                         for key, run in runs.items()), "Required Beta CI changed during verification")
 
 
-def published_betas():
+def published_versions():
     """Read every active package version; an uncertain inventory blocks publication."""
     tags = set()
     ids = set()
@@ -66,7 +66,10 @@ def published_betas():
         registry.demand(isinstance(rows, list) and len(rows) <= 100, "Invalid GHCR inventory page")
         if not rows:
             registry.demand(bool(ids), "Empty GHCR package inventory")
-            return [version_parts(tag) for tag in tags if BETA_VERSION.fullmatch(tag)]
+            betas = [version_parts(tag) for tag in tags if BETA_VERSION.fullmatch(tag)]
+            releases = [tuple(map(int, match.groups())) for tag in tags
+                        if (match := registry.VERSION.fullmatch(tag))]
+            return betas, releases
         registry.demand(previous_size is None or previous_size == 100,
                         "Incomplete GHCR inventory pagination")
         previous_size = len(rows)
@@ -92,7 +95,9 @@ def published_betas():
 def guard(tag):
     candidate = version_parts(tag)
     registry.demand(registry.read_tag("remote-dev", tag) is None, "The immutable Beta tag already exists")
-    published = published_betas()
+    published, releases = published_versions()
+    registry.demand(not releases or max(releases) < candidate[:3],
+                    "Beta base version must exceed the latest published Stable version")
     registry.demand(not published or max(published) < candidate,
                     "Beta promotion must advance the prerelease version")
     beta = registry.read_tag("remote-dev", "beta")
