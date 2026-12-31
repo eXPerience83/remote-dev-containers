@@ -5,7 +5,7 @@ from pathlib import Path
 import runpy
 import sys
 
-pilot = runpy.run_path(str(Path(__file__).with_name("critical-review-pilot.py")))
+pilot = runpy.run_path(str(Path(__file__).with_name("critical_review.py")))
 tools = runpy.run_path(str(Path(__file__).with_name("validate-trivy-image-report.py")))["EXPECTED_TOOLS"]
 
 

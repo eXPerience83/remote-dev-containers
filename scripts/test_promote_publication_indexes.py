@@ -101,10 +101,10 @@ def main() -> None:
                 python = root / "python3"
                 python.write_text("""#!/bin/bash
 set -euo pipefail
-if [[ "$1" != */validate-trivy-image-report.py ]]; then
+if [[ "$1" != */review-publication-critical.py ]]; then
   exec "$REAL_PYTHON" "$@"
 fi
-[[ "$*" == *" --expect-local-id $EXPECTED --expect-ubuntu 26.04 --recheck" ]]
+[[ "$*" == *" recheck $EXPECTED_CHANNEL $EXPECTED 26.04" ]]
 echo check >> checks
 [[ "$FAIL" != "expired-$(wc -l < checks)" ]]
 """, encoding="utf-8")
@@ -114,7 +114,7 @@ echo check >> checks
                     ["bash", str(PROMOTE), channel, runtime_ref, identifier],
                     cwd=root, capture_output=True, text=True, timeout=15,
                     env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}",
-                         "REAL_PYTHON": sys.executable, "EXPECTED": RUNTIME_DIGEST, "UBUNTU_VERSION": "26.04",
+                         "REAL_PYTHON": sys.executable, "EXPECTED": RUNTIME_DIGEST, "EXPECTED_CHANNEL": channel, "UBUNTU_VERSION": "26.04",
                          "GITHUB_SHA": SHA, "FAIL": failure, "READBACKS": json.dumps(readbacks)},
                 )
                 assert (result.returncode == 0) == (not failure), (channel, failure, result.stderr)

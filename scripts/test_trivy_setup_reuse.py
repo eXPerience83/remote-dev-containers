@@ -84,12 +84,14 @@ def validate(workflow: str) -> None:
             "both local scans must validate their exact IDs and report findings")
     promotion = (ROOT / "scripts/promote-publication-indexes.sh").read_text(
         encoding="utf-8")
-    require(promotion.count("--publication --expect-image remote-dev:local") == 1
-            and "--recheck" in promotion and "--report-only" not in promotion,
-            "promotion must recheck the same Runtime report before writing")
-    for publisher in ("publish-edge-amd64.yml", "release-stable-amd64.yml"):
+    require('review-publication-critical.py" recheck "$channel" "${runtime_ref##*@}" "$UBUNTU_VERSION"' in promotion
+            and "--report-only" not in promotion, "promotion must recheck the same Runtime report before writing")
+    admission = (ROOT / "scripts/review-publication-critical.py").read_text(encoding="utf-8")
+    require('trivy["validate"](report, review.IMAGE, ubuntu, identity["digest"], include_high=True)' in admission
+            and 'scope == request["scope"]' in admission, "native admission must validate and recheck the exact scan")
+    for publisher, channel in (("publish-edge-amd64.yml", "edge"), ("release-stable-amd64.yml", "stable")):
         text = (WORKFLOW.parent / publisher).read_text(encoding="utf-8")
-        require(text.count("--publication --expect-image remote-dev:local") == 1
+        require(text.count(f'review-publication-critical.py gate {channel} "$REMOTE_DEV_DIGEST" "$UBUNTU_VERSION"') == 1
                 and "bash scripts/promote-publication-indexes.sh" in text
                 and "--report-only" not in text
                 and text.count("severity: HIGH,CRITICAL") == 1,

@@ -20,8 +20,9 @@ def load(filename):
     return module
 
 
-pilot = load("critical-review-pilot")
+pilot = load("critical_review")
 fixture = load("critical-review-pilot-fixture")
+publication = load("review-publication-critical")
 SHA = "c" * 40
 CHILD = 250
 ORIGINAL = 100
@@ -45,13 +46,16 @@ def run(number, sha, workflow, actor, **fields):
 class FakeAPI:
     def __init__(self, request):
         self.request_data = request
-        self.original = run(request["scope"]["run"], SHA, pilot.ORIGIN, pilot.OWNER_ACCOUNT,
+        scope = request["scope"]
+        name = self.name = pilot.review_environment(scope)
+        prefix = "CRITICAL pilot" if scope["simulation"] else "CRITICAL publication"
+        self.original = run(scope["run"], SHA, scope["workflow"], pilot.OWNER_ACCOUNT,
                             status="in_progress", conclusion=None)
         self.child = run(CHILD, SHA, pilot.REVIEW, pilot.BOT, status="completed", conclusion="success",
                          created_at=pilot.utc(request["requested_at"]),
-                         display_title=f"CRITICAL pilot / {request['scope']['run']} / {pilot.fingerprint(request)}")
+                         display_title=f"{prefix} / {scope['run']} / {pilot.fingerprint(request)}")
         # Get an environment includes a branch_policy marker in protection_rules.
-        self.protection = {"id": 8, "name": pilot.ENVIRONMENT, "updated_at": pilot.utc(START),
+        self.protection = {"id": 8, "name": name, "updated_at": pilot.utc(START),
                            "protection_rules": [
                                {"id": 3755, "node_id": "MDQ6R2F0ZTM3NTU=", "type": "required_reviewers",
                                 "prevent_self_review": True,
@@ -59,9 +63,11 @@ class FakeAPI:
                                {"id": 3756, "node_id": "MDQ6R2F0ZTM3NTY=", "type": "branch_policy"},
                            ],
                            "deployment_branch_policy": {"protected_branches": False, "custom_branch_policies": True}}
+        if name == pilot.PUBLICATION_ENVIRONMENT:
+            self.protection["can_admins_bypass"] = False
         self.branches = {"total_count": 1, "branch_policies": [{"id": 9, "name": "main", "type": "branch"}]}
         self.history = [{"state": "approved", "user": user(pilot.OWNER_ACCOUNT), "comment": "",
-                         "environments": [{"name": pilot.ENVIRONMENT, "id": 8}]}]
+                         "environments": [{"name": name, "id": 8}]}]
         self.calls = []
         self.failure = {}
         self.head = SHA
@@ -70,11 +76,12 @@ class FakeAPI:
         self.calls.append((method, path))
         if path in self.failure:
             raise self.failure[path]
-        environment_path = f"environments/{pilot.ENVIRONMENT}"
+        environment_path = f"environments/{self.name}"
         if path == f"actions/workflows/{pilot.REVIEW}/dispatches":
             assert method == "POST"
             assert payload == {"ref": "main", "inputs": {
                 "origin": str(self.request_data["scope"]["run"]), "request": pilot.fingerprint(self.request_data),
+                "kind": "synthetic" if self.request_data["scope"]["simulation"] else "publication",
                 "deadline": str(self.request_data["decision_deadline"]),
                 "summary": payload["inputs"]["summary"], "summary_sha256": self.request_data["summary_sha256"]}}
             assert hashlib.sha256(payload["inputs"]["summary"].encode()).hexdigest() == self.request_data["summary_sha256"]
@@ -303,7 +310,7 @@ class ReviewTests(unittest.TestCase):
         request, api = self.prepare()
         protection = pilot.environment(api)
         exact_title = api.child["display_title"]
-        api.child.update(status="queued", conclusion=None, display_title="CRITICAL pilot decision (synthetic)")
+        api.child.update(status="queued", conclusion=None, display_title=pilot.WORKFLOW_NAME)
         clock = [request["requested_at"]]
         sleeps = []
 
@@ -323,7 +330,7 @@ class ReviewTests(unittest.TestCase):
         api.child.update(status="queued", conclusion=None, display_title="Wrong request")
         with self.assertRaisesRegex(ValueError, "title does not match"):
             pilot.await_review(api, request, CHILD, protection, sleep=self.fail)
-        api.child["display_title"] = "CRITICAL pilot decision (synthetic)"
+        api.child["display_title"] = pilot.WORKFLOW_NAME
         clock = [request["requested_at"]]
         sleeps = []
 
@@ -342,7 +349,7 @@ class ReviewTests(unittest.TestCase):
     def test_title_retry_preserves_identity_and_decision_deadline(self):
         request, api = self.prepare()
         protection = pilot.environment(api)
-        api.child.update(status="queued", conclusion=None, display_title="CRITICAL pilot decision (synthetic)")
+        api.child.update(status="queued", conclusion=None, display_title=pilot.WORKFLOW_NAME)
         actor = api.child["actor"]
         api.child["actor"] = dict(actor, id=1)
         with self.assertRaisesRegex(ValueError, "identity or actor changed"):
@@ -475,6 +482,61 @@ class ReviewTests(unittest.TestCase):
                 pilot.dispatch(pilot.API("synthetic-token"), request, (self.evidence / "review.md").read_text())
             connection.request.assert_called_once()
             self.assertEqual(connection.request.call_args.kwargs["headers"]["X-GitHub-Api-Version"], "2026-03-10")
+
+
+class PublicationReviewTests(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.directory = Path(scratch.name)
+        self.evidence = self.directory / "decision"
+        self.identity = dict(IDENTITY, simulation=False, workflow=pilot.PUBLICATION_WORKFLOWS["edge"])
+
+    def reports(self, scenario):
+        local = self.directory / "fixture"
+        fixture.generate(local, scenario)
+        for name in publication.EVIDENCE_FILES:
+            data = (local / "trivy.json").read_bytes() if name.startswith("trivy-") else b'{"status":"matched"}'
+            (self.directory / name).write_bytes(data)
+
+    def test_scoped_publication_receipt_and_recheck(self):
+        self.reports("critical")
+        sessions = []
+
+        def api():
+            request = json.loads((self.evidence / "request.json").read_bytes())
+            sessions.append(FakeAPI(request))
+            return sessions[-1]
+
+        with redirect_stdout(io.StringIO()):
+            publication.gate(self.directory, self.evidence, self.identity, "26.04", io.StringIO(), api)
+            publication.recheck(self.directory, self.evidence, self.identity, "26.04", sessions[0])
+            self.assertEqual(len([p for m, p in sessions[0].calls if m == "POST"]), 1)
+            stable = dict(self.identity, channel="stable", workflow=pilot.PUBLICATION_WORKFLOWS["stable"])
+            with self.assertRaisesRegex(ValueError, "candidate or its evidence changed"):
+                publication.recheck(self.directory, self.evidence, stable, "26.04", sessions[0])
+            sbom = self.directory / "sbom-publish-remote-dev.spdx.json"
+            sbom.write_bytes(sbom.read_bytes() + b" ")
+            with self.assertRaisesRegex(ValueError, "candidate or its evidence changed"):
+                publication.recheck(self.directory, self.evidence, self.identity, "26.04", sessions[0])
+
+    def test_clean_skips_review_and_source_errors_block(self):
+        self.reports("clean")
+        publication.gate(self.directory, self.evidence, self.identity, "26.04", io.StringIO(),
+                         lambda: self.fail("clean candidate requested a review"))
+        request = json.loads((self.evidence / "request.json").read_bytes())
+        api = FakeAPI(request)
+        publication.recheck(self.directory, self.evidence, self.identity, "26.04", api)
+        (self.directory / "ubuntu-source-archive-comparison.json").write_text('{"status":"failed"}')
+        with self.assertRaisesRegex(ValueError, "Source archive verification"):
+            publication.recheck(self.directory, self.evidence, self.identity, "26.04", api)
+        self.assertFalse(any(path.endswith("/approvals") for _, path in api.calls))
+
+    def test_publication_requires_explicit_bypass_setting(self):
+        api = FakeAPI({"scope": self.identity, "requested_at": START})
+        api.protection.pop("can_admins_bypass")
+        with self.assertRaisesRegex(ValueError, "bypass is enabled or unverified"):
+            pilot.environment(api, pilot.PUBLICATION_ENVIRONMENT)
 
 
 if __name__ == "__main__":

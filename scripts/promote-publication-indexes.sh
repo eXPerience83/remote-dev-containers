@@ -6,6 +6,7 @@ if (( $# != 3 )); then
   exit 2
 fi
 
+channel="$1"
 runtime_ref="$2"
 identifier="$3"
 if [[ ! "$runtime_ref" =~ ^ghcr\.io/experience83/remote-dev@sha256:[a-f0-9]{64}$ ]]; then
@@ -55,8 +56,7 @@ verify_tag() {
 }
 
 recheck_admission() {
-  python3 "$root/validate-trivy-image-report.py" trivy-publish-remote-dev.json \
-    --publication --expect-image remote-dev:local --expect-local-id "${runtime_ref##*@}" --expect-ubuntu "$UBUNTU_VERSION" --recheck
+  python3 "$root/review-publication-critical.py" recheck "$channel" "${runtime_ref##*@}" "$UBUNTU_VERSION"
 }
 
 repository="${runtime_ref%@*}"

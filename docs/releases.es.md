@@ -246,17 +246,22 @@ fijadas en `scripts/spdx-validator-requirements.lock.txt`. La instalación usa
 validar los nuevos hashes antes de publicar. Los hallazgos CRITICAL bloquean la promoción salvo autorización expresa
 vigente para los informes y digests exactos.
 
-Para una excepción, indica el número de un issue en `critical_review_issue` al
-iniciar un despacho manual nuevo. Revisa el informe subido y el digest de la
-imagen de esa ejecución. En cinco minutos, el propietario debe publicar un único
-comentario sin editar en ese issue con la huella que muestra la ejecución y el
-formato `Accept CRITICAL <fingerprint> until YYYY-MM-DDTHH:MM:SSZ because <justification>`.
-La decisión solo vale para ese intento. El publicador comprueba el comentario
-original y su caducidad antes de cada escritura. Si se interrumpe, hay que
-conciliar las escrituras ya realizadas.
+Si los hallazgos CRITICAL requieren una excepción, el publicador inicia
+**CRITICAL review decision** automáticamente. Revisa el candidato exacto y
+sus evidencias en el workflow auxiliar. Después, en **Review deployments**,
+elige `critical-review-publication` y aprueba con el comentario vacío, o
+rechaza. El plazo
+de decisión es de 15 minutos. Una aprobación válida da al original cinco
+minutos para promocionar, con una comprobación antes de cada escritura en el
+registro. Si se interrumpe, concilia las escrituras ya realizadas.
 
-El [piloto sintético de revisión nativa](critical-review-pilot.es.md) se sigue en #535.
-Para publicaciones operativas, aplica el procedimiento anterior mediante comentario.
+Antes de habilitar esta política, configura `critical-review-publication`
+con solo `eXPerience83` como revisor, **Prevent self-review** activo,
+bypass administrativo desactivado, únicamente la rama `main` y sin
+secretos. La imagen se mantiene en el runner original. El publicador usa
+`actions: write` para despachar y cancelar y `deployments: read` para
+comprobar la protección. No necesita otro token ni servicio. Consulta la
+[guía del ensayo sintético](critical-review-pilot.es.md).
 
 Solo se publica el **índice OCI** probado de Runtime. Base es una etapa interna. Los alias
 previos de Base pertenecen al historial y quedan fuera de esta promoción.

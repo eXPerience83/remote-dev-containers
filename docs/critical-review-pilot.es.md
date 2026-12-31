@@ -3,9 +3,9 @@
 [English](critical-review-pilot.md) · [Remote #535](https://github.com/eXPerience83/remote-dev-containers/issues/535)
 
 El piloto ensaya en Actions una publicación Edge sintética. Usa datos simulados
-y carece de acceso al registro. Edge y Stable operativos aplican el
-[procedimiento vigente mediante comentario](releases.es.md). Su sustitución
-requiere autorización separada y una integración revisada.
+y carece de acceso al registro. El workflow auxiliar compartido también gestiona
+la [revisión nativa de publicación](releases.es.md) tras autorizar la integración
+revisada de forma independiente. Ambos procedimientos usan Environments distintos.
 
 ## Diseño
 
@@ -21,7 +21,7 @@ crear el registro de despliegue. El job original usa el ID devuelto por la API
 de despacho con la versión `2026-03-10` fijada. No busca ejecuciones por nombre
 o por orden de llegada.
 
-La solicitud vincula repositorio, workflow, canal Edge, SHA, ejecución original
+La solicitud vincula repositorio, workflow, canal, SHA, ejecución original
 y primer intento, digest, bytes exactos del informe y las evidencias, referencia,
 motivo propuesto y plazo. El job original comprueba el repositorio, ruta del
 workflow, SHA, rama, actor del despacho, primer intento, título y vigencia de la
@@ -31,9 +31,9 @@ del propietario para el Environment configurado. La verificación rechaza un
 bypass comunicado o un comentario de bypass y exige la misma protección antes
 y después de la revisión. GitHub documenta que la vía de bypass utiliza una
 descripción. Comprueba el comportamiento real del historial y desactiva el
-bypass administrativo en Settings antes del ensayo. La API documentada del
-Environment no expone ese ajuste de forma fiable. El recibo no acredita por sí
-solo dicha configuración. La aprobación acredita una decisión registrada
+bypass administrativo en Settings antes del ensayo. El flujo operativo exige que la API del Environment confirme explícitamente
+que el bypass está desactivado y compara las protecciones antes y después
+de la revisión. La aprobación acredita una decisión registrada
 por la cuenta autorizada. El historial no distingue el dispositivo ni un clic
 en el navegador de una llamada a la API hecha con esa cuenta.
 
@@ -56,7 +56,7 @@ intento o ejecución necesita otra decisión.
 
 Las guardas sintéticas representan el orden y resultado de controles
 independientes. El validador real de Trivy comprueba el esquema, cobertura e
-identidad exacta de imagen del informe. Una integración futura debe conservar
+identidad exacta de imagen del informe. Los publicadores conservan
 los controles reales de smoke, licencias y avisos, correspondencia de fuentes,
 SPDX/SBOM, integridad y procedencia BuildKit. Una decisión sobre CRITICAL no
 puede dispensarlos. Mantén la relectura del registro y las verificaciones
@@ -73,16 +73,15 @@ el riesgo residual concreto y la disponibilidad de parches.
 | Revisión nativa auxiliar | Navegador móvil sin copiar ID, calcular caducidad ni escribir texto. La imagen se queda en el runner original. El despacho y la cancelación requieren escritura de Actions en todo el repositorio para el job solicitante. |
 | Environment en el publicador | GitHub lo aplica antes de iniciar un job. Usarlo después del análisis exigiría otro job y transferir el OCI, subir provisionalmente la imagen o reconstruirla. |
 | Despacho manual del propietario con ID y motivo predefinido | Permitiría comprobar con lectura de Actions el propietario y la solicitud exacta. El propietario tendría que localizar el workflow y trasladar el ID. Rechazo, avisos y compatibilidad en privados requieren un diseño propio. |
-| Comentario vigente | Funciona hoy con las guardas exactas a cambio de copiar la huella, redactar el motivo y calcular la caducidad. |
 
 El token del job sintético tiene `contents: read`, `deployments: read` y
 `actions: write`. El workflow auxiliar no solicita permisos de repositorio ni
-hace checkout. Los workflows carecen de escritura de paquetes o contenidos,
-secretos del Environment y comandos de publicación. GitHub no limita
+hace checkout. El solicitante sintético y el auxiliar carecen de escritura de paquetes o
+contenidos, secretos del Environment y comandos de publicación. GitHub no limita
 `actions: write` a un fichero de workflow. El token puede despachar o cancelar
 ejecuciones elegibles y realizar otras mutaciones de Actions en el repositorio.
 Usa el piloto en `main` de confianza, deja el Environment sin secretos y revisa
-este permiso por separado antes de añadirlo a un publicador. Con un informe
+este permiso por separado antes de activar la revisión operativa. Con un informe
 sintético limpio el script no hace consultas de revisión.
 
 La revisión ocupa hasta 15 minutos adicionales del runner original y dos jobs
@@ -98,7 +97,29 @@ de revisión y disponer de 5 para promocionar. Una revisión de 30 minutos
 requeriría 35 minutos más margen, hasta 30 consultas y 15 minutos de runner
 adicionales. Valórala después de medir el piloto de 15 minutos.
 
-## Procedimiento para el propietario
+## Revisión operativa
+
+1. Tras autorizar la activación, configura `critical-review-publication` con
+   las mismas reglas de revisor y rama que el Environment sintético descrito
+   abajo. Mantén separados ambos Environments.
+2. Lanza la publicación prevista desde `main` revisado. Un informe completo sin
+   hallazgos CRITICAL continúa automáticamente. Si el original pide revisión,
+   abre su auxiliar exacto y verifica canal, SHA, digest, hallazgos, alcance y
+   evidencias.
+3. En **Review deployments**, selecciona `critical-review-publication`.
+   Aprueba con el comentario vacío o elige **Reject**. El original verifica
+   la decisión en 15 minutos y tiene cinco minutos desde la verificación
+   para promocionar. Sin una aprobación válida la publicación queda
+   bloqueada. Para continuar, resuelve la causa y concilia las escrituras
+   realizadas. Ante una promoción Stable parcial, sigue el [procedimiento de
+   conciliación Stable](releases.es.md#reconciliar-una-promoción-parcial); solicita
+   otro despacho del propietario solo si su comprobación previa lo permite.
+   Para pausar la publicación, detén los despachos nuevos, cancela las
+   ejecuciones de publicación y revisión afectadas, pendientes o en curso, y
+   confirma que se han detenido. Conserva las evidencias y mantén disponible
+   el workflow auxiliar compartido.
+
+## Ensayo sintético
 
 1. Tras la autorización separada y con los workflows sintéticos disponibles en
    `main`, abre **Settings → Environments** y crea `critical-review-pilot`.
@@ -112,8 +133,8 @@ adicionales. Valórala después de medir el piloto de 15 minutos.
    selecciona `main` y `clean`. Debe mostrar cuatro escrituras simuladas sin
    solicitud auxiliar.
 3. Inicia una ejecución nueva con `critical`. En el teléfono, abre el aviso
-   de GitHub Actions o entra con el navegador en **Actions → CRITICAL pilot
-   decision (synthetic)**. Revisa los hallazgos, cambios, parches, motivo
+   de GitHub Actions o entra con el navegador en **Actions → CRITICAL review
+   decision**. Revisa los hallazgos, cambios, parches, motivo
    propuesto y plazo en su **Summary**. El enlace abre la ejecución original
    y el artefacto **synthetic-edge-evidence**.
 4. Vuelve a la ejecución auxiliar, elige **Review deployments**, selecciona
@@ -132,9 +153,9 @@ adicionales. Valórala después de medir el piloto de 15 minutos.
    sigue pendiente. Una solicitud caducada no puede producir un recibo
    aceptado. Para recuperarte, corrige el fallo e inicia una ejecución nueva.
    **Re-run jobs** no permite reutilizar la aprobación. Para parar el ensayo,
-   cancela los sintéticos pendientes y deja de iniciarlos. Con autorización
-   separada, el propietario puede desactivar los dos workflows de simulación.
-   No hace falta revertir los publicadores.
+   cancela solo sus ejecuciones sintéticas pendientes y deja de iniciarlas.
+   El workflow auxiliar compartido debe seguir disponible para las aprobaciones
+   operativas.
 
 ## Validación antes de adoptar el piloto
 
@@ -147,7 +168,8 @@ revisión y UX en móvil, restricción de rama, bypass desactivado e historial
 nativo de aprobación y rechazo con `deployment: false`. Comprueba que una
 revisión omitida o rechazada carece de historial aceptable y que un administrador
 no puede saltarse la protección configurada. Si algún punto queda pendiente,
-conserva el procedimiento operativo actual. Mide también la cola y el sondeo.
+mantén pendiente la activación de la revisión nativa para publicación. Mide
+también la cola y el sondeo.
 
 Para News Bulletin, reutiliza la vinculación a digest y evidencias
 independientes tras comprobar plan y canales de publicación. Para Shift

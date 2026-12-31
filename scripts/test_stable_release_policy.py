@@ -74,7 +74,7 @@ class ContractTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         path = "scripts/promote-publication-indexes.sh"
         script = (root / path).read_text(encoding="utf-8")
-        for token in ("--recheck", "recheck_admission\n    docker buildx", "recheck_admission\ndocker image push",
+        for token in ("/review-publication-critical.py\" recheck", "recheck_admission\n    docker buildx", "recheck_admission\ndocker image push",
                       'for tag in "$@"; do', '--tag "$repository:$tag"'):
             with self.subTest(token=token), patch.object(contract, "read", side_effect=lambda r, p:
                                script.replace(token, "", 1) if p == path else (r / p).read_text()):
@@ -87,13 +87,13 @@ class ContractTests(unittest.TestCase):
             path = ".github/workflows/" + name
             workflow = (root / path).read_text(encoding="utf-8")
             for old, new in (("push=false", "push=true"), ("--publication-index", "--ignore-index"),
-                             ("--publication --expect-image", "--report-only --expect-image"),
+                             ("review-publication-critical.py gate", "review-publication-critical.py cancel"),
                              ("severity: HIGH,CRITICAL", "severity: HIGH"),
-                             ('--expect-local-id "$REMOTE_DEV_DIGEST"', '--expect-local-id "$BASE_DIGEST"'),
-                             ("--expect-local-id", "--ignore-id"), ("--internal-base", "--ignore-base"),
+                             ('"$REMOTE_DEV_DIGEST" "$UBUNTU_VERSION"\n', '"$BASE_DIGEST" "$UBUNTU_VERSION"\n'),
+                             ("--internal-base", "--ignore-base"),
                              ("sbom: true", "sbom: false"), ("provenance: mode=max", "provenance: false"),
                              ('            "$PROJECT_VERSION"\n', '            "$PROJECT_VERSION" || true\n'),
-                             ('--expect-ubuntu "$UBUNTU_VERSION"', '--expect-ubuntu "$UBUNTU_VERSION" || true'),
+                             ('"$REMOTE_DEV_DIGEST" "$UBUNTU_VERSION"\n', '"$REMOTE_DEV_DIGEST" "$UBUNTU_VERSION" || true\n'),
                              ("ubuntu-source-archive-comparison.json >/dev/null\n",
                               "ubuntu-source-archive-comparison.json >/dev/null || true\n"),
                              ("          jq -e '.status == ", "          echo '.status == ")):

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise native review for synthetic Edge candidates. Never writes to a registry."""
+"""Native review protocol shared by the synthetic pilot and image publishers."""
 from datetime import datetime, timezone
 import hashlib
 import html
@@ -18,6 +18,9 @@ REPO = "eXPerience83/remote-dev-containers"
 ORIGIN = "critical-review-pilot.yml"
 REVIEW = "critical-review-pilot-decision.yml"
 ENVIRONMENT = "critical-review-pilot"
+PUBLICATION_ENVIRONMENT = "critical-review-publication"
+WORKFLOW_NAME = "CRITICAL review decision"
+PUBLICATION_WORKFLOWS = {"edge": "publish-edge-amd64.yml", "stable": "release-stable-amd64.yml"}
 BOT = ("github-actions[bot]", 41898282, "Bot")
 OWNER_ACCOUNT = (OWNER, OWNER_ID, "User")
 DECISION_SECONDS = 15 * 60
@@ -80,11 +83,11 @@ class API:
             connection.close()
 
 
-def environment(api):
-    path = f"environments/{ENVIRONMENT}"
+def environment(api, name=ENVIRONMENT):
+    path = f"environments/{name}"
     data = api.request("GET", path)
     rules = data["protection_rules"]
-    require(data["name"] == ENVIRONMENT and positive(data["id"])
+    require(data["name"] == name and positive(data["id"])
             and isinstance(rules, list) and len(rules) == 2, "Missing or unexpected Environment protection")
     by_type = {rule["type"]: rule for rule in rules}
     require(by_type.keys() == {"required_reviewers", "branch_policy"},
@@ -99,7 +102,8 @@ def environment(api):
             "Expected the owner as sole required reviewer, with self-review blocked")
     # GitHub's documented REST response omits this switch. The operator must
     # disable bypass in Settings and verify its behavior before any rollout.
-    require(data.get("can_admins_bypass", False) is False, "Administrator bypass is enabled")
+    require(data.get("can_admins_bypass", False if name == ENVIRONMENT else None) is False,
+            "Administrator bypass is enabled or unverified")
     settings = data["deployment_branch_policy"]
     require(isinstance(settings, dict) and settings.keys() == {"protected_branches", "custom_branch_policies"}
             and settings["protected_branches"] is False and settings["custom_branch_policies"] is True,
@@ -129,9 +133,20 @@ def run_identity(run, number, sha, workflow, actor):
             "Workflow run identity or actor changed")
 
 
+def review_environment(scope):
+    if scope["simulation"] is True:
+        require(scope["workflow"] == ORIGIN and scope["channel"] == "edge", "Invalid synthetic review scope")
+        return ENVIRONMENT
+    require(scope["simulation"] is False and scope["channel"] in PUBLICATION_WORKFLOWS
+            and PUBLICATION_WORKFLOWS[scope["channel"]] == scope["workflow"],
+            "Invalid publication review scope")
+    return PUBLICATION_ENVIRONMENT
+
+
 def origin_live(api, scope):
+    review_environment(scope)
     run = api.request("GET", f"actions/runs/{scope['run']}")
-    run_identity(run, scope["run"], scope["sha"], ORIGIN, OWNER_ACCOUNT)
+    run_identity(run, scope["run"], scope["sha"], scope["workflow"], OWNER_ACCOUNT)
     require(run["status"] == "in_progress" and run["conclusion"] is None, "Original run is no longer active")
     branch = api.request("GET", "git/ref/heads/main")
     require(branch["ref"] == "refs/heads/main" and branch["object"]["sha"] == scope["sha"],
@@ -146,6 +161,7 @@ def dispatch(api, request, markdown):
     data = api.request("POST", f"actions/workflows/{REVIEW}/dispatches", payload={
         "ref": "main",
         "inputs": {"origin": str(scope["run"]), "request": fingerprint(request),
+                   "kind": "synthetic" if review_environment(scope) == ENVIRONMENT else "publication",
                    "deadline": str(request["decision_deadline"]), "summary": markdown,
                    "summary_sha256": request["summary_sha256"]},
     })
@@ -168,15 +184,16 @@ def review_run(api, request, number, *, allow_title_lag=False):
     require(request["requested_at"] <= timestamp(run["created_at"]) < request["decision_deadline"],
             "Review run was created outside the decision window")
     title = run["display_title"]
-    if title != f"CRITICAL pilot / {scope['run']} / {fingerprint(request)}":
-        if (allow_title_lag and title == "CRITICAL pilot decision (synthetic)"
+    prefix = "CRITICAL pilot" if review_environment(scope) == ENVIRONMENT else "CRITICAL publication"
+    if title != f"{prefix} / {scope['run']} / {fingerprint(request)}":
+        if (allow_title_lag and title == WORKFLOW_NAME
                 and run["status"] == "queued" and run["conclusion"] is None):
             raise ReviewTitlePending("Queued review run title does not yet match the request")
         raise ValueError("Review run title does not match the request")
     return run
 
 
-def native_decision(api, number, protection, state):
+def native_decision(api, number, protection, state, name=ENVIRONMENT):
     history = api.request("GET", f"actions/runs/{number}/approvals")
     require(isinstance(history, list) and len(history) == 1, "Expected exactly one native review")
     entry = history[0]
@@ -185,9 +202,9 @@ def native_decision(api, number, protection, state):
             and isinstance(entry["comment"], str)
             and (state == "rejected" or entry["comment"] == "")  # Bypass uses a description.
             and len(environments) == 1 and environments[0]["id"] == protection["id"]
-            and environments[0]["name"] == ENVIRONMENT,
+            and environments[0]["name"] == name,
             "Missing exact owner decision, wrong Environment or possible bypass")
-    return {"owner": OWNER, "owner_id": OWNER_ID, "environment": ENVIRONMENT,
+    return {"owner": OWNER, "owner_id": OWNER_ID, "environment": name,
             "environment_id": protection["id"], "state": state}
 
 
@@ -217,9 +234,10 @@ def await_review(api, request, number, protection, *, now=time.time, sleep=time.
         if run["status"] == "completed":
             conclusion = run["conclusion"]
             require(conclusion in ("success", "failure"), f"Review ended with {conclusion}")
-            require(environment(api) == protection, "Environment changed during review")
+            name = review_environment(request["scope"])
+            require(environment(api, name) == protection, "Environment changed during review")
             state = "approved" if conclusion == "success" else "rejected"
-            decision = native_decision(api, number, protection, state)
+            decision = native_decision(api, number, protection, state, name)
             observed = now()
             require(remaining() > 0, "Review decision window expired")
             evidence = {"request": request, "request_sha256": fingerprint(request), "review_run": number,
@@ -247,22 +265,25 @@ def recheck(api, request, receipt, scope, number, *, now=time.time):
     run = review_run(api, request, number)
     require(run["status"] == "completed" and run["conclusion"] == "success", "Review is no longer valid")
     protection = receipt["protection"]
-    require(environment(api) == protection, "Environment changed after review")
-    require(native_decision(api, number, protection, "approved") == receipt["decision"], "Native decision changed")
+    name = review_environment(scope)
+    require(environment(api, name) == protection, "Environment changed after review")
+    require(native_decision(api, number, protection, "approved", name) == receipt["decision"], "Native decision changed")
     require(observed <= now() < receipt["valid_until"], "Promotion window expired during verification")
 
 
-def context(env):
+def context(env, *, workflow=ORIGIN, channel="edge", digest=DIGEST):
     sha = env["GITHUB_SHA"]
     require(env["GITHUB_REPOSITORY"] == REPO and env["GITHUB_EVENT_NAME"] == "workflow_dispatch"
             and env["GITHUB_REF"] == "refs/heads/main" and env["GITHUB_WORKFLOW_SHA"] == sha
-            and env["GITHUB_WORKFLOW_REF"] == f"{REPO}/.github/workflows/{ORIGIN}@refs/heads/main"
+            and env["GITHUB_WORKFLOW_REF"] == f"{REPO}/.github/workflows/{workflow}@refs/heads/main"
             and env["GITHUB_RUN_ATTEMPT"] == "1" and env["GITHUB_ACTOR_ID"] == str(OWNER_ID)
             and env["GITHUB_ACTOR"] == env["GITHUB_TRIGGERING_ACTOR"] == OWNER
             and re.fullmatch(r"[a-f0-9]{40}", sha)
             and re.fullmatch(r"[1-9][0-9]*", env["GITHUB_RUN_ID"]), "Expected a fresh owner dispatch on main")
-    return {"repository": REPO, "channel": "edge", "sha": sha, "workflow": ORIGIN,
-            "run": int(env["GITHUB_RUN_ID"]), "attempt": 1, "digest": DIGEST, "simulation": True}
+    scope = {"repository": REPO, "channel": channel, "sha": sha, "workflow": workflow,
+             "run": int(env["GITHUB_RUN_ID"]), "attempt": 1, "digest": digest, "simulation": workflow == ORIGIN}
+    review_environment(scope)
+    return scope
 
 
 def findings(report):
@@ -297,26 +318,34 @@ def write_json(path, value):
 
 
 def describe(scope, current, previous, deadline):
-    lines = ["## Synthetic Edge CRITICAL review / Revisión CRITICAL Edge simulada", "",
+    synthetic = scope["simulation"]
+    title = ("Synthetic Edge CRITICAL review / Revisión CRITICAL Edge simulada" if synthetic
+             else "CRITICAL publication review / Revisión CRITICAL de publicación")
+    reference = scope.get("reference_digest")
+    lines = [f"## {title}", "",
              f"- Repository / Repositorio: `{scope['repository']}`",
              f"- Channel / Canal: `{scope['channel']}`",
              f"- Commit / SHA: `{scope['sha']}`",
              f"- Original run / Ejecución: `{scope['run']}`, attempt / intento `1`",
              f"- Candidate digest / Digest candidato: `{scope['digest']}`",
-             f"- Reference digest / Digest de referencia: `{scope['reference_digest']}` (synthetic / sintético)",
+             (f"- Reference digest / Digest de referencia: `{reference}`" if reference else
+              "- No verified reference for comparison / Sin referencia verificada para comparar"),
              f"- Decide by / Decide antes de: **{utc(deadline)}**",
-             "- Scope / Alcance: this candidate and attempt, simulated writes only / solo escrituras simuladas de este candidato e intento.",
+             ("- Scope / Alcance: this candidate and attempt, simulated writes only / solo escrituras simuladas de este candidato e intento."
+              if synthetic else "- Scope / Alcance: only the listed CRITICAL findings, candidate and attempt / "
+              "solo los hallazgos CRITICAL indicados, este candidato y este intento."),
              "", "Change / Cambio | Vulnerability | Component / Componente | Installed / Instalada | Patch / Parche | Target",
              "--- | --- | --- | --- | --- | ---"]
-    for change, rows in (("New / Nueva", current - previous), ("Unchanged / Igual", current & previous),
-                         ("Removed / Retirada", previous - current)):
+    changes = (("New / Nueva", current - previous), ("Unchanged / Igual", current & previous),
+               ("Removed / Retirada", previous - current)) if reference else (("Current / Actual", current),)
+    for change, rows in changes:
         for vid, component, installed, fixed, target in sorted(rows):
             cells = (vid, component, installed, fixed or "None listed / No consta", target)
-            escaped = [html.escape(cell).replace("|", "&#124;").replace("\n", " ") for cell in cells]
+            escaped = [html.escape(cell).translate(str.maketrans({"|": "&#124;", "[": "&#91;", "]": "&#93;", "\n": " ", "\r": " "})) for cell in cells]
             lines.append(" | ".join([change, *escaped]))
     lines.extend(["", "### Evidence / Evidencias", "",
-                  "Download the synthetic report and gate evidence from the original run’s **Artifacts** / Descarga el informe y las evidencias sintéticas en **Artifacts** de la ejecución original.", ""])
-    lines.extend(f"- `{name}.json`: `sha256:{digest}`" for name, digest in scope["evidence_sha256"].items())
+                  "Download the report and gate evidence from the original run’s **Artifacts** / Descarga el informe y las evidencias en **Artifacts** de la ejecución original.", ""])
+    lines.extend(f"- `{name if name.endswith('.json') else name + '.json'}`: `sha256:{digest}`" for name, digest in scope["evidence_sha256"].items())
     return "\n".join(lines) + "\n"
 
 
@@ -379,7 +408,15 @@ def simulate(directory, evidence, identity, summary, api_factory):
             and request["requested_at"] <= time.time() < request["decision_deadline"],
             "Review request is invalid or expired")
     api = api_factory()
-    protection = environment(api)
+    receipt = wait_for_decision(request, evidence, summary, api)
+    for operation in operations:
+        recheck(api, request, receipt, candidate(directory, identity)[0], receipt["review_run"])
+        print(f"Simulated write: {operation}")
+
+
+def wait_for_decision(request, evidence, summary, api):
+    scope = request["scope"]
+    protection = environment(api, review_environment(scope))
     origin_live(api, scope)
     require(time.time() < request["decision_deadline"], "Review request expired before dispatch")
     number = dispatch(api, request, (evidence / "review.md").read_bytes().decode())
@@ -389,9 +426,7 @@ def simulate(directory, evidence, identity, summary, api_factory):
         summary.write(f"\n[Review / Revisar](https://github.com/{REPO}/actions/runs/{number})\n")
         receipt = await_review(api, request, number, protection)
         write_json(evidence / "receipt.json", receipt)
-        for operation in operations:
-            recheck(api, request, receipt, candidate(directory, identity)[0], number)
-            print(f"Simulated write: {operation}")
+        return receipt
     except Rejected as error:
         write_json(evidence / "rejection.json", error.evidence)
         raise
