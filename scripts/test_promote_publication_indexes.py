@@ -37,12 +37,18 @@ if args[0] == "image":
 assert args[:2] == ["buildx", "imagetools"], args
 if args[-1] == "--raw":
     title = "Remote Dev Base" if "remote-dev-base" in args[3] else "Remote Dev"
-    guide = "https://github.com/eXPerience83/remote-dev-containers/blob/" + os.environ["GITHUB_SHA"] + "/third_party/README.md#obtaining-third-party-source-files"
+    revision = "a" * 40 if os.environ.get("PREVIOUS_BETA") and args[3].endswith("sha256:" + "a" * 64) else os.environ["GITHUB_SHA"]
+    guide = "https://github.com/eXPerience83/remote-dev-containers/blob/" + revision + "/third_party/README.md#obtaining-third-party-source-files"
     print(json.dumps({"mediaType": "application/vnd.oci.image.index.v1+json",
                       "annotations": {"org.opencontainers.image.description": title + " - sources and notices: " + guide},
                       "manifests": [{"platform": {"os": "linux", "architecture": "amd64"},
                                      "mediaType": "application/vnd.oci.image.manifest.v1+json",
                                      "digest": "sha256:" + "d" * 64}]}))
+    sys.exit(0)
+if args[2] == "inspect" and args[-1] == "{{json .Image}}" and os.environ.get("PREVIOUS_BETA"):
+    print(json.dumps({"os": "linux", "architecture": "amd64", "config": {"Labels": {
+        "org.opencontainers.image.version": "v0.3.0-beta.1",
+        "io.github.experience83.remote-dev.channel": "beta"}}}))
     sys.exit(0)
 if (args[2] == "inspect" and os.environ["EXPECTED_CHANNEL"] == "beta"
         and args[3] in refs and "-beta." in args[3] and not Path("version-created").exists()):
@@ -53,6 +59,9 @@ if (args[2] == "inspect" and os.environ["EXPECTED_CHANNEL"] == "beta"
     sys.exit(1)
 if (args[2] == "inspect" and os.environ["EXPECTED_CHANNEL"] == "beta"
         and args[3].endswith((":beta", ":beta-amd64")) and not Path("version-created").exists()):
+    if os.environ.get("PREVIOUS_BETA"):
+        print(json.dumps("sha256:" + "a" * 64))
+        sys.exit(0)
     print("manifest unknown", file=sys.stderr)
     sys.exit(1)
 if args[2] == "inspect" and not Path("local.jsonl").exists():
@@ -88,7 +97,31 @@ else:
 """
 
 
+def test_previous_beta_from_another_revision():
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        docker = root / "docker"
+        docker.write_text("#!" + sys.executable + "\n" + STUB, encoding="utf-8")
+        docker.chmod(0o755)
+        gh = root / "gh"
+        gh.write_text("#!" + sys.executable + "\nimport json,sys\nprint(json.dumps([] if 'page=2' in sys.argv[-1] else [{'id':1,'name':'sha256:'+'a'*64,'metadata':{'container':{'tags':['v0.3.0-beta.1']}}}]))\n", encoding="utf-8")
+        gh.chmod(0o755)
+        python = root / "python3"
+        python.write_text("#!/bin/bash\nif [[ $1 == */review-publication-critical.py ]]; then exit 0; fi\nexec \"$REAL_PYTHON\" \"$@\"\n", encoding="utf-8")
+        python.chmod(0o755)
+        tags = ["v0.3.0-beta.2", "beta", "beta-amd64", "index-sha256-" + RUNTIME_DIGEST[7:]]
+        refs = {f"{RUNTIME}:{tag}": RUNTIME_DIGEST for tag in tags}
+        result = subprocess.run(["bash", str(PROMOTE), "beta", f"{RUNTIME}@{RUNTIME_DIGEST}", tags[0]],
+            cwd=root, capture_output=True, text=True, timeout=15,
+            env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "REAL_PYTHON": sys.executable,
+                 "EXPECTED_CHANNEL": "beta", "GITHUB_SHA": SHA, "UBUNTU_VERSION": "26.04",
+                 "FAIL": "", "PREVIOUS_BETA": "1", "READBACKS": json.dumps(refs)})
+        assert result.returncode == 0, (result.stdout, result.stderr)
+        assert (root / "version-created").exists()
+
+
 def main() -> None:
+    test_previous_beta_from_another_revision()
     for channel, identifier, runtime_tags in (
         ("edge", SHA, ["edge", "edge-amd64", "sha-" + SHA]),
         ("stable", VERSION, [VERSION, "stable", "stable-amd64", "latest"]),
