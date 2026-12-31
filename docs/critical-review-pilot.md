@@ -3,9 +3,9 @@
 [Español](critical-review-pilot.es.md) · [Remote #535](https://github.com/eXPerience83/remote-dev-containers/issues/535)
 
 The pilot exercises a synthetic Edge publication from Actions. It uses no real
-image or vulnerability and has no registry access. Operational Edge and Stable
-use the [current comment-based procedure](releases.md). Replacing it requires
-separate approval and a reviewed integration.
+image or vulnerability and has no registry access. The shared decision workflow
+also handles [native publication review](releases.md) after the independently
+reviewed integration is authorized. The two paths use separate Environments.
 
 ## Design
 
@@ -21,7 +21,7 @@ GitHub deployment record. The original job uses the run ID returned by the
 dispatch API pinned to `2026-03-10`. It never discovers a run by searching
 names or selecting the latest run.
 
-The request binds the repository, workflow, Edge channel, SHA, original run and
+The request binds the repository, workflow, channel, SHA, original run and
 first attempt, digest, exact bytes of the scan and supporting evidence,
 reference, proposed reason and deadline. The original job checks the child
 run's repository, workflow path, SHA, branch, dispatch actor, first attempt, run
@@ -31,8 +31,8 @@ numeric account for the configured Environment. The check rejects a reported
 bypass or a bypass comment and requires matching protection before and after the
 review. GitHub documents a description for the bypass path. Verify the actual
 history behavior and disable admin bypass in Settings before trying the pilot.
-The documented Environment API does not expose that setting reliably, so a valid
-receipt does not independently attest to its UI setting. An approval proves the
+The production path requires the Environment API to explicitly report
+administrator bypass disabled and compares protection before and after the review. An approval proves the
 authorized GitHub account recorded a decision. The history does not identify the
 device or distinguish a browser action from an authorized account API call.
 
@@ -55,14 +55,13 @@ new run or rerun.
 
 The synthetic gates model the ordering and result of independent checks. The
 Trivy validator itself checks the report schema, coverage and exact image ID.
-For a future integration, both publishers must keep the actual smoke, licenses
+The actual publishers keep the smoke, licenses
 and notices, source match, SPDX/SBOM, integrity and BuildKit provenance checks.
 A CRITICAL decision cannot override any of them. Preserve the registry readback
 and the existing admission rechecks directly before the content push and every
 alias write. Stable also has version/immutability guards and separate tag and
 draft-release authorization. An Edge decision cannot authorize Stable or a
-different digest. Future summaries must use a reference whose traceability and
-scan coverage have been verified and state when there is no valid comparison.
+different digest. A publication summary states when there is no verified comparison reference.
 The proposed reason must explain the exact residual risk and patch status.
 
 | Design | Consequence |
@@ -70,16 +69,16 @@ The proposed reason must explain the exact residual risk and patch status.
 | Auxiliary native review | Mobile browser flow with no manual ID, expiry or text. The original runner retains the image. Dispatch and cancellation require repository-wide Actions write for the calling job. |
 | Environment on the publisher | GitHub applies it before a job starts. Reaching it after analysis would need a separate job and an OCI transfer, staging push or rebuild. |
 | Owner manual dispatch with request ID and preset reason | The original job could use Actions read and check the owner and exact request on the manual dispatch. The owner would need to locate the workflow and transfer the ID. Rejection, notification and private-plan compatibility would need their own design. |
-| Existing comment | Works today and preserves exact-scope checks, at the cost of copying a fingerprint, writing a reason and calculating expiry. |
 
 The pilot token has `contents: read`, `deployments: read` and `actions: write`
 for the synthetic job. The auxiliary workflow has no requested repository
-permissions and no checkout. Neither workflow has package write, contents
-write, secrets from the Environment, nor any publication commands. GitHub
+permissions and no checkout. The synthetic original and the shared auxiliary
+have no package write, contents write or publication commands. Keep both
+Environments free of secrets. GitHub
 cannot scope `actions: write` to a single workflow. The token can dispatch and
 cancel eligible runs and perform other Actions mutations in the repository. Keep
 the pilot on trusted `main`, keep its Environment free of secrets, and review
-the permission separately before adding it to a publisher. On a clean synthetic
+the publisher permission separately before activating it. On a clean synthetic
 report the script makes zero review API calls.
 
 Review adds up to 15 minutes on the original runner, plus two short auxiliary
@@ -94,7 +93,25 @@ and 5 minutes of promotion. A 30-minute review with the same promotion window
 would need at least 35 minutes plus overhead, up to 30 additional polls, and up
 to 15 more runner minutes. Consider it only after measuring the 15-minute pilot.
 
-## Owner runbook
+## Operational review
+
+1. After approval to activate native publication, configure
+   `critical-review-publication` with the same reviewer and branch rules as
+   the synthetic Environment below. Keep the two Environments distinct.
+2. Start the intended publication from reviewed `main`. A complete report
+   without CRITICAL findings proceeds without human intervention. When the
+   original requests a review, open the exact auxiliary run, confirm the
+   channel, SHA, digest, findings and scope, and check its evidence.
+3. In **Review deployments**, choose `critical-review-publication`. Approve with
+   the comment empty or choose **Reject**. The original validates the decision
+   within 15 minutes and has five minutes from verification to finish promotion.
+   If approval is missing or invalid, publication remains blocked. Resume with
+   a fresh owner dispatch after resolving the cause and reconciling any writes.
+   To pause operational publication, stop new dispatches and cancel affected
+   pending publisher and review runs. Keep the shared decision workflow
+   available and retain existing evidence.
+
+## Synthetic runbook
 
 1. After separate approval to make the synthetic workflows available on
    `main`, open **Settings → Environments**. Create `critical-review-pilot`.
@@ -126,9 +143,9 @@ to 15 more runner minutes. Consider it only after measuring the 15-minute pilot.
    the exact auxiliary run in Actions and cancel it manually if still pending.
    An expired request cannot produce an accepted receipt. To recover, fix the
    reported problem and start a fresh original run. **Re-run jobs** cannot
-   reuse approval. To stop the experiment, cancel any pending synthetic runs
-   and stop dispatching the pilot. With separate authorization the owner can
-   disable the two synthetic workflows. Operational rollback is unnecessary.
+   reuse approval. To stop the experiment, cancel only its pending synthetic
+   runs and stop dispatching the pilot. The shared decision workflow must
+   remain available for operational approvals.
 
 ## Validation before any rollout
 
@@ -140,8 +157,8 @@ with an exact run ID, the bot as actor, GitHub's pending-review notice and mobil
 UX, branch restriction, disabled bypass, and native approval/rejection history
 with `deployment: false`. Confirm that a skipped or rejected review has no
 accepted history and that an admin cannot bypass the configured gate. If any of
-these checks cannot be demonstrated, keep operational admission on the existing
-procedure. The no-registry pilot can also measure queue delay and poll counts.
+these checks cannot be demonstrated, keep native publication activation
+pending. The no-registry pilot can also measure queue delay and poll counts.
 
 For News Bulletin, reuse the exact-digest and independent evidence contract
 after checking the repository's plan and publication channels. For Shift
