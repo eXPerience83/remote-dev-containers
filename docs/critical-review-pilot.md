@@ -105,7 +105,7 @@ to 15 more runner minutes. Consider it only after measuring the 15-minute pilot.
 3. In **Review deployments**, choose `critical-review-publication`. Approve with
    the comment empty or choose **Reject**. The original validates the decision
    within 15 minutes and has five minutes from verification to finish promotion.
-   If approval is missing or invalid, publication remains blocked. Resume with
+   If approval is missing or invalid, publication remains blocked. Resume
    after resolving the cause and reconciling any writes. For a partial Stable
    promotion, follow the [Stable reconciliation procedure](releases.md#reconcile-a-partial-promotion);
    request another owner dispatch only if its preflight permits it.
