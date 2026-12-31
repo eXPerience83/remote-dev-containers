@@ -106,10 +106,12 @@ to 15 more runner minutes. Consider it only after measuring the 15-minute pilot.
    the comment empty or choose **Reject**. The original validates the decision
    within 15 minutes and has five minutes from verification to finish promotion.
    If approval is missing or invalid, publication remains blocked. Resume with
-   a fresh owner dispatch after resolving the cause and reconciling any writes.
-   To pause operational publication, stop new dispatches and cancel affected
-   pending publisher and review runs. Keep the shared decision workflow
-   available and retain existing evidence.
+   after resolving the cause and reconciling any writes. For a partial Stable
+   promotion, follow the [Stable reconciliation procedure](releases.md#reconcile-a-partial-promotion);
+   request another owner dispatch only if its preflight permits it.
+   To pause operational publication, stop new dispatches, cancel affected
+   pending and in-progress publisher and review runs, and confirm they stopped.
+   Keep the shared decision workflow available and retain existing evidence.
 
 ## Synthetic runbook
 

@@ -110,11 +110,14 @@ adicionales. Valórala después de medir el piloto de 15 minutos.
    Aprueba con el comentario vacío o elige **Reject**. El original verifica
    la decisión en 15 minutos y tiene cinco minutos desde la verificación
    para promocionar. Sin una aprobación válida la publicación queda
-   bloqueada. Para continuar, resuelve la causa, concilia las escrituras
-   realizadas y lanza un despacho nuevo.
-   Para pausar la publicación, detén los despachos nuevos y cancela las
-   ejecuciones de publicación y revisión pendientes afectadas. Conserva las
-   evidencias y mantén disponible el workflow auxiliar compartido.
+   bloqueada. Para continuar, resuelve la causa y concilia las escrituras
+   realizadas. Ante una promoción Stable parcial, sigue el [procedimiento de
+   conciliación Stable](releases.es.md#reconciliar-una-promoción-parcial); solicita
+   otro despacho del propietario solo si su comprobación previa lo permite.
+   Para pausar la publicación, detén los despachos nuevos, cancela las
+   ejecuciones de publicación y revisión afectadas, pendientes o en curso, y
+   confirma que se han detenido. Conserva las evidencias y mantén disponible
+   el workflow auxiliar compartido.
 
 ## Ensayo sintético
 
