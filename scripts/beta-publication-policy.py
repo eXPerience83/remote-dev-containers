@@ -4,6 +4,8 @@
 import argparse
 import importlib
 import os
+import json
+import subprocess
 from pathlib import Path
 import re
 import sys
@@ -47,9 +49,52 @@ def verify_ci(sha):
                         for key, run in runs.items()), "Required Beta CI changed during verification")
 
 
+def published_betas():
+    """Read every active package version; an uncertain inventory blocks publication."""
+    tags = set()
+    ids = set()
+    digests = set()
+    previous_size = None
+    for page in range(1, 1001):
+        command = ["gh", "api", "--method", "GET",
+                   f"users/eXPerience83/packages/container/remote-dev/versions?per_page=100&state=active&page={page}"]
+        try:
+            result = subprocess.run(command, capture_output=True, text=True, check=True, timeout=90)
+            rows = json.loads(result.stdout)
+        except (OSError, subprocess.SubprocessError, ValueError):
+            raise ValueError("GHCR Beta inventory unavailable or invalid") from None
+        registry.demand(isinstance(rows, list) and len(rows) <= 100, "Invalid GHCR inventory page")
+        if not rows:
+            registry.demand(bool(ids), "Empty GHCR package inventory")
+            return [version_parts(tag) for tag in tags if BETA_VERSION.fullmatch(tag)]
+        registry.demand(previous_size is None or previous_size == 100,
+                        "Incomplete GHCR inventory pagination")
+        previous_size = len(rows)
+        for row in rows:
+            registry.demand(isinstance(row, dict), "Invalid GHCR inventory record")
+            identifier, digest = row.get("id"), row.get("name")
+            metadata = row.get("metadata")
+            container = metadata.get("container") if isinstance(metadata, dict) else None
+            names = container.get("tags") if isinstance(container, dict) else None
+            registry.demand(type(identifier) is int and identifier > 0 and identifier not in ids
+                            and isinstance(digest, str) and registry.DIGEST.fullmatch(digest)
+                            and digest not in digests and isinstance(names, list)
+                            and all(isinstance(name, str) and name for name in names),
+                            "Invalid or repeated GHCR inventory record")
+            registry.demand(len(names) == len(set(names)) and not tags.intersection(names),
+                            "Duplicate GHCR inventory tag")
+            ids.add(identifier)
+            digests.add(digest)
+            tags.update(names)
+    raise ValueError("GHCR inventory exceeded pagination limit")
+
+
 def guard(tag):
     candidate = version_parts(tag)
     registry.demand(registry.read_tag("remote-dev", tag) is None, "The immutable Beta tag already exists")
+    published = published_betas()
+    registry.demand(not published or max(published) < candidate,
+                    "Beta promotion must advance the prerelease version")
     beta = registry.read_tag("remote-dev", "beta")
     registry.demand(beta == registry.read_tag("remote-dev", "beta-amd64"), "Existing Beta aliases disagree")
     if beta is not None:

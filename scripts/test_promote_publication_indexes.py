@@ -106,13 +106,16 @@ def main() -> None:
         if channel in ("edge", "beta"):
             failures.append("content-conflict")
         if channel == "beta":
-            failures.append("beta-version-conflict")
+            failures.extend(["beta-version-conflict", "beta-interrupted"])
         for failure in failures:
             with tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 stub = root / "docker"
                 stub.write_text("#!" + sys.executable + "\n" + STUB, encoding="utf-8")
                 stub.chmod(0o755)
+                gh = root / "gh"
+                gh.write_text("#!" + sys.executable + "\nimport json, os, sys\ntags = ['edge', 'v0.3.0-beta.3'] if os.environ['FAIL'] == 'beta-interrupted' else ['edge']\nprint(json.dumps([] if 'page=2' in sys.argv[-1] else [{'id': 1, 'name': 'sha256:' + 'a'*64, 'metadata': {'container': {'tags': tags}}}]))\n", encoding="utf-8")
+                gh.chmod(0o755)
                 python = root / "python3"
                 python.write_text("""#!/bin/bash
 set -euo pipefail
@@ -133,11 +136,13 @@ echo check >> checks
                          "GITHUB_SHA": SHA, "FAIL": failure, "READBACKS": json.dumps(readbacks)},
                 )
                 assert (result.returncode == 0) == (not failure), (channel, failure, result.stderr)
-                if failure in ("content-conflict", "beta-version-conflict"):
+                if failure in ("content-conflict", "beta-version-conflict", "beta-interrupted"):
                     if failure == "content-conflict":
                         assert "content tag points at another index" in result.stdout
-                    else:
+                    elif failure == "beta-version-conflict":
                         assert "immutable Beta tag already exists" in result.stderr
+                    else:
+                        assert "must advance" in result.stderr
                     assert not (root / "local.jsonl").exists()
                     assert not (root / "calls.jsonl").exists()
                     continue

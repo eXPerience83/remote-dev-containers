@@ -2,6 +2,9 @@
 """Exercise Beta's read-only publication boundary."""
 
 import importlib
+import json
+import subprocess
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -18,7 +21,8 @@ class BetaPolicyTests(unittest.TestCase):
             with self.subTest(versions=versions), self.assertRaises(ValueError):
                 beta.identity("1", versions)
 
-    def test_aliases_must_agree_and_never_downgrade(self):
+    @patch.object(beta, "published_betas", return_value=[])
+    def test_aliases_must_agree_and_never_downgrade(self, _inventory):
         for digests in (["digest", None, None], [None, "digest", None]):
             with self.subTest(digests=digests), patch.object(beta.registry, "read_tag", side_effect=digests):
                 with self.assertRaises(ValueError):
@@ -33,6 +37,49 @@ class BetaPolicyTests(unittest.TestCase):
             with patch.object(beta.registry, "image_release", return_value="v0.5.0-beta.2") as label:
                 beta.guard("v0.5.0-beta.10")
                 self.assertEqual(label.call_args.kwargs["channel"], "beta")
+
+    def test_inventory_monotonic_even_after_interrupted_promotion(self):
+        cases = [([], "v0.5.0-beta.1", True),
+                 ([(0, 5, 0, 1)], "v0.5.0-beta.2", True),
+                 ([(0, 5, 0, 2)], "v0.5.0-beta.2", False),
+                 ([(0, 5, 0, 3)], "v0.5.0-beta.2", False),
+                 ([(0, 5, 0, 9)], "v0.5.0-beta.10", True),
+                 ([(0, 5, 0, 10)], "v0.5.0-beta.9", False),
+                 ([(0, 6, 0, 1)], "v0.5.9-beta.100", False),
+                 ([(0, 5, 9, 100)], "v0.6.0-beta.1", True)]
+        for inventory, tag, allowed in cases:
+            # Both missing and stale, mutually consistent aliases must be safe.
+            for alias in ((None,) if not inventory else (None, "digest")):
+                with self.subTest(inventory=inventory, tag=tag, alias=alias), \
+                     patch.object(beta, "published_betas", return_value=inventory), \
+                     patch.object(beta.registry, "read_tag", side_effect=[None, alias, alias]), \
+                     patch.object(beta.registry, "image_release", return_value="v0.5.0-beta.1"):
+                    if allowed:
+                        beta.guard(tag)
+                    else:
+                        with self.assertRaises(ValueError):
+                            beta.guard(tag)
+
+    def test_inventory_pages_and_failure_are_closed(self):
+        def row(i, tags):
+            return {"id": i, "name": "sha256:" + f"{i:064x}",
+                    "metadata": {"container": {"tags": tags}}}
+        pages = [[row(1, ["edge", "v0.5.0-beta.9"])] +
+                 [row(i, []) for i in range(2, 101)],
+                 [row(101, ["v0.5.0-beta.10"])], []]
+        responses = [SimpleNamespace(stdout=json.dumps(page)) for page in pages]
+        with patch.object(beta.subprocess, "run", side_effect=responses) as run:
+            self.assertEqual(max(beta.published_betas()), (0, 5, 0, 10))
+            self.assertEqual(run.call_count, 3)
+        for pages in ([{"error": "denied"}], [[row(1, ["v0.5.0-beta.1"])], [row(1, [])]],
+                      [[{"id": 1}]]):
+            with self.subTest(pages=pages), patch.object(beta.subprocess, "run", side_effect=[
+                    SimpleNamespace(stdout=json.dumps(page)) for page in pages]):
+                with self.assertRaises(ValueError):
+                    beta.published_betas()
+        with patch.object(beta.subprocess, "run", side_effect=subprocess.CalledProcessError(1, "gh")):
+            with self.assertRaises(ValueError):
+                beta.published_betas()
 
     def test_exact_main_ci_checks_with_no_edge_publication_required(self):
         sha = "a" * 40

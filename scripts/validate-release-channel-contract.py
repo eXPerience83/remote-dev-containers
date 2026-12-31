@@ -128,6 +128,7 @@ jobs:
     if beta_guard.strip() != """- name: Guard Beta version before building
         if: steps.metadata.outputs.channel == 'beta' && inputs.beta_dry_run != true
         env:
+          GH_TOKEN: ${{ github.token }}
           PROJECT_VERSION: ${{ steps.metadata.outputs.project_version }}
         run: python3 scripts/beta-publication-policy.py guard "$PROJECT_VERSION"
 """.strip():
