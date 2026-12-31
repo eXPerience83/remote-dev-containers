@@ -120,6 +120,22 @@ jobs:
                    'PROJECT_CHANNEL=${{ steps.metadata.outputs.channel }}',
                    'name: beta-promotion-receipt-', 'if: inputs.beta_dry_run != true'),
             "shared Beta candidate and dry-run boundary")
+    require(active(edge), ("jobs:\n  publish-edge:\n"
+                   "    concurrency:\n      group: publish-edge-amd64\n"
+                   "      cancel-in-progress: false\n",), "shared Edge and Beta publisher lock")
+    beta_guard = active(bounded(edge, "      - name: Guard Beta version before building\n",
+                               "      - name: Require local OCI index storage\n", "early Beta guard"))
+    if beta_guard.strip() != """- name: Guard Beta version before building
+        if: steps.metadata.outputs.channel == 'beta' && inputs.beta_dry_run != true
+        env:
+          PROJECT_VERSION: ${{ steps.metadata.outputs.project_version }}
+        run: python3 scripts/beta-publication-policy.py guard "$PROJECT_VERSION"
+""".strip():
+        raise ContractError("Beta must reject existing versions before building, except in dry run")
+    if not (edge.index("      - name: Resolve image metadata") <
+            edge.index("      - name: Guard Beta version before building") <
+            edge.index("      - name: Assemble the internal Base and Runtime stages")):
+        raise ContractError("Beta registry guard must run between metadata and build")
     edge_guard = active(
         bounded(
             edge,

@@ -133,8 +133,10 @@ creates the version tag in GHCR and moves only `beta` and `beta-amd64`.
 
 Use the Beta receipt, reviewed SHA and immutable digest for any downstream
 test. Current GHCR retention protects version tags and the Beta aliases.
-The publisher refuses to reuse a version tag, promote a lower version, or
-proceed when existing Beta aliases disagree. Reconcile any partial promotion
+Before building a publication, the publisher reads public GHCR and refuses to
+reuse a version tag, promote a lower version, or proceed when existing Beta
+aliases disagree. The dry run skips this registry check. Edge and Beta share
+a non-cancelling publisher job lock. Reconcile any partial promotion
 by digest before dispatching again. Beta applies the full source-archive check.
 The existing automated recovery accepts only Edge and Stable. If Beta reports
 missing sources, use its exact source evidence to request recovery through the

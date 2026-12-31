@@ -97,7 +97,7 @@ class GhcrLifecycleTests(unittest.TestCase):
                 planner.fetch_edge_runs()
 
     def test_weekly_history_rejects_active_promotions(self):
-        for path in ("publish-edge-amd64.yml", "release-stable-amd64.yml"):
+        for path in ("publish-edge-amd64.yml", "publish-beta-amd64.yml", "release-stable-amd64.yml"):
             for status in ("queued", "in_progress"):
                 run = dict(id=1, status=status, head_branch="main", path=f".github/workflows/{path}",
                            head_sha="a"*40, created_at="2026-12-01T00:00:00Z")
@@ -264,9 +264,9 @@ class GhcrLifecycleTests(unittest.TestCase):
             changed = [[dict(pages[runtime][0][0], id=9), *pages[runtime][0][1:]]]
             with mock.patch.object(planner, "inventory", side_effect=[pages[runtime], changed]):
                 self.assertEqual(planner.main(), 1)
-            for changed_history in ([runs[:1], []], [runs, runs[:1]]):
+            for changed_history in ([runs[:1], [], []], [runs, runs[:1], []], [runs, [], runs[:1]]):
                 with mock.patch.object(planner, "fetch_publisher_runs",
-                                       side_effect=[runs, [], *changed_history]):
+                                       side_effect=[runs, [], [], *changed_history]):
                     self.assertEqual(planner.main(), 1)
             with mock.patch.object(planner, "extra_pins", return_value={
                     "remote-dev": set(), "remote-dev-base": {digest("base")}}):

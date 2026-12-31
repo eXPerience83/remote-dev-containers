@@ -188,11 +188,18 @@ class RetirementTests(unittest.TestCase):
         self.assertEqual([x.args for x in self.request.call_args_list],
                          [("DELETE", self.ids[0]), ("GET", self.ids[0])])
 
+    def test_retirement_protects_beta_references_when_present(self):
+        for number, tag in enumerate(("beta", "beta-amd64", "v2.0.0-beta.1"), 70):
+            with self.subTest(tag=tag):
+                records = {**self.records, digest(number): (number, (tag,))}
+                self.assertEqual(retirement.protected_roots(records, self.pins),
+                                 self.pins | {digest(number)})
+
     def test_quiet_checks_main_and_active_runs(self):
         def read(argv, *_):
             if "/git/ref/heads/main" in argv[-1]:
                 return {"object": {"sha": self.revision}}
-            return [{"total_count": 1, "workflow_runs": [{"id": 7}]}]
+            return [{"total_count": 1, "workflow_runs": [{"id": 7, "path": ".github/workflows/publish-beta-amd64.yml"}]}]
         retirement.quiet(read, self.revision, 7)
         with self.assertRaisesRegex(ValueError, r"another repository workflow.*current=8, blocking_run_ids=\[7\]"):
             retirement.quiet(read, self.revision, 8)

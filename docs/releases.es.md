@@ -133,8 +133,10 @@ y mueve solo `beta` y `beta-amd64`. `latest` sigue siendo Stable.
 
 Para las pruebas posteriores, usa el recibo Beta, el SHA revisado y el digest
 inmutable. La retención vigente protege los tags versionados y los alias de
-Beta. El publicador rechaza reutilizar un tag versionado, retroceder de
-versión o continuar si los dos alias existentes discrepan. Concilia por digest
+Beta. Antes de construir para publicación, el publicador consulta GHCR público
+y rechaza reutilizar un tag versionado, retroceder de versión o continuar si
+los dos alias existentes discrepan. El ensayo omite esta consulta. Edge y Beta
+se ejecutan en serie sin cancelar el job que ya se está ejecutando. Concilia por digest
 cualquier promoción parcial antes de un nuevo despacho. Beta aplica el
 control completo de fuentes. La recuperación automática vigente solo admite
 Edge y Stable. Si faltan fuentes en Beta, usa sus evidencias exactas para

@@ -14,12 +14,12 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: publish-edge-amd64
-  cancel-in-progress: false
-
 jobs:
   publish-edge:
+    # The direct Edge run and reusable Beta run share this publisher lock.
+    concurrency:
+      group: publish-edge-amd64
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 120
     permissions:
@@ -103,6 +103,12 @@ jobs:
           echo "node_version=$NODE_VERSION" >> "$GITHUB_OUTPUT"
           echo "npm_version=$NPM_VERSION" >> "$GITHUB_OUTPUT"
           echo "uv_version=$UV_VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Guard Beta version before building
+        if: steps.metadata.outputs.channel == 'beta' && inputs.beta_dry_run != true
+        env:
+          PROJECT_VERSION: ${{ steps.metadata.outputs.project_version }}
+        run: python3 scripts/beta-publication-policy.py guard "$PROJECT_VERSION"
 
       - name: Require local OCI index storage
         run: |
