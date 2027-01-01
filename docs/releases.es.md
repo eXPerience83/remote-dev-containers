@@ -148,8 +148,9 @@ puede lanzar [Archive missing Ubuntu sources](https://github.com/eXPerience83/th
 desde `main` de Sources, con `distribution=ubuntu` y los valores exactos de
 `package` y `version` para un par por despacho. Deja `publication_run` vacío.
 Confirma la disponibilidad pública de todos los pares en el catálogo antes de
-lanzar un candidato Beta nuevo. La recuperación automática por incidente cubre
-Edge y Stable.
+lanzar un candidato Beta nuevo. La recuperación automática por incidente también cubre Beta cuando la guarda
+exclusiva de publicación pasó antes de fallar la comprobación de fuentes en
+el build. El dry run omite esa guarda.
 
 ## Beta aceptada → primera estable v0.2.0
 
@@ -408,9 +409,9 @@ Después recrea todos los servicios del stack con esa referencia exacta.
 
 El rollback no debe ampliar montajes ni copiar/migrar estado silenciosamente. Si una release nueva cambia un contrato en disco, sigue el procedimiento de migración/rollback expresamente documentado para ese contrato en vez de asumir que una imagen anterior puede reinterpretar de forma segura los datos persistentes más nuevos.
 
-### Recuperación de fuentes de Edge y Stable (#453)
+### Recuperación de fuentes de Edge, Beta y Stable (#453)
 
-El fallo de la comprobación de fuentes antes de exportar una imagen activa la inspección del despacho manual original del propietario. La acción fijada por SHA comprueba el ID de Edge o Stable y el catálogo. Si faltan fuentes, envía únicamente ese ID como `publication_run` a `third-party-sources/main`. Sources revisa el mismo incidente y los pares pendientes antes de escribir. Remote Dev valida el ID devuelto y registra el enlace. Si la recuperación sigue pendiente, el runner termina. Sources verifica los archivos públicos antes de añadirlos al catálogo. Comprueba el resultado enlazado y los pares exactos en el catálogo público antes de continuar. La siguiente publicación vuelve a validar la cobertura. El propietario debe decidir el siguiente despacho después de comprobar el estado de la publicación. Los reintentos del publicador se rechazan.
+El fallo de la comprobación de fuentes antes de exportar una imagen activa la inspección del despacho manual original del propietario. La acción fijada por SHA comprueba el ID de Edge, Beta o Stable y el catálogo. Si faltan fuentes, envía únicamente ese ID como `publication_run` a `third-party-sources/main`. Sources revisa el mismo incidente y los pares pendientes antes de escribir. Remote Dev valida el ID devuelto y registra el enlace. Si la recuperación sigue pendiente, el runner termina. Sources verifica los archivos públicos antes de añadirlos al catálogo. Comprueba el resultado enlazado y los pares exactos en el catálogo público antes de continuar. La siguiente publicación vuelve a validar la cobertura. El propietario debe decidir el siguiente despacho después de comprobar el estado de la publicación. Los reintentos del publicador se rechazan.
 
 Si falló un envío, conserva los registros y comprueba el índice Runtime por digest y su alias `index-sha256-<hex>`. Contrasta `sha-<commit>`, `edge` y `edge-amd64` con los valores registrados. Si algún tag cambió, concilia primero. Si el envío quedó incompleto y los tags siguen intactos, conserva el índice ya enviado y vuelve a comprobar las fuentes antes de un nuevo despacho manual. En incidentes históricos con dos digests, contrasta también el índice, el alias de contenido y los tags de Base. El digest y el recibo identifican la entrega.
 

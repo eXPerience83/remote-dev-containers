@@ -231,8 +231,8 @@ def validate_source_recovery_boundary() -> None:
             "source recovery ends with an owner handoff")
     require("github.event.workflow_run.triggering_actor.id == 16572400" in inspect and
             all(f"github.event.workflow_run.workflow_id == {workflow_id}" in inspect
-                for workflow_id in (318911668, 436266769)),
-            "only the owner's Edge or Stable workflow can wake recovery")
+                for workflow_id in (318911668, 475977010, 436266769)),
+            "only the owner's Edge, Beta or Stable workflow can wake recovery")
     require(all("publication_run: ${{ github.event.workflow_run.id }}" in job
                 for job in (inspect, archive, after)) and
             "PUBLICATION_RUN: ${{ needs.inspect.outputs.archive_run_id }}" in archive and

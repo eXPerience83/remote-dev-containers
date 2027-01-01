@@ -2,9 +2,9 @@ name: Recover missing sources after a manual publication attempt
 
 on:
   # #460: event is only a wake-up signal; pinned read-only discovery and archiving
-  # independently verify the exact failed Edge or Stable owner dispatch on main.
+  # independently verify the exact failed Edge, Beta or Stable owner dispatch on main.
   workflow_run: # zizmor: ignore[dangerous-triggers] reviewed bounded archive request
-    workflows: ["Publish edge AMD64", "Release Stable AMD64"]
+    workflows: ["Publish edge AMD64", "Publish Beta AMD64", "Release Stable AMD64"]
     types: [completed]
     branches: [main]
   workflow_dispatch: # Owner-only App verification; never publishes.
@@ -24,7 +24,8 @@ jobs:
       github.event.workflow_run.event == 'workflow_dispatch' &&
       github.event.workflow_run.actor.id == 16572400 &&
       github.event.workflow_run.triggering_actor.id == 16572400 &&
-      (github.event.workflow_run.workflow_id == 318911668 || github.event.workflow_run.workflow_id == 436266769) &&
+      (github.event.workflow_run.workflow_id == 318911668 ||
+       github.event.workflow_run.workflow_id == 475977010 || github.event.workflow_run.workflow_id == 436266769) &&
       github.event.workflow_run.run_attempt == 1 &&
       github.event.workflow_run.conclusion == 'failure' &&
       github.event.workflow_run.head_repository.full_name == github.repository
@@ -41,7 +42,7 @@ jobs:
     steps:
       - name: Check public archive and trusted latest failure
         id: check
-        uses: eXPerience83/third-party-sources/.github/actions/recover-edge@3df2cdbd57eda03018f8d9815e3cabe34590b21d
+        uses: eXPerience83/third-party-sources/.github/actions/recover-edge@695d0b98325f11e467f64901c4d6e61f77f9381a
         with:
           publication_run: ${{ github.event.workflow_run.id }}
 
@@ -67,7 +68,7 @@ jobs:
       - name: Recheck the exact missing-source incident
         id: check
         if: github.event_name != 'workflow_dispatch'
-        uses: eXPerience83/third-party-sources/.github/actions/recover-edge@3df2cdbd57eda03018f8d9815e3cabe34590b21d
+        uses: eXPerience83/third-party-sources/.github/actions/recover-edge@695d0b98325f11e467f64901c4d6e61f77f9381a
         with:
           publication_run: ${{ github.event.workflow_run.id }}
       - name: Authorize only the same archive request or owner verification
@@ -192,7 +193,7 @@ jobs:
     steps:
       - name: Verify the public catalog again after archiving
         id: check
-        uses: eXPerience83/third-party-sources/.github/actions/recover-edge@3df2cdbd57eda03018f8d9815e3cabe34590b21d
+        uses: eXPerience83/third-party-sources/.github/actions/recover-edge@695d0b98325f11e467f64901c4d6e61f77f9381a
         with:
           publication_run: ${{ github.event.workflow_run.id }}
 

@@ -147,7 +147,8 @@ to publish those sources, the owner can run [Archive missing Ubuntu sources](htt
 on Sources `main` with `distribution=ubuntu` and the exact `package` and
 `version` for one missing pair per dispatch. Leave `publication_run` blank.
 Confirm that every missing pair is publicly available in the catalog before
-starting a fresh Beta candidate. Automated incident recovery covers Edge and Stable.
+starting a fresh Beta candidate. Automated incident recovery also covers Beta when the exact publication-only
+guard succeeded before the source-gated build failed. Dry runs skip that guard.
 
 ## Accepted beta baseline → first stable v0.2.0
 
@@ -395,9 +396,9 @@ Then recreate all stack services from that exact reference.
 
 Rollback must not broaden mounts or silently copy/migrate state. If a newer release changes an on-disk contract, follow the explicitly documented migration/rollback procedure for that contract rather than assuming an older image can safely reinterpret newer persistent data.
 
-### Edge and Stable source recovery (#453)
+### Edge, Beta and Stable source recovery (#453)
 
-A source check failure before export wakes inspection of the original manual owner dispatch. The pinned action checks the Edge or Stable run ID and the catalog. If sources are missing, it sends only that ID as `publication_run` to `third-party-sources/main`. Sources checks the same incident and remaining pairs before writing. Remote Dev validates the returned run ID and records the link. If recovery is still pending, the runner exits. Sources verifies the public files before appending the catalog. Check the linked run and the public catalog for the exact pairs before proceeding. The next publication validates coverage again. The owner must review publication state before dispatching again. The publisher rejects reruns.
+A source check failure before export wakes inspection of the original manual owner dispatch. The pinned action checks the Edge, Beta or Stable run ID and the catalog. If sources are missing, it sends only that ID as `publication_run` to `third-party-sources/main`. Sources checks the same incident and remaining pairs before writing. Remote Dev validates the returned run ID and records the link. If recovery is still pending, the runner exits. Sources verifies the public files before appending the catalog. Check the linked run and the public catalog for the exact pairs before proceeding. The next publication validates coverage again. The owner must review publication state before dispatching again. The publisher rejects reruns.
 
 If a push failed, keep the logs and check the Runtime index by digest and its `index-sha256-<hex>` alias. Compare `sha-<commit>`, `edge` and `edge-amd64` with the recorded values. Reconcile any changed tags first. If the upload was incomplete and tags are unchanged, keep the uploaded index and recheck sources before a fresh owner dispatch. For historical two-digest incidents also verify the Base index, content alias and tags. Use the digest and receipt for delivery identity.
 
