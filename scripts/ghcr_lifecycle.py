@@ -674,6 +674,7 @@ def classify_lifecycle(
     if policy == CHANNEL_REVIEW and (pins_set or base_pins or latest_main_sha or model_external_confirmation):
         raise ValueError("The channel review only accepts observed roots and graph evidence")
     pins_confirmed = bool(pins_set) and pins_set <= set(inventories[runtime])
+    missing_runtime_pins = pins_set - inventories[runtime].keys()
     base_pins_confirmed = (pins_confirmed and base_pins is not None
                            and base and set(base_pins) <= inventories[base].keys())
     referrers = referrers or {}
@@ -737,6 +738,19 @@ def classify_lifecycle(
                     "relevant_references": set(), "pr_number": None,
                     "lifecycle_event_at": None,
                 }
+        if policy == REMOTE_PROPOSAL:
+            delivered = {digest for _, digest in edge_deliveries or ()}
+            runtime_graph = pkg_graphs[package]
+            for digest, rec in records.items():
+                if pkg_cls[package][digest]["status"] != CANDIDATE:
+                    continue
+                if missing_runtime_pins:
+                    _set_hold(pkg_cls[package], digest, "required-runtime-reference-missing")
+                elif not (rec["tags"] or digest in delivered or runtime_graph["incoming_from"][digest]
+                          or runtime_graph["subject_of"].get(digest)
+                          or runtime_graph["details"].get(digest, {}).get("subject")
+                          in missing_subjects.get(package, ())):
+                    _set_hold(pkg_cls[package], digest, "unattributed-runtime-root")
         _propagate_closure(records, pkg_graphs[package], pkg_cls[package])
 
     # Finalize Runtime first so any Runtime moved to HOLD still protects its Base
@@ -844,6 +858,8 @@ def classify_lifecycle(
             "graph_complete": pkg_complete[package],
             "reasons": dict(sorted(reason_counts.items())),
         }
+        if policy == REMOTE_PROPOSAL:
+            summary_by_package[package]["missing_pins"] = len(missing_runtime_pins)
 
     candidates_out.sort(key=lambda r: r["deletion_order"])
     # The reviewed plan includes the exact old Base identities that may become

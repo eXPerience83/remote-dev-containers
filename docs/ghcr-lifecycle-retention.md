@@ -3,18 +3,60 @@
 The weekly diagnostic uses read-only permissions and retains versions for 30
 days inclusive. Stable, Beta, latest and the two most recent distinct successful
 Edge deliveries remain protected beyond the cutoff, with their OCI dependencies.
-It reads only `remote-dev`, rechecks the inventory and publication history,
-and reports Runtime totals. A changed PR, published main or referrer observation
-stops the review. A failed Edge promotion holds its source target until a later
-successful promotion of the same source. The historical Base package is outside the weekly
-job. It stops before reporting candidates when an Edge or Stable promotion
-is active or its history changed. Missing subjects need a direct manifest 404.
+It reads only `remote-dev` and reports Runtime totals. It stops if an Edge, Beta,
+Stable or manual cleanup run is active, or if the inventory, publisher history,
+Edge receipts, releases, relevant PRs, published main, referrers or subject
+evidence changes during review. A failed Edge promotion holds its source target
+until a later successful promotion of the same source. The historical Base
+package is outside the weekly job. Missing subjects need a direct manifest 404.
 
 The weekly review verifies the promotion receipts for the latest two distinct
 Edge deliveries, including rebuilds of the same commit. A missing receipt
 or absent required digest stops the review. An older `index-sha256-<hex>` alias follows its
 Edge digest only if a receipt binds that exact digest to the `sha-<commit>`
-tag. An isolated or mismatched alias stays on hold.
+tag. An isolated or mismatched alias stays on hold, including a Beta or Stable
+promotion interrupted before its version tag. A published Beta or Stable
+version is protected even when alias movement is incomplete. An old untagged
+root without an attributable delivery or observed OCI parent or subject stays
+on hold.
+
+The tracked [Runtime pin registry](../scripts/ghcr-runtime-pins.json) contains
+the public deployment and rollback digests available to Actions. Its deployment
+is the index verified across the three services in [#468](https://github.com/eXPerience83/remote-dev-containers/issues/468#issuecomment-8217645178).
+The prior rollback remains listed as a required reference. [#269](https://github.com/eXPerience83/remote-dev-containers/issues/269#issuecomment-8217027997)
+records its absence from GHCR. A missing required pin leaves all otherwise
+eligible versions on hold and is counted separately in the read-only run.
+Present pins and their OCI closure stay protected. Change this registry only
+with reviewed operator evidence and explicit owner authorization to release a
+required reference. Keep private Base or infrastructure metadata out of it.
+
+The [weekly workflow](../.github/workflows/ghcr-simulation.yml) has only read
+permissions. It supports a full manual preview on main and a read-only
+simulation on owner-authored same-repository PRs that change the planner.
+The owner's manual `execution_check` uses the same classifier and revalidates
+the same inventory under the GitHub Actions concurrency group used by Edge,
+reusable Beta, Stable and the legacy manual apply. Standard Actions concurrency
+allows one running and one pending member. A later arrival can replace the
+pending run, while a running publication is never canceled by this group.
+The ordinary weekly and PR simulations use a separate group to avoid that
+effect on publishers. The manual check remains read-only even under the
+shared lock and emits no deletion approval.
+
+A future periodic writer must acquire the shared group and use this same
+Runtime review before mutation. Reuse the existing dependency ordering and
+per-operation checks in `ghcr_retirement.apply_lifecycle_batch`: refresh the
+inventory and active writers, confirm retained and rollback manifests and
+referrers, verify candidate identity and PR state, and stop on changed or
+unknown evidence. Revalidate under the lock immediately before each
+authorized removal. The lock covers these Actions workflows. It cannot
+exclude external writers, which require separate confirmation. The manual
+two-package procedure remains separate from periodic retention.
+
+News #791/#793 provide the pattern of a single-package preview with read-only
+permissions and a separate on-demand check. News Bulletin and Shift Manager
+can reuse the classify, revalidate and report pattern and the shared Actions
+lock with their own package, writer and reference registries. Channel rules,
+permissions and rollout evidence remain repository-specific.
 
 The [one-off operation](https://github.com/eXPerience83/remote-dev-containers/actions/runs/52362407178)
 retired 161 versions from each package. The surviving inventory includes three
