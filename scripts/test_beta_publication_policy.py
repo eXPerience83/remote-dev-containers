@@ -79,18 +79,18 @@ class BetaPolicyTests(unittest.TestCase):
                  [row(i, []) for i in range(2, 101)],
                  [row(101, ["v0.5.0-beta.10", "v0.4.3"])], []]
         responses = [SimpleNamespace(stdout=json.dumps(page)) for page in pages]
-        with patch.object(beta.subprocess, "run", side_effect=responses) as run:
+        with patch.object(beta.registry.subprocess, "run", side_effect=responses) as run:
             betas, releases = beta.published_versions()
             self.assertEqual(max(betas), (0, 5, 0, 10))
             self.assertEqual(releases, [(0, 4, 3)])
             self.assertEqual(run.call_count, 3)
         for pages in ([{"error": "denied"}], [[row(1, ["v0.5.0-beta.1"])], [row(1, [])]],
                       [[{"id": 1}]]):
-            with self.subTest(pages=pages), patch.object(beta.subprocess, "run", side_effect=[
+            with self.subTest(pages=pages), patch.object(beta.registry.subprocess, "run", side_effect=[
                     SimpleNamespace(stdout=json.dumps(page)) for page in pages]):
                 with self.assertRaises(ValueError):
                     beta.published_versions()
-        with patch.object(beta.subprocess, "run", side_effect=subprocess.CalledProcessError(1, "gh")):
+        with patch.object(beta.registry.subprocess, "run", side_effect=subprocess.CalledProcessError(1, "gh")):
             with self.assertRaises(ValueError):
                 beta.published_versions()
 

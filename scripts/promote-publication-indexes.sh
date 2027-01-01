@@ -107,6 +107,8 @@ echo "Publishing $target from $runtime_ref"
 if [[ "$channel" == beta ]]; then
   # The previous Beta can originate from a different reviewed revision.
   env -u REMOTE_DEV_SOURCE_GUIDE python3 "$root/beta-publication-policy.py" guard "$identifier"
+elif [[ "$channel" == stable ]]; then
+  env -u REMOTE_DEV_SOURCE_GUIDE python3 "$root/guard-stable-promotion.py" --preflight-only --tag "$identifier"
 fi
 recheck_admission
 docker buildx imagetools create --prefer-index=false --tag "$target" "$runtime_ref"
