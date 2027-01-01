@@ -1,4 +1,4 @@
-name: GHCR weekly simulation
+name: GHCR weekly Runtime retention
 
 on:
   schedule:
@@ -16,19 +16,22 @@ on:
       - "scripts/ghcr-cleanup-plan.py"
       - "scripts/ghcr_lifecycle.py"
       - "scripts/ghcr_retirement.py"
-      - "scripts/ghcr-runtime-pins.json"
+      - "scripts/test_ghcr_lifecycle*.py"
 
 permissions: {}
 
 concurrency:
-  group: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor_id == '16572400' && github.actor == github.triggering_actor && github.run_attempt == 1 && inputs.execution_check && 'publish-edge-amd64' || format('ghcr-weekly-simulation-{0}', github.ref) }}
+  group: >-
+    ${{ (github.event_name == 'schedule' && github.repository == 'eXPerience83/remote-dev-containers' &&
+    github.ref == 'refs/heads/main' && github.run_attempt == 1 && vars.GHCR_RUNTIME_PERIODIC_ENABLED == 'true' ||
+    github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor_id == '16572400' && github.actor == github.triggering_actor && github.run_attempt == 1 && inputs.execution_check) && 'publish-edge-amd64' || format('ghcr-weekly-simulation-{0}', github.ref) }}
   cancel-in-progress: false
 
 jobs:
   diagnostic:
     if: >-
       github.repository == 'eXPerience83/remote-dev-containers' && github.run_attempt == 1 &&
-      ((github.ref == 'refs/heads/main' && github.event_name == 'schedule') ||
+      ((github.ref == 'refs/heads/main' && github.event_name == 'schedule' && vars.GHCR_RUNTIME_PERIODIC_ENABLED != 'true') ||
       (github.actor_id == '16572400' && github.actor == github.triggering_actor &&
       ((github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch') ||
       (github.event_name == 'pull_request' && github.event.pull_request.user.id == 16572400 &&
@@ -64,8 +67,34 @@ jobs:
             echo 'Read-only inventory failed. Investigate privately.'
             exit 1
           fi
-          grep -Ex "Required Runtime references missing: [0-9]+" "$log"
           if [[ "$REHEARSE_EXECUTOR" == true ]]; then
-            grep -Ex "Runtime executor rehearsal: (blocked by missing Runtime references|[0-9]+ eligible hypothetical retirements)" "$log"
+            grep -Ex "Runtime executor rehearsal: [0-9]+ eligible hypothetical retirements" "$log"
           fi
           grep -Ex "Runtime [{]'versions': [0-9]+, 'protected': [0-9]+, 'candidate': [0-9]+, 'hold': [0-9]+[}]" "$log"
+
+
+  periodic:
+    if: >-
+      github.repository == 'eXPerience83/remote-dev-containers' &&
+      github.event_name == 'schedule' && github.ref == 'refs/heads/main' &&
+      github.run_attempt == 1 && vars.GHCR_RUNTIME_PERIODIC_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      actions: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Apply ordinary Runtime retention
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GHCR_RUNTIME_PERIODIC_ENABLED: ${{ vars.GHCR_RUNTIME_PERIODIC_ENABLED }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/ghcr-cleanup-plan.py --runtime-reference-review \
+            --evidence-revision "$GITHUB_SHA" --periodic-runtime-apply

@@ -35,9 +35,8 @@ class RuntimeExecutorRehearsalTests(unittest.TestCase):
         del self.inventory["remote-dev-base"]
         del self.plan["plan_sha256"]
         self.plan.update(simulation_only=True, base_retirement_scope=[])
-        self.plan["summary"]["remote-dev"]["missing_pins"] = 0
 
-    def rehearse(self, **overrides):
+    def execute(self, **overrides):
         arguments = {
             "approved": None, "selection": [123], "package": "remote-dev",
             "fresh": lambda: copy.deepcopy(self.inventory),
@@ -57,38 +56,72 @@ class RuntimeExecutorRehearsalTests(unittest.TestCase):
         self.graph["incoming_from"][child] = {self.root}
         before = copy.deepcopy(self.inventory)
         visited = []
-        result = self.rehearse(selection=[124, 123], report=lambda _, row: visited.append(row["version_id"]))
+        result = self.execute(selection=[124, 123], report=lambda _, row: visited.append(row["version_id"]))
         self.assertEqual(result, {"deleted": 0, "would_retire": 2, "skipped": 0})
         self.assertEqual(visited, [123, 124])
         self.assertEqual(self.inventory, before)
 
-    def test_missing_pin_and_write_transport_are_rejected(self):
+    def test_invalid_scope_and_rehearsal_transport_are_rejected(self):
         with self.assertRaisesRegex(ValueError, "no write transport"):
-            self.rehearse(request=lambda *_: self.fail("unexpected write transport"))
-        with self.assertRaisesRegex(ValueError, "no write transport"):
-            self.rehearse(package="remote-dev-base")
+            self.execute(request=lambda *_: self.fail("unexpected write transport"))
+        with self.assertRaisesRegex(ValueError, "Runtime-only"):
+            self.execute(package="remote-dev-base")
         self.inventory["remote-dev-base"] = {}
         with self.assertRaisesRegex(ValueError, "Runtime-only"):
-            self.rehearse()
-        del self.inventory["remote-dev-base"]
-        self.plan["summary"]["remote-dev"]["missing_pins"] = 1
-        with self.assertRaisesRegex(ValueError, "references are missing"):
-            self.rehearse()
+            self.execute()
 
     def test_changed_inventory_and_referrers_stop_the_rehearsal(self):
         with self.assertRaisesRegex(ValueError, "inventory changed"):
-            self.rehearse(fresh=lambda: {"remote-dev": {}})
+            self.execute(fresh=lambda: {"remote-dev": {}})
         with self.assertRaisesRegex(ValueError, "referrer evidence changed"):
-            self.rehearse(check_referrers=lambda _: False)
+            self.execute(check_referrers=lambda _: False)
         with self.assertRaisesRegex(ValueError, "publisher is active"):
-            self.rehearse(check_quiet=lambda: retirement.require(False, "publisher is active"))
+            self.execute(check_quiet=lambda: retirement.require(False, "publisher is active"))
+
+    def test_periodic_transport_requires_activation_and_exact_scheduled_context(self):
+        env = {
+            "GHCR_RUNTIME_PERIODIC_ENABLED": "true",
+            "GITHUB_REPOSITORY": retirement.REPOSITORY,
+            "GITHUB_EVENT_NAME": "schedule",
+            "GITHUB_REF": "refs/heads/main",
+            "GITHUB_RUN_ATTEMPT": "1",
+            "GITHUB_WORKFLOW_REF": f"{retirement.REPOSITORY}/.github/workflows/ghcr-simulation.yml@refs/heads/main",
+            "GITHUB_SHA": self.plan["revision"],
+        }
+        def unexpected(*_):
+            self.fail("unexpected write transport")
+
+        for key in env:
+            with self.subTest(key=key), patch.dict("os.environ", env | {key: ""}, clear=True):
+                with self.assertRaisesRegex(ValueError, "requires activation"):
+                    self.execute(periodic=True, rehearsal=False, request=unexpected, registry_absent=unexpected)
+
+        live = copy.deepcopy(self.inventory)
+        operations = []
+
+        def request(method, version_id):
+            operations.append((method, version_id))
+            if method == "DELETE":
+                del live["remote-dev"][self.root]
+                return 204
+            return 404
+
+        with patch.dict("os.environ", env, clear=True):
+            with self.assertRaisesRegex(ValueError, "inventory changed"):
+                self.execute(periodic=True, rehearsal=False, request=unexpected, registry_absent=unexpected,
+                             fresh=lambda: {"remote-dev": {}})
+            result = self.execute(periodic=True, rehearsal=False, request=request,
+                                  registry_absent=lambda digest: digest not in live["remote-dev"],
+                                  fresh=lambda: copy.deepcopy(live))
+        self.assertEqual(result, {"deleted": 1, "skipped": 0})
+        self.assertEqual(operations, [("DELETE", 123), ("GET", 123)])
 
     def test_a_rehearsal_plan_cannot_be_applied_with_a_self_calculated_hash(self):
         payload = {key: value for key, value in self.plan.items() if key != "generated_at"}
         approved = hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
         self.plan["plan_sha256"] = approved
         with self.assertRaisesRegex(ValueError, "invalid lifecycle plan hash"):
-            self.rehearse(approved=approved, rehearsal=False,
+            self.execute(approved=approved, rehearsal=False,
                           request=lambda *_: self.fail("unexpected write"))
 
 

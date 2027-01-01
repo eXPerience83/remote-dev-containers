@@ -373,10 +373,10 @@ def _classify_tagged_roots(
         edge_aliases = {tags[t] for t in ("edge", "edge-amd64") if t in tags}
         if len(recent) != 2 or edge_aliases != {recent[0]}:
             raise ValueError("Cannot reconcile two distinct successful Edge deliveries and aliases")
-        if not any(STABLE_TAG_RE.fullmatch(t) for t in tags):
+        stable_roots = {digest for tag, digest in tags.items() if STABLE_TAG_RE.fullmatch(tag)}
+        if not stable_roots:
             raise ValueError("Missing versioned Stable roots")
-        if any(tags[t] not in {tags[v] for v in tags if STABLE_TAG_RE.fullmatch(v)}
-               for t in ("stable", "stable-amd64") if t in tags):
+        if any(tags[t] not in stable_roots for t in ("stable", "stable-amd64") if t in tags):
             raise ValueError("Unresolved Stable alias")
     newest_pr = {}
     for digest, rec in records.items():
@@ -404,7 +404,9 @@ def _classify_tagged_roots(
             if (policy == REMOTE_PROPOSAL and tag == "index-sha256-" + digest.removeprefix("sha256:")
                     and any(t.startswith("sha-") and (t[4:], digest) in verified for t in tags)):
                 continue
-            if tag in aliases_map:
+            if policy == REMOTE_PROPOSAL and tag == "latest" and digest not in stable_roots:
+                _set_hold(classifications, digest, "unresolved-stable-latest", ref="alias:latest")
+            elif tag in aliases_map:
                 _set_protection(classifications, digest, aliases_map[tag], ref=f"alias:{tag}")
             elif tag in stable_tags:
                 _set_protection(classifications, digest, "stable-release", ref=f"release:{tag}")
@@ -671,10 +673,11 @@ def classify_lifecycle(
     for package, pending in partial_promotions.items():
         if package not in packages or not set(pending) <= inventories[package].keys():
             raise ValueError("unresolved promotion outside observed inventory")
+    if policy == REMOTE_PROPOSAL and (pins_set or base_pins or latest_main_sha or model_external_confirmation):
+        raise ValueError("Periodic Runtime retention only accepts ordinary inventory evidence")
     if policy == CHANNEL_REVIEW and (pins_set or base_pins or latest_main_sha or model_external_confirmation):
         raise ValueError("The channel review only accepts observed roots and graph evidence")
     pins_confirmed = bool(pins_set) and pins_set <= set(inventories[runtime])
-    missing_runtime_pins = pins_set - inventories[runtime].keys()
     base_pins_confirmed = (pins_confirmed and base_pins is not None
                            and base and set(base_pins) <= inventories[base].keys())
     referrers = referrers or {}
@@ -744,9 +747,7 @@ def classify_lifecycle(
             for digest, rec in records.items():
                 if pkg_cls[package][digest]["status"] != CANDIDATE:
                     continue
-                if missing_runtime_pins:
-                    _set_hold(pkg_cls[package], digest, "required-runtime-reference-missing")
-                elif not (rec["tags"] or digest in delivered or runtime_graph["incoming_from"][digest]
+                if not (rec["tags"] or digest in delivered or runtime_graph["incoming_from"][digest]
                           or runtime_graph["subject_of"].get(digest)
                           or runtime_graph["details"].get(digest, {}).get("subject")
                           in missing_subjects.get(package, ())):
@@ -858,8 +859,6 @@ def classify_lifecycle(
             "graph_complete": pkg_complete[package],
             "reasons": dict(sorted(reason_counts.items())),
         }
-        if policy == REMOTE_PROPOSAL:
-            summary_by_package[package]["missing_pins"] = len(missing_runtime_pins)
 
     candidates_out.sort(key=lambda r: r["deletion_order"])
     # The reviewed plan includes the exact old Base identities that may become
