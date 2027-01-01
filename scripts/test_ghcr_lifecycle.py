@@ -296,7 +296,7 @@ class GhcrLifecycleTests(unittest.TestCase):
                    for i, (d, tags) in enumerate((
                        (previous, ["sha-" + "a" * 40]), (current, ["edge", "sha-" + "b" * 40]),
                        (old, ["sha-" + "c" * 40]), (unknown, []), (child, []),
-                       (deployment, ["latest", "sha-" + "d" * 40]), (stable, ["v1.0.0"]),
+                       (deployment, ["latest", "sha-" + "d" * 40]), (stable, ["v0.4.3"]),
                        (beta, ["v1.1.0-beta.1"])), 1)}
         docs = {d: img_manifest([]) for d in records}
         docs[unknown] = idx_manifest([child])
@@ -315,7 +315,7 @@ class GhcrLifecycleTests(unittest.TestCase):
         self.assertEqual(rows[stable]["status"], lc.PROTECTED)
 
         records[deployment]["tags"] = ("sha-" + "d" * 40,)
-        records[stable]["tags"] = ("latest", "v1.0.0")
+        records[stable]["tags"] = ("latest", "v0.4.3")
         ordinary = lc.classify_lifecycle({runtime: records}, {runtime: docs}, **options)
         self.assertEqual(by_digest(ordinary, runtime)[deployment]["status"], lc.CANDIDATE)
         with self.assertRaisesRegex(ValueError, "ordinary inventory evidence"):

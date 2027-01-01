@@ -110,6 +110,14 @@ class RuntimeExecutorRehearsalTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "inventory changed"):
                 self.execute(periodic=True, rehearsal=False, request=unexpected, registry_absent=unexpected,
                              fresh=lambda: {"remote-dev": {}})
+            budget = iter((None, None, ValueError("insufficient API quota")))
+            def exhaust_during_preflight(_):
+                failure = next(budget)
+                if failure:
+                    raise failure
+            with self.assertRaisesRegex(ValueError, "insufficient API quota"):
+                self.execute(periodic=True, rehearsal=False, request=unexpected, registry_absent=unexpected,
+                             wait_budget=exhaust_during_preflight)
             result = self.execute(periodic=True, rehearsal=False, request=request,
                                   registry_absent=lambda digest: digest not in live["remote-dev"],
                                   fresh=lambda: copy.deepcopy(live))
@@ -133,6 +141,12 @@ class LifecycleApplyTests(unittest.TestCase):
         retirement.wait_for_request_budget(lambda *args: next(states), {"remote-dev": {}},
                                            now=lambda: 100, sleep=waits.append)
         self.assertEqual(waits, [12])
+
+    def test_periodic_budget_does_not_wait_for_hourly_reset(self):
+        quota = {"resources": {"core": {"remaining": 1, "limit": 1000, "reset": 3700}}}
+        with self.assertRaisesRegex(ValueError, "stop before the next retirement"):
+            retirement.wait_for_request_budget(lambda *args: quota, {"remote-dev": {}},
+                                               wait=False, sleep=lambda _: self.fail("unexpected wait"))
 
     def test_budget_is_checked_before_each_delete_and_inventory_refreshed(self):
         plan, inventory, graph, root = fixture()

@@ -546,11 +546,9 @@ def run_lifecycle_plan(pages_by_pkg, revision="", now=None, include_evidence=Fal
         def recheck_observations():
             fresh_runs = {path: fetch_publisher_runs(path) for path in PERIODIC_WRITERS}
             require(fresh_runs == publication_runs and fetch_releases() == releases,
-                    "Publication history changed during simulation")
-            require(weekly_edge_deliveries(fresh_runs["publish-edge-amd64.yml"], tags_by_pkg[runtime]) == deliveries,
-                    "Edge receipt evidence changed during simulation")
+                    "Publication history changed during review")
             require(candidate_pr_states(tags_by_pkg, include_closed=True) == prs,
-                    "PR state changed during simulation")
+                    "PR state changed during review")
             if periodic_apply:
                 main = read_json([
                     "gh", "api", "--method", "GET",
@@ -558,11 +556,17 @@ def run_lifecycle_plan(pages_by_pkg, revision="", now=None, include_evidence=Fal
                 ], 30, "main GET")
                 require(isinstance(main, dict) and isinstance(main.get("object"), dict)
                         and main["object"].get("sha") == revision, "Scheduled checkout no longer matches main")
+            return fresh_runs
 
         def fresh():
             return {runtime: parse_inventory_details(inventory(runtime))[0]}
 
-        recheck_observations()
+        fresh_runs = recheck_observations()
+        # Verify the exact attempts and receipt bytes twice for the same
+        # snapshot. Afterward, check the run identities rather than download
+        # immutable receipts again for every candidate.
+        require(weekly_edge_deliveries(fresh_runs["publish-edge-amd64.yml"], tags_by_pkg[runtime]) == deliveries,
+                "Edge receipt evidence changed during review")
         require(fetch_referrers_for_package(runtime, inventories[runtime].keys(),
                                             tags_by_pkg[runtime], auth) == referrers[runtime],
                 "Referrer evidence changed during review")
@@ -586,10 +590,9 @@ def run_lifecycle_plan(pages_by_pkg, revision="", now=None, include_evidence=Fal
                             return False
                     return graph.referrer_state(digest, tags_by_pkg[runtime], auth) == referrers[runtime][digest]
 
-                def wait_budget(current):
-                    nonlocal auth
-                    if periodic_apply and wait_for_request_budget(read_json, current):
-                        auth = graph.pull_token()
+                def check_budget(current):
+                    if periodic_apply:
+                        wait_for_request_budget(read_json, current, wait=False)
 
                 def report(phase, row):
                     if periodic_apply:
@@ -605,7 +608,7 @@ def run_lifecycle_plan(pages_by_pkg, revision="", now=None, include_evidence=Fal
                     check_referrers=check_referrers, request=lifecycle_request if periodic_apply else None,
                     registry_absent=registry_absent if periodic_apply else None,
                     check_candidate=current_pr_is_closed, rehearsal=rehearse_executor, periodic=periodic_apply,
-                    wait_budget=wait_budget, report=report)
+                    wait_budget=check_budget, report=report)
             if rehearse_executor:
                 plan["executor_rehearsal"] = f"{result['would_retire']} eligible hypothetical retirements"
             else:

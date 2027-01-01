@@ -53,7 +53,10 @@ complete paginated inventory and retained manifests. Before mutation the
 executor revalidates the candidate and referrer evidence. It removes one
 version at a time in dependency order, confirms HTTP 204, verifies both
 version and digest absence and checks the surviving inventory and protected
-manifests. Any uncertain API result stops the run without retrying its DELETE.
+manifests. Insufficient API quota stops the next retirement before its DELETE.
+An uncertain API result stops the run without retrying its DELETE. An interruption
+can leave an untagged object whose origin can no longer be proved. The next fresh
+plan holds that object and can still process independent candidates.
 The separate two-package extraordinary workflow keeps its existing approvals.
 
 News #791/#793 provide the pattern of a single-package preview. News Bulletin
@@ -69,9 +72,10 @@ package, with their platform manifests and attestations. In Runtime the
 The one-off selection retired the untagged 26 December index (1848054738).
 The owner closed the incident without restoration after verifying that no
 surviving root depends on the retired index. The weekly review stops while this
-is a required delivery. Five historical pins were retired. The
-remaining recorded pin is still protected. Use the ordinary 30-day policy for
-future work. The one-off diagnostic is read-only and cannot authorize a new batch.
+is a required delivery. Five historical pins were retired. The remaining
+extraordinary pin identifies published Stable `v0.4.3`, which ordinary
+retention protects through its version tag even after the Stable aliases move.
+The one-off diagnostic is read-only and cannot authorize a new batch.
 
 The one-off review in #269 used `--channel-review` with the exact local revision.
 It keeps those channels and their closure without an age threshold. The two

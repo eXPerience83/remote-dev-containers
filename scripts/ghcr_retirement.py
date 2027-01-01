@@ -296,7 +296,7 @@ def retire(snapshots, summary, identities, pins, read_json, fresh, apply=False):
                lambda digest: graph.get(f"{graph.PREFIX}/manifests/{digest}", auth, graph.ACCEPT)[0] == 404)
 
 
-def wait_for_request_budget(read_json, inventories, *, now=time.time, sleep=time.sleep):
+def wait_for_request_budget(read_json, inventories, *, now=time.time, sleep=time.sleep, wait=True):
     """Reserve a complete deletion and readback, including inventory pagination.
 
     Recheck the live budget after a reset: other jobs can share this quota.
@@ -313,6 +313,7 @@ def wait_for_request_budget(read_json, inventories, *, now=time.time, sleep=time
                 and 0 <= remaining <= limit and limit >= required, "invalid or insufficient API quota")
         if remaining >= required:
             return waited
+        require(wait, "insufficient API quota; stop before the next retirement")
         delay = max(1, reset - int(now()) + 2)
         require(delay <= 3700, "invalid API quota reset")
         print(f"API quota low; waiting {delay}s for reset before next batch", flush=True)
@@ -419,6 +420,10 @@ def apply_lifecycle_batch(plan, approved, selection, inventories, runtime_graph,
             removed.add(digest)
             report("verified hypothetical retirement", row)
             continue
+        if periodic:
+            # Evidence refresh can consume quota. Reserve readback capacity
+            # after it completes and before the next mutation.
+            wait_budget(expected)
         require(request("DELETE", row["version_id"]) == 204, "retirement not confirmed; stop")
         report("DELETE HTTP 204", row)
         del expected[package][digest]
