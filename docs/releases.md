@@ -281,7 +281,7 @@ administrator bypass disabled, exactly the `main` branch allowed, and no
 secrets. The build remains on the original runner. The publisher requires
 `actions: write` for the dispatch and cancellation endpoints and
 `deployments: read` for the protection checks. No extra token or service is
-required. See the [synthetic runbook](critical-review-pilot.md).
+required. See the [operational CRITICAL review guide](critical-review-pilot.md).
 
 Only the tested Runtime **OCI index** is published. Base is an internal stage. Previous
 Base aliases belong to historical releases and are outside this promotion.

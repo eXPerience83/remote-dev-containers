@@ -2,12 +2,12 @@
 
 [English](critical-review-pilot.md) · [Remote #535](https://github.com/eXPerience83/remote-dev-containers/issues/535)
 
-El piloto ensaya en Actions una publicación Edge sintética. Usa datos simulados
-y carece de acceso al registro. El workflow auxiliar compartido también gestiona
+El piloto histórico ensayó en Actions una publicación Edge con datos simulados
+y sin acceso al registro. El workflow auxiliar compartido también gestiona
 la [revisión nativa de publicación](releases.es.md) tras autorizar la integración
-revisada de forma independiente. Ambos procedimientos usan Environments distintos.
+revisada de forma independiente. El piloto y la revisión operativa usaron Environments distintos.
 
-## Diseño
+## Diseño histórico del piloto
 
 El job original prepara el resumen y sube las evidencias. Si hay hallazgos
 CRITICAL, despacha un único workflow auxiliar con el resumen Markdown
@@ -30,8 +30,7 @@ debe contener una única aprobación con comentario vacío de la cuenta numéric
 del propietario para el Environment configurado. La verificación rechaza un
 bypass comunicado o un comentario de bypass y exige la misma protección antes
 y después de la revisión. GitHub documenta que la vía de bypass utiliza una
-descripción. Comprueba el comportamiento real del historial y desactiva el
-bypass administrativo en Settings antes del ensayo. El flujo operativo exige que la API del Environment confirme explícitamente
+descripción. El flujo operativo exige que la API del Environment confirme explícitamente
 que el bypass está desactivado y compara las protecciones antes y después
 de la revisión. La aprobación acredita una decisión registrada
 por la cuenta autorizada. El historial no distingue el dispositivo ni un clic
@@ -40,8 +39,7 @@ en el navegador de una llamada a la API hecha con esa cuenta.
 El Environment debe devolver exactamente una regla de revisores obligatorios y
 una de política de rama. La consulta específica de políticas debe identificar
 explícitamente una única rama llamada `main`. Algunos ejemplos de GitHub
-omiten el campo `type`. El piloto bloquea si falta ese campo. Compruébalo en
-el ensayo real.
+omiten el campo `type`. El validador de revisión exige este campo.
 
 El resumen muestra hallazgos nuevos, iguales y retirados frente a la referencia
 sintética, versiones instaladas, parches conocidos, hashes de las evidencias y
@@ -80,8 +78,8 @@ hace checkout. El solicitante sintético y el auxiliar carecen de escritura de p
 contenidos, secretos del Environment y comandos de publicación. GitHub no limita
 `actions: write` a un fichero de workflow. El token puede despachar o cancelar
 ejecuciones elegibles y realizar otras mutaciones de Actions en el repositorio.
-Usa el piloto en `main` de confianza, deja el Environment sin secretos y revisa
-este permiso por separado antes de activar la revisión operativa. Con un informe
+El piloto retirado se limitaba a `main` de confianza y usaba un Environment
+separado sin secretos. Revisa por separado los permisos del publicador. Con un informe
 sintético limpio el script no hace consultas de revisión.
 
 La revisión ocupa hasta 15 minutos adicionales del runner original y dos jobs
@@ -95,13 +93,16 @@ minutos de principio a fin. Ambos jobs de publicación tienen un máximo de
 120 minutos. Reserva 20 minutos más el margen operativo para pedir 15 minutos
 de revisión y disponer de 5 para promocionar. Una revisión de 30 minutos
 requeriría 35 minutos más margen, hasta 30 consultas y 15 minutos de runner
-adicionales. Valórala después de medir el piloto de 15 minutos.
+adicionales. Usa las ejecuciones de validación operativa para medir la cola y la revisión.
 
 ## Revisión operativa
 
 1. Tras autorizar la activación, configura `critical-review-publication` con
-   el propietario como único revisor obligatorio, sin autorrevisión ni bypass
-   administrativo, y limita la regla de rama a `main`.
+   el propietario como único revisor obligatorio y desactiva la autorrevisión
+   y el bypass administrativo. En **Deployment branches and tags**, selecciona
+   **Selected branches and tags** y añade exactamente una regla de tipo rama
+   para `main`. Conserva solo la regla de revisor y esa política de rama. Deja
+   desactivados los temporizadores y las demás reglas de protección.
 2. Lanza la publicación prevista desde `main` revisado. Un informe completo sin
    hallazgos CRITICAL continúa automáticamente. Si el original pide revisión,
    abre su auxiliar exacto y verifica canal, SHA, digest, hallazgos, alcance y
@@ -121,12 +122,14 @@ adicionales. Valórala después de medir el piloto de 15 minutos.
 
 ## Validación operativa
 
-Usa **Validate operational CRITICAL review** para los ensayos separados de
-inventario, aprobación y rechazo desde `main` revisado. Consulta [las ejecuciones
-verificadas en #535](https://github.com/eXPerience83/remote-dev-containers/issues/535).
+El propietario inicia una ejecución nueva de **Validate operational CRITICAL
+review** desde `main` revisado para cada opción: inventario, aprobación y
+rechazo. Comprueba que el job de validación correspondiente se ejecutó y
+terminó correctamente. Las ejecuciones iniciadas por otra cuenta y los
+reintentos omiten la validación. Consulta [las ejecuciones verificadas en #535](https://github.com/eXPerience83/remote-dev-containers/issues/535).
 Las ejecuciones históricas del piloto sintético siguen disponibles en Actions.
 
-## Validación antes de adoptar el piloto
+## Validación antes de la adopción operativa
 
 Las pruebas locales usan Trivy y guardas sintéticas y simulan las respuestas de
 GitHub. Ejecuta `python3 scripts/test_critical_review_pilot.py` desde la raíz.

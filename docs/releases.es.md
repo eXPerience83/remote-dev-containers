@@ -294,7 +294,7 @@ bypass administrativo desactivado, únicamente la rama `main` y sin
 secretos. La imagen se mantiene en el runner original. El publicador usa
 `actions: write` para despachar y cancelar y `deployments: read` para
 comprobar la protección. No necesita otro token ni servicio. Consulta la
-[guía del ensayo sintético](critical-review-pilot.es.md).
+[guía de revisión operativa de CRITICAL](critical-review-pilot.es.md).
 
 Solo se publica el **índice OCI** probado de Runtime. Base es una etapa interna. Los alias
 previos de Base pertenecen al historial y quedan fuera de esta promoción.

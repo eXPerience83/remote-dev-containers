@@ -2,12 +2,11 @@
 
 [Español](critical-review-pilot.es.md) · [Remote #535](https://github.com/eXPerience83/remote-dev-containers/issues/535)
 
-The historical pilot exercised a synthetic Edge publication from Actions. It uses no real
-image or vulnerability and has no registry access. The shared decision workflow
+The historical pilot exercised a synthetic Edge publication from Actions. It used simulated data and had no registry access. The shared decision workflow
 also handles [native publication review](releases.md) after the independently
-reviewed integration is authorized. The two paths use separate Environments.
+reviewed integration is authorized. The pilot and operational review used separate Environments.
 
-## Design
+## Historical pilot design
 
 The original job prepares the summary and uploads its evidence. For CRITICAL
 findings it dispatches a single auxiliary workflow with the bound Markdown
@@ -29,8 +28,7 @@ title and freshness. A successful child job alone cannot authorize a write.
 The review history must show exactly one empty-comment approval by the owner's
 numeric account for the configured Environment. The check rejects a reported
 bypass or a bypass comment and requires matching protection before and after the
-review. GitHub documents a description for the bypass path. Verify the actual
-history behavior and disable admin bypass in Settings before trying the pilot.
+review. GitHub documents a description for the bypass path.
 The production path requires the Environment API to explicitly report
 administrator bypass disabled and compares protection before and after the review. An approval proves the
 authorized GitHub account recorded a decision. The history does not identify the
@@ -39,8 +37,7 @@ device or distinguish a browser action from an authorized account API call.
 The Environment must report exactly one required-reviewer rule and one branch
 policy rule. The separate branch-policy response must explicitly identify a
 single branch named `main`. Some GitHub examples omit the policy's `type`
-field. The pilot blocks if GitHub omits it, so verify this field during the
-live test.
+field. The review validator requires this field.
 
 The report shows new, unchanged and removed findings against the synthetic
 reference, installed versions, known patches, evidence hashes and the proposed
@@ -73,12 +70,10 @@ The proposed reason must explain the exact residual risk and patch status.
 The pilot token has `contents: read`, `deployments: read` and `actions: write`
 for the synthetic job. The auxiliary workflow has no requested repository
 permissions and no checkout. The synthetic original and the shared auxiliary
-have no package write, contents write or publication commands. Keep both
-Environments free of secrets. GitHub
+have no package write, contents write or publication commands. Keep the operational Environment free of secrets. GitHub
 cannot scope `actions: write` to a single workflow. The token can dispatch and
-cancel eligible runs and perform other Actions mutations in the repository. Keep
-the pilot on trusted `main`, keep its Environment free of secrets, and review
-the publisher permission separately before activating it. On a clean synthetic
+cancel eligible runs and perform other Actions mutations in the repository. The retired pilot was restricted to trusted `main` and used a separate
+Environment without secrets. Review publisher permissions separately. On a clean synthetic
 report the script makes zero review API calls.
 
 Review adds up to 15 minutes on the original runner, plus two short auxiliary
@@ -91,13 +86,16 @@ paid feature for public Remote. Six recent successful Edge runs took roughly
 least 20 minutes plus overhead available before requesting 15 minutes of review
 and 5 minutes of promotion. A 30-minute review with the same promotion window
 would need at least 35 minutes plus overhead, up to 30 additional polls, and up
-to 15 more runner minutes. Consider it only after measuring the 15-minute pilot.
+to 15 more runner minutes. Use the operational validation runs to measure queue and review latency.
 
 ## Operational review
 
 1. After approval to activate native publication, configure
-   `critical-review-publication` with the owner as sole required reviewer,
-   self-review and administrator bypass disabled, and only the `main` branch allowed.
+   `critical-review-publication` with the owner as sole required reviewer
+   and disable self-review and administrator bypass. Under **Deployment
+   branches and tags**, choose **Selected branches and tags** and add exactly
+   one Branch rule for `main`. Keep only the required-reviewer rule and that
+   branch policy. Leave wait timers and other protection rules disabled.
 2. Start the intended publication from reviewed `main`. A complete report
    without CRITICAL findings proceeds without human intervention. When the
    original requests a review, open the exact auxiliary run, confirm the
@@ -115,8 +113,10 @@ to 15 more runner minutes. Consider it only after measuring the 15-minute pilot.
 
 ## Operational validation
 
-Use **Validate operational CRITICAL review** for the separate inventory, approval
-and rejection tests from reviewed `main`. See [the verified runs in #535](https://github.com/eXPerience83/remote-dev-containers/issues/535).
+The repository owner starts a fresh **Validate operational CRITICAL review**
+run from reviewed `main` for each choice: inventory, approval and rejection.
+Check that the corresponding validation job ran and succeeded. Runs started
+by another account and reruns skip validation. See [the verified runs in #535](https://github.com/eXPerience83/remote-dev-containers/issues/535).
 Historical synthetic pilot runs remain available in Actions.
 
 ## Validation before any rollout
