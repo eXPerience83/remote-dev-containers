@@ -328,6 +328,7 @@ jobs:
       - name: Guard stable promotion against overwrite or downgrade
         id: promotion_guard
         env:
+          GH_TOKEN: ${{ github.token }}
           REMOTE_DEV_MANIFEST_INDEX: ${{ steps.runtime.outputs.digest }}
           NAMESPACE: ${{ steps.registry.outputs.namespace }}
         run: |

@@ -65,6 +65,52 @@ def read_tag(image: str, tag: str) -> str | None:
     return value
 
 
+def inventory_tags() -> set[str]:
+    """Read every active package version; an uncertain inventory blocks publication."""
+    tags = set()
+    ids = set()
+    digests = set()
+    previous_size = None
+    for page in range(1, 1001):
+        command = ["gh", "api", "--method", "GET",
+                   f"users/eXPerience83/packages/container/remote-dev/versions?per_page=100&state=active&page={page}"]
+        try:
+            result = subprocess.run(command, capture_output=True, text=True, check=True, timeout=90)
+            rows = json.loads(result.stdout)
+        except (OSError, subprocess.SubprocessError, ValueError):
+            raise ValueError("GHCR Runtime inventory unavailable or invalid") from None
+        demand(isinstance(rows, list) and len(rows) <= 100, "Invalid GHCR inventory page")
+        if not rows:
+            demand(bool(ids), "Empty GHCR package inventory")
+            return tags
+        demand(previous_size is None or previous_size == 100,
+                        "Incomplete GHCR inventory pagination")
+        previous_size = len(rows)
+        for row in rows:
+            demand(isinstance(row, dict), "Invalid GHCR inventory record")
+            identifier, digest = row.get("id"), row.get("name")
+            metadata = row.get("metadata")
+            container = metadata.get("container") if isinstance(metadata, dict) else None
+            names = container.get("tags") if isinstance(container, dict) else None
+            demand(type(identifier) is int and identifier > 0 and identifier not in ids
+                            and isinstance(digest, str) and DIGEST.fullmatch(digest)
+                            and digest not in digests and isinstance(names, list)
+                            and all(isinstance(name, str) and name for name in names),
+                            "Invalid or repeated GHCR inventory record")
+            demand(len(names) == len(set(names)) and not tags.intersection(names),
+                            "Duplicate GHCR inventory tag")
+            ids.add(identifier)
+            digests.add(digest)
+            tags.update(names)
+    raise ValueError("GHCR inventory exceeded pagination limit")
+
+def validate_inventory(tag: str, *, idempotent: bool = False) -> None:
+    for published in inventory_tags():
+        if VERSION.fullmatch(published) and not (idempotent and published == tag):
+            demand(compare(published, tag),
+                   f"Stable candidate must exceed published version {published}: {tag}")
+
+
 def image_release(ref: str, pattern=VERSION, *, channel=None) -> str:
     resolver = Path(__file__).resolve().with_name("resolve-oci-platform-manifest.sh")
     child = run("bash", str(resolver), ref, "linux", "amd64")
@@ -128,6 +174,7 @@ def validate_fresh_aliases(tag: str, tags: dict) -> str | None:
 
 def preflight_only(tag: str) -> None:
     demand(VERSION.fullmatch(tag) is not None, "tag must be canonical vMAJOR.MINOR.PATCH")
+    validate_inventory(tag)
     validate_fresh_aliases(tag, read_aliases(tag))
 
 
@@ -144,6 +191,7 @@ def validate(tag: str, runtime_ref: str) -> dict:
     demand(VERSION.fullmatch(tag) is not None, "tag must be canonical vMAJOR.MINOR.PATCH")
     runtime_digest = check_content_aliases(runtime_ref)
     tags = read_aliases(tag)
+    validate_inventory(tag, idempotent=tags["runtime-version"] is not None)
     if tags["runtime-version"] is not None:
         demand(tags["runtime-version"] == runtime_digest,
                "immutable SemVer tag exists with another image digest: no overwrite")

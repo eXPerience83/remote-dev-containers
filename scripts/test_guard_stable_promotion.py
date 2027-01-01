@@ -36,6 +36,35 @@ def check(state, version="v0.3.0", old_version="v0.2.0"):
 
 
 class GuardTests(unittest.TestCase):
+    def setUp(self):
+        mocked = patch.object(guard, "inventory_tags", return_value={"edge"})
+        self.inventory = mocked.start()
+        self.addCleanup(mocked.stop)
+
+    def test_newer_immutable_stable_blocks_even_without_updated_aliases(self):
+        self.inventory.return_value = {"v0.4.0", "v0.5.0-beta.2"}
+        for digest in (None, OLD_RUNTIME):
+            with self.subTest(digest=digest), patch.object(
+                    guard, "read_tag", side_effect=lambda image, tag: aliases(runtime=digest).get((image, tag))
+            ), patch.object(guard, "image_release", return_value="v0.2.0"):
+                with self.assertRaisesRegex(ValueError, "must exceed published version"):
+                    guard.preflight_only("v0.3.0")
+                with self.assertRaisesRegex(ValueError, "must exceed published version"):
+                    guard.validate("v0.3.0", RUNTIME)
+
+    def test_idempotence_cannot_recover_older_release(self):
+        state = aliases(runtime=RUNTIME.rsplit("@", 1)[1], runtime_tag=RUNTIME.rsplit("@", 1)[1])
+        self.inventory.return_value = {"v0.3.0", "v0.5.0-beta.2"}
+        self.assertEqual(check(state)["mode"], "idempotent")
+        self.inventory.return_value.add("v0.4.0")
+        with self.assertRaisesRegex(ValueError, "must exceed published version"):
+            check(state)
+
+    def test_inventory_failure_stops_preflight(self):
+        self.inventory.side_effect = ValueError("GHCR Runtime inventory unavailable or invalid")
+        with self.assertRaisesRegex(ValueError, "inventory unavailable"):
+            guard.preflight_only("v0.3.0")
+
     def test_early_preflight_rejects_existing_versions_and_drift(self):
         for state, expected in (
             (aliases(OLD_BASE, OLD_RUNTIME), True),

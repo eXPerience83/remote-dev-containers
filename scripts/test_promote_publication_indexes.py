@@ -64,6 +64,11 @@ if (args[2] == "inspect" and os.environ["EXPECTED_CHANNEL"] == "beta"
         sys.exit(0)
     print("manifest unknown", file=sys.stderr)
     sys.exit(1)
+if (args[2] == "inspect" and os.environ["EXPECTED_CHANNEL"] == "stable"
+        and args[3].endswith((":v0.3.0", ":stable", ":stable-amd64", ":latest"))
+        and not Path("version-created").exists()):
+    print("manifest unknown", file=sys.stderr)
+    sys.exit(1)
 if args[2] == "inspect" and not Path("local.jsonl").exists():
     if failure == "content-conflict" and "remote-dev:" in args[3]:
         print(json.dumps("sha256:" + "0" * 64))
@@ -140,6 +145,8 @@ def main() -> None:
             failures.append("content-conflict")
         if channel == "beta":
             failures.extend(["beta-version-conflict", "beta-interrupted", "beta-late-newer"])
+        if channel == "stable":
+            failures.append("stable-late-newer")
         for failure in failures:
             with tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
@@ -147,7 +154,7 @@ def main() -> None:
                 stub.write_text("#!" + sys.executable + "\n" + STUB, encoding="utf-8")
                 stub.chmod(0o755)
                 gh = root / "gh"
-                gh.write_text("#!" + sys.executable + "\nimport json, os, sys\nlog = __import__('pathlib').Path('local.jsonl')\npushed = log.exists() and any(json.loads(line)[0] == 'push' for line in log.read_text().splitlines())\ntags = ['edge', 'v0.3.0-beta.3'] if os.environ['FAIL'] == 'beta-interrupted' or (os.environ['FAIL'] == 'beta-late-newer' and pushed) else ['edge']\nprint(json.dumps([] if 'page=2' in sys.argv[-1] else [{'id': 1, 'name': 'sha256:' + 'a'*64, 'metadata': {'container': {'tags': tags}}}]))\n", encoding="utf-8")
+                gh.write_text("#!" + sys.executable + "\nimport json, os, sys\nlog = __import__('pathlib').Path('local.jsonl')\npushed = log.exists() and any(json.loads(line)[0] == 'push' for line in log.read_text().splitlines())\ntags = ['edge', 'v0.3.0-beta.3'] if os.environ['FAIL'] == 'beta-interrupted' or (os.environ['FAIL'] == 'beta-late-newer' and pushed) else ['edge']\nif os.environ['FAIL'] == 'stable-late-newer' and pushed: tags.append('v0.4.0')\nprint(json.dumps([] if 'page=2' in sys.argv[-1] else [{'id': 1, 'name': 'sha256:' + 'a'*64, 'metadata': {'container': {'tags': tags}}}]))\n", encoding="utf-8")
                 gh.chmod(0o755)
                 python = root / "python3"
                 python.write_text("""#!/bin/bash
@@ -180,8 +187,9 @@ echo check >> checks
                     assert not (root / "calls.jsonl").exists()
                     continue
                 local = [json.loads(line) for line in (root / "local.jsonl").read_text().splitlines()]
-                if failure == "beta-late-newer":
-                    assert "must advance" in result.stderr
+                if failure in ("beta-late-newer", "stable-late-newer"):
+                    message = "must advance" if channel == "beta" else "must exceed published version"
+                    assert message in (result.stdout + result.stderr)
                     assert [call[1] for call in local if call[0] == "push"] == first
                     calls = [json.loads(line) for line in (root / "calls.jsonl").read_text().splitlines()]
                     assert not any(call[0] == "create" for call in calls)
