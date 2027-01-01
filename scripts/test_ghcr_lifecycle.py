@@ -290,6 +290,16 @@ class GhcrLifecycleTests(unittest.TestCase):
             for mode in ("--retirement-preview", "--retirement-apply"):
                 with mock.patch.object(sys, "argv", args + [mode]), self.assertRaises(SystemExit):
                     planner.main()
+            with (mock.patch.object(sys, "argv", args + ["--rehearse-runtime-executor"]),
+                  mock.patch.object(planner, "apply_lifecycle_batch") as batch):
+                self.assertEqual(planner.main(), 0)
+                self.assertIn("Runtime executor rehearsal: blocked by missing Runtime references",
+                              str(output.call_args_list))
+                batch.assert_not_called()
+            with (mock.patch.object(sys, "argv", [args[0], "--retirement-apply",
+                                                   "--rehearse-runtime-executor"]),
+                  self.assertRaises(SystemExit)):
+                planner.main()
             export.assert_not_called()
             write.assert_not_called()
 
@@ -328,6 +338,11 @@ class GhcrLifecycleTests(unittest.TestCase):
         with mock.patch.object(Path, "read_text", return_value=json.dumps(valid)):
             self.assertEqual(planner.periodic_runtime_pins(),
                              planner.PRESERVED_RUNTIME_PINS | {deployment, rollback})
+        candidate = digest("rollback candidate")
+        with mock.patch.object(Path, "read_text", return_value=json.dumps(
+                dict(valid, rollback_candidate=[candidate]))):
+            self.assertEqual(planner.periodic_runtime_pins(),
+                             planner.PRESERVED_RUNTIME_PINS | {deployment, rollback, candidate})
         for invalid in ({"deployment": [deployment]}, dict(valid, rollback=[]),
                         dict(valid, deployment=[deployment, deployment]),
                         dict(valid, **{"remote-dev-base": [deployment]})):

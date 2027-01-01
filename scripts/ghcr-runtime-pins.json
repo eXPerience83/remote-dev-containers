@@ -4,5 +4,8 @@
   ],
   "rollback": [
     "sha256:bec283d626d4a43d98f3a411ff40c84537778299d57da1a9a42e9395d129adb0"
+  ],
+  "rollback_candidate": [
+    "sha256:517cec64418ee2a7350d43479ccedbdb664d20cfdd095f6e5274742203c73b32"
   ]
 }

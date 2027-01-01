@@ -30,6 +30,20 @@ Present pins and their OCI closure stay protected. Change this registry only
 with reviewed operator evidence and explicit owner authorization to release a
 required reference. Keep private Base or infrastructure metadata out of it.
 
+The previous Edge at `sha256:517cec64418ee2a7350d43479ccedbdb664d20cfdd095f6e5274742203c73b32`
+is protected as a rollback candidate. Its [publication](https://github.com/eXPerience83/remote-dev-containers/actions/runs/52072872370)
+binds it to `feab7cbb4acdceda7ce0973454fbec85b4d441d0`. Public reads verified
+the exact index, AMD64 manifest and config, and attestation digest. The
+TrueNAS Compose file is identical to that of the deployed `7f04c29` Edge.
+Role entrypoints and mount/ACL setup files are unchanged. The intervening
+revisions changed runtime management and the tool and project menus. Check
+the persistent runtime, role authentication and session recovery in an
+authorized isolated rollback test before accepting the candidate. Keep the
+deployed digest as the baseline for a future change. Replacing the obsolete
+reference in the `rollback` list requires an explicit owner decision after
+that acceptance. Until then, protect the candidate and keep the absence
+blocker. No restoration of the obsolete digest is required.
+
 The [weekly workflow](../.github/workflows/ghcr-simulation.yml) has only read
 permissions. It supports a full manual preview on main and a read-only
 simulation on owner-authored same-repository PRs that change the planner.
@@ -40,7 +54,11 @@ allows one running and one pending member. A later arrival can replace the
 pending run, while a running publication is never canceled by this group.
 The ordinary weekly and PR simulations use a separate group to avoid that
 effect on publishers. The manual check remains read-only even under the
-shared lock and emits no deletion approval.
+shared lock and emits no deletion approval. The manual lock check and PR
+simulation rehearse the existing batch executor with no request transport.
+They use the real Runtime inventory and evidence to validate the eligible set
+and dependency ordering, recording hypothetical removals only in memory.
+A missing required reference stops the rehearsal before the batch.
 
 A future periodic writer must acquire the shared group and use this same
 Runtime review before mutation. Reuse the existing dependency ordering and

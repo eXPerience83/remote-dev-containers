@@ -312,21 +312,33 @@ def apply_lifecycle_batch(plan, approved, selection, inventories, runtime_graph,
                           fresh, check_quiet, check_pins, check_referrers,
                           request, registry_absent, package=PACKAGE,
                           check_candidate=lambda row: True, wait_budget=lambda inventories: None,
-                          report=lambda phase, row: None):
+                          report=lambda phase, row: None, *, rehearsal=False):
     """Apply one package's ordered candidates against a freshly checked snapshot.
 
     The caller must enforce a maintenance window, verify external references and
-    recompute the Base plan after Runtime. DELETE outcomes are never retried.
+    recompute the Base plan after Runtime on the legacy route. A Runtime
+    rehearsal runs the same selection and checks without a write transport.
     """
     from copy import deepcopy
 
     require(package in {"remote-dev", "remote-dev-base"}, "invalid package")
-    require(isinstance(plan, dict) and isinstance(approved, str) and HEX.fullmatch(approved),
-            "invalid lifecycle plan hash")
-    payload = {key: value for key, value in plan.items() if key not in {"generated_at", "plan_sha256"}}
-    calculated = hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-    require(hmac.compare_digest(calculated, approved)
-            and hmac.compare_digest(plan.get("plan_sha256", ""), approved), "lifecycle plan hash mismatch")
+    require(isinstance(plan, dict), "invalid lifecycle plan")
+    if rehearsal:
+        require(package == PACKAGE and set(inventories) == {PACKAGE}
+                and set(plan.get("summary", {})) == {PACKAGE}
+                and plan.get("simulation_only") is True
+                and plan.get("base_retirement_scope") == [] and "plan_sha256" not in plan
+                and approved is None and request is None and registry_absent is None,
+                "rehearsal requires a non-applicable Runtime-only plan and no write transport")
+        require(plan["summary"][PACKAGE].get("missing_pins") == 0,
+                "required Runtime references are missing")
+    else:
+        require(not plan.get("simulation_only") and isinstance(approved, str) and HEX.fullmatch(approved),
+                "invalid lifecycle plan hash")
+        payload = {key: value for key, value in plan.items() if key not in {"generated_at", "plan_sha256"}}
+        calculated = hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        require(hmac.compare_digest(calculated, approved)
+                and hmac.compare_digest(plan.get("plan_sha256", ""), approved), "lifecycle plan hash mismatch")
     require(isinstance(selection, list) and all(type(value) is int and value > 0 for value in selection)
             and len(set(selection)) == len(selection), "invalid lifecycle selection")
     require(plan.get("summary", {}).get(package, {}).get("graph_complete") is True,
@@ -386,6 +398,11 @@ def apply_lifecycle_batch(plan, approved, selection, inventories, runtime_graph,
         require(fresh() == expected, "inventory changed before retirement")
         if not check_candidate(row):
             continue
+        if rehearsal:
+            check_pins()
+            removed.add(digest)
+            report("verified hypothetical retirement", row)
+            continue
         require(request("DELETE", row["version_id"]) == 204, "retirement not confirmed; stop")
         report("DELETE HTTP 204", row)
         del expected[package][digest]
@@ -404,4 +421,6 @@ def apply_lifecycle_batch(plan, approved, selection, inventories, runtime_graph,
         report("verified absent", row)
     check_quiet()
     require(fresh() == expected, "inventory changed after retirement")
+    if rehearsal:
+        return {"deleted": 0, "would_retire": len(removed), "skipped": len(batch) - len(removed)}
     return {"deleted": len(removed), "skipped": len(batch) - len(removed)}
