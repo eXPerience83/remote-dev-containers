@@ -96,8 +96,8 @@ to 15 more runner minutes. Consider it only after measuring the 15-minute pilot.
 ## Operational review
 
 1. After approval to activate native publication, configure
-   `critical-review-publication` with the same reviewer and branch rules as
-   the synthetic Environment below. Keep the two Environments distinct.
+   `critical-review-publication` with the owner as sole required reviewer,
+   self-review and administrator bypass disabled, and only the `main` branch allowed.
 2. Start the intended publication from reviewed `main`. A complete report
    without CRITICAL findings proceeds without human intervention. When the
    original requests a review, open the exact auxiliary run, confirm the
