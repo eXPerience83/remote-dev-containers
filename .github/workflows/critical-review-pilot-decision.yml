@@ -1,5 +1,5 @@
 name: CRITICAL review decision
-run-name: ${{ (inputs.kind == 'publication' && 'CRITICAL publication' || 'CRITICAL pilot') }} / ${{ inputs.origin }} / ${{ inputs.request }}
+run-name: CRITICAL publication / ${{ inputs.origin }} / ${{ inputs.request }}
 
 on:
   workflow_dispatch:
@@ -8,7 +8,7 @@ on:
         description: Review scope
         required: true
       origin:
-        description: Original synthetic run ID
+        description: Original run ID
         required: true
       request:
         description: Bound request SHA-256
@@ -31,7 +31,7 @@ jobs:
       github.repository == 'eXPerience83/remote-dev-containers' &&
       github.ref == 'refs/heads/main' && github.run_attempt == 1 &&
       github.actor_id == '41898282' &&
-      (inputs.kind == 'synthetic' || inputs.kind == 'publication')
+      inputs.kind == 'publication'
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -60,7 +60,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 2
     environment:
-      name: ${{  inputs.kind == 'publication' && 'critical-review-publication' || 'critical-review-pilot' }}
+      name: critical-review-publication
       deployment: false
     steps:
       - name: Verify the review is still within the decision window

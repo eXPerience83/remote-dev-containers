@@ -105,7 +105,7 @@ jobs:
             /review/.github/workflows/publish-beta-amd64.yml \
             /review/.github/workflows/recover-edge-sources.yml \
             /review/.github/workflows/release-stable-amd64.yml \
-            /review/.github/workflows/critical-review-pilot.yml \
+            /review/.github/workflows/validate-operational-review.yml \
             /review/.github/workflows/critical-review-pilot-decision.yml
 
       - name: Validate repository configuration

@@ -2,12 +2,11 @@
 
 [Español](critical-review-pilot.es.md) · [Remote #535](https://github.com/eXPerience83/remote-dev-containers/issues/535)
 
-The pilot exercises a synthetic Edge publication from Actions. It uses no real
-image or vulnerability and has no registry access. The shared decision workflow
+The historical pilot exercised a synthetic Edge publication from Actions. It used simulated data and had no registry access. The shared decision workflow
 also handles [native publication review](releases.md) after the independently
-reviewed integration is authorized. The two paths use separate Environments.
+reviewed integration is authorized. The pilot and operational review used separate Environments.
 
-## Design
+## Historical pilot design
 
 The original job prepares the summary and uploads its evidence. For CRITICAL
 findings it dispatches a single auxiliary workflow with the bound Markdown
@@ -29,8 +28,7 @@ title and freshness. A successful child job alone cannot authorize a write.
 The review history must show exactly one empty-comment approval by the owner's
 numeric account for the configured Environment. The check rejects a reported
 bypass or a bypass comment and requires matching protection before and after the
-review. GitHub documents a description for the bypass path. Verify the actual
-history behavior and disable admin bypass in Settings before trying the pilot.
+review. GitHub documents a description for the bypass path.
 The production path requires the Environment API to explicitly report
 administrator bypass disabled and compares protection before and after the review. An approval proves the
 authorized GitHub account recorded a decision. The history does not identify the
@@ -39,8 +37,7 @@ device or distinguish a browser action from an authorized account API call.
 The Environment must report exactly one required-reviewer rule and one branch
 policy rule. The separate branch-policy response must explicitly identify a
 single branch named `main`. Some GitHub examples omit the policy's `type`
-field. The pilot blocks if GitHub omits it, so verify this field during the
-live test.
+field. The review validator requires this field.
 
 The report shows new, unchanged and removed findings against the synthetic
 reference, installed versions, known patches, evidence hashes and the proposed
@@ -73,12 +70,10 @@ The proposed reason must explain the exact residual risk and patch status.
 The pilot token has `contents: read`, `deployments: read` and `actions: write`
 for the synthetic job. The auxiliary workflow has no requested repository
 permissions and no checkout. The synthetic original and the shared auxiliary
-have no package write, contents write or publication commands. Keep both
-Environments free of secrets. GitHub
+have no package write, contents write or publication commands. Keep the operational Environment free of secrets. GitHub
 cannot scope `actions: write` to a single workflow. The token can dispatch and
-cancel eligible runs and perform other Actions mutations in the repository. Keep
-the pilot on trusted `main`, keep its Environment free of secrets, and review
-the publisher permission separately before activating it. On a clean synthetic
+cancel eligible runs and perform other Actions mutations in the repository. The retired pilot was restricted to trusted `main` and used a separate
+Environment without secrets. Review publisher permissions separately. On a clean synthetic
 report the script makes zero review API calls.
 
 Review adds up to 15 minutes on the original runner, plus two short auxiliary
@@ -91,13 +86,17 @@ paid feature for public Remote. Six recent successful Edge runs took roughly
 least 20 minutes plus overhead available before requesting 15 minutes of review
 and 5 minutes of promotion. A 30-minute review with the same promotion window
 would need at least 35 minutes plus overhead, up to 30 additional polls, and up
-to 15 more runner minutes. Consider it only after measuring the 15-minute pilot.
+to 15 more runner minutes. Use the operational validation runs to measure queue and review latency.
 
 ## Operational review
 
 1. After approval to activate native publication, configure
-   `critical-review-publication` with the same reviewer and branch rules as
-   the synthetic Environment below. Keep the two Environments distinct.
+   `critical-review-publication` with the owner as sole required reviewer
+   and disable self-review and administrator bypass. Under **Deployment
+   branches and tags**, choose **Selected branches and tags** and add exactly
+   one Branch rule for `main`. Keep only the required-reviewer rule and that
+   branch policy. Leave wait timers and other protection rules disabled,
+   and keep the Environment free of secrets.
 2. Start the intended publication from reviewed `main`. A complete report
    without CRITICAL findings proceeds without human intervention. When the
    original requests a review, open the exact auxiliary run, confirm the
@@ -113,54 +112,31 @@ to 15 more runner minutes. Consider it only after measuring the 15-minute pilot.
    pending and in-progress publisher and review runs, and confirm they stopped.
    Keep the shared decision workflow available and retain existing evidence.
 
-## Synthetic runbook
+## Operational validation
 
-1. After separate approval to make the synthetic workflows available on
-   `main`, open **Settings → Environments**. Create `critical-review-pilot`.
-   Set **Required reviewers** to only `eXPerience83`, enable **Prevent
-   self-review**, disable **Allow administrators to bypass configured protection
-   rules** and allow only the branch `main` via **Selected branches and tags**
-   (branch, no tag rule). Leave other protection rules and Environment secrets
-   unset. The owner starts the original run. The bot dispatches the gated run so
-   self-review prevention can stay enabled.
-2. In **Actions → CRITICAL review pilot (synthetic Edge) → Run workflow**, select
-   `main` and `clean`. Expect four simulated writes and no auxiliary review.
-3. Start a fresh run with `critical`. On the phone, open the GitHub Actions
-   notification or open **Actions → CRITICAL review decision** in
-   your mobile browser. Read the findings, changes, patches, justification and deadline in the
-   auxiliary **Summary**. Its link opens the original run and the
-   **synthetic-edge-evidence** artifact.
-4. Return to the auxiliary run and choose **Review deployments**. Select
-   `critical-review-pilot` and choose **Approve and deploy**, leaving the
-   comment empty. For the rejection test, choose **Reject** on a fresh original
-   run. Approval should yield four simulated writes and an exact `receipt.json`
-   in **synthetic-edge-decision** on the original run. Rejection yields no
-   simulated writes. A verified native rejection records `rejection.json`.
-   The auxiliary run ID is recorded for checking GitHub's
-   native review history against the receipt.
-5. Repeat with no decision for 15 minutes, then with the original run cancelled
-   while the auxiliary run is waiting. The original must never write in either
-   test. Cleanup tries to cancel only the identified auxiliary attempt. If the
-   runner dies, the API is unavailable or the dispatch response is lost, check
-   the exact auxiliary run in Actions and cancel it manually if still pending.
-   An expired request cannot produce an accepted receipt. To recover, fix the
-   reported problem and start a fresh original run. **Re-run jobs** cannot
-   reuse approval. To stop the experiment, cancel only its pending synthetic
-   runs and stop dispatching the pilot. The shared decision workflow must
-   remain available for operational approvals.
+The repository owner starts a fresh **Validate operational CRITICAL review**
+run from reviewed `main` for each choice: inventory, approval and rejection.
+For an approval or rejection test, open the exact auxiliary run linked by
+the validator. Under **Review deployments**, select
+`critical-review-publication` and approve with an empty comment or choose
+**Reject**, matching the test option. Return to the original run and verify
+that its validation job completed successfully. For the inventory test,
+verify that its read-only job completed successfully. Runs started by
+another account and reruns skip validation. See [the verified runs in #535](https://github.com/eXPerience83/remote-dev-containers/issues/535).
+Historical synthetic pilot runs remain available in Actions.
 
 ## Validation before any rollout
 
 Local tests use synthetic Trivy and gate evidence and simulated GitHub responses.
 Run `python3 scripts/test_critical_review_pilot.py` from the repository root.
-Build AMD64 runs the suite and lints the two workflow files. Local results do not
+Build AMD64 runs the suite and lints the validation and decision workflows. Local results do not
 establish GitHub behavior. Record live evidence of dispatch via `GITHUB_TOKEN`
 with an exact run ID, the bot as actor, GitHub's pending-review notice and mobile
 UX, branch restriction, disabled bypass, and native approval/rejection history
 with `deployment: false`. Confirm that a skipped or rejected review has no
 accepted history and that an admin cannot bypass the configured gate. If any of
 these checks cannot be demonstrated, keep native publication activation
-pending. The no-registry pilot can also measure queue delay and poll counts.
+pending. The operational test can also measure queue delay and poll counts.
 
 For News Bulletin, reuse the exact-digest and independent evidence contract
 after checking the repository's plan and publication channels. For Shift
