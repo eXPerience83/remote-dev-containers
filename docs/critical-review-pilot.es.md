@@ -100,8 +100,8 @@ adicionales. Valórala después de medir el piloto de 15 minutos.
 ## Revisión operativa
 
 1. Tras autorizar la activación, configura `critical-review-publication` con
-   las mismas reglas de revisor y rama que el Environment sintético descrito
-   abajo. Mantén separados ambos Environments.
+   el propietario como único revisor obligatorio, sin autorrevisión ni bypass
+   administrativo, y limita la regla de rama a `main`.
 2. Lanza la publicación prevista desde `main` revisado. Un informe completo sin
    hallazgos CRITICAL continúa automáticamente. Si el original pide revisión,
    abre su auxiliar exacto y verifica canal, SHA, digest, hallazgos, alcance y
@@ -119,43 +119,12 @@ adicionales. Valórala después de medir el piloto de 15 minutos.
    confirma que se han detenido. Conserva las evidencias y mantén disponible
    el workflow auxiliar compartido.
 
-## Ensayo sintético
+## Validación operativa
 
-1. Tras la autorización separada y con los workflows sintéticos disponibles en
-   `main`, abre **Settings → Environments** y crea `critical-review-pilot`.
-   Configura **Required reviewers** con solo `eXPerience83`, activa **Prevent
-   self-review**, desactiva **Allow administrators to bypass configured
-   protection rules** y permite solo `main` en **Selected branches and tags**
-   (regla de rama, sin regla de etiqueta). Deja sin configurar otras reglas y
-   secretos. El propietario inicia el job original. El bot despacha el
-   auxiliar, por lo que la prevención de autorrevisión puede seguir activa.
-2. En **Actions → CRITICAL review pilot (synthetic Edge) → Run workflow**,
-   selecciona `main` y `clean`. Debe mostrar cuatro escrituras simuladas sin
-   solicitud auxiliar.
-3. Inicia una ejecución nueva con `critical`. En el teléfono, abre el aviso
-   de GitHub Actions o entra con el navegador en **Actions → CRITICAL review
-   decision**. Revisa los hallazgos, cambios, parches, motivo
-   propuesto y plazo en su **Summary**. El enlace abre la ejecución original
-   y el artefacto **synthetic-edge-evidence**.
-4. Vuelve a la ejecución auxiliar, elige **Review deployments**, selecciona
-   `critical-review-pilot` y pulsa **Approve and deploy** con el comentario
-   vacío. Para ensayar el rechazo, elige **Reject** sobre una ejecución
-   original nueva. La aprobación debe producir cuatro escrituras simuladas y
-   un `receipt.json` exacto en **synthetic-edge-decision** del original. El
-   rechazo no produce escrituras simuladas. Si se verifica un rechazo nativo,
-   el artefacto conserva `rejection.json`. Se conserva el ID auxiliar para
-   contrastar el historial nativo de GitHub con el recibo.
-5. Repite dejando pasar 15 minutos sin decidir y después cancelando el original
-   con la solicitud auxiliar pendiente. En ambos casos debe haber cero
-   escrituras simuladas. La limpieza intenta cancelar solo el intento auxiliar
-   identificado. Si se pierde el runner o la respuesta del despacho, o falla
-   la API, localiza la ejecución auxiliar en Actions y cancélala manualmente si
-   sigue pendiente. Una solicitud caducada no puede producir un recibo
-   aceptado. Para recuperarte, corrige el fallo e inicia una ejecución nueva.
-   **Re-run jobs** no permite reutilizar la aprobación. Para parar el ensayo,
-   cancela solo sus ejecuciones sintéticas pendientes y deja de iniciarlas.
-   El workflow auxiliar compartido debe seguir disponible para las aprobaciones
-   operativas.
+Usa **Validate operational CRITICAL review** para los ensayos separados de
+inventario, aprobación y rechazo desde `main` revisado. Consulta [las ejecuciones
+verificadas en #535](https://github.com/eXPerience83/remote-dev-containers/issues/535).
+Las ejecuciones históricas del piloto sintético siguen disponibles en Actions.
 
 ## Validación antes de adoptar el piloto
 

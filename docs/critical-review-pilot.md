@@ -2,7 +2,7 @@
 
 [Español](critical-review-pilot.es.md) · [Remote #535](https://github.com/eXPerience83/remote-dev-containers/issues/535)
 
-The pilot exercises a synthetic Edge publication from Actions. It uses no real
+The historical pilot exercised a synthetic Edge publication from Actions. It uses no real
 image or vulnerability and has no registry access. The shared decision workflow
 also handles [native publication review](releases.md) after the independently
 reviewed integration is authorized. The two paths use separate Environments.
@@ -113,54 +113,24 @@ to 15 more runner minutes. Consider it only after measuring the 15-minute pilot.
    pending and in-progress publisher and review runs, and confirm they stopped.
    Keep the shared decision workflow available and retain existing evidence.
 
-## Synthetic runbook
+## Operational validation
 
-1. After separate approval to make the synthetic workflows available on
-   `main`, open **Settings → Environments**. Create `critical-review-pilot`.
-   Set **Required reviewers** to only `eXPerience83`, enable **Prevent
-   self-review**, disable **Allow administrators to bypass configured protection
-   rules** and allow only the branch `main` via **Selected branches and tags**
-   (branch, no tag rule). Leave other protection rules and Environment secrets
-   unset. The owner starts the original run. The bot dispatches the gated run so
-   self-review prevention can stay enabled.
-2. In **Actions → CRITICAL review pilot (synthetic Edge) → Run workflow**, select
-   `main` and `clean`. Expect four simulated writes and no auxiliary review.
-3. Start a fresh run with `critical`. On the phone, open the GitHub Actions
-   notification or open **Actions → CRITICAL review decision** in
-   your mobile browser. Read the findings, changes, patches, justification and deadline in the
-   auxiliary **Summary**. Its link opens the original run and the
-   **synthetic-edge-evidence** artifact.
-4. Return to the auxiliary run and choose **Review deployments**. Select
-   `critical-review-pilot` and choose **Approve and deploy**, leaving the
-   comment empty. For the rejection test, choose **Reject** on a fresh original
-   run. Approval should yield four simulated writes and an exact `receipt.json`
-   in **synthetic-edge-decision** on the original run. Rejection yields no
-   simulated writes. A verified native rejection records `rejection.json`.
-   The auxiliary run ID is recorded for checking GitHub's
-   native review history against the receipt.
-5. Repeat with no decision for 15 minutes, then with the original run cancelled
-   while the auxiliary run is waiting. The original must never write in either
-   test. Cleanup tries to cancel only the identified auxiliary attempt. If the
-   runner dies, the API is unavailable or the dispatch response is lost, check
-   the exact auxiliary run in Actions and cancel it manually if still pending.
-   An expired request cannot produce an accepted receipt. To recover, fix the
-   reported problem and start a fresh original run. **Re-run jobs** cannot
-   reuse approval. To stop the experiment, cancel only its pending synthetic
-   runs and stop dispatching the pilot. The shared decision workflow must
-   remain available for operational approvals.
+Use **Validate operational CRITICAL review** for the separate inventory, approval
+and rejection tests from reviewed `main`. See [the verified runs in #535](https://github.com/eXPerience83/remote-dev-containers/issues/535).
+Historical synthetic pilot runs remain available in Actions.
 
 ## Validation before any rollout
 
 Local tests use synthetic Trivy and gate evidence and simulated GitHub responses.
 Run `python3 scripts/test_critical_review_pilot.py` from the repository root.
-Build AMD64 runs the suite and lints the two workflow files. Local results do not
+Build AMD64 runs the suite and lints the validation and decision workflows. Local results do not
 establish GitHub behavior. Record live evidence of dispatch via `GITHUB_TOKEN`
 with an exact run ID, the bot as actor, GitHub's pending-review notice and mobile
 UX, branch restriction, disabled bypass, and native approval/rejection history
 with `deployment: false`. Confirm that a skipped or rejected review has no
 accepted history and that an admin cannot bypass the configured gate. If any of
 these checks cannot be demonstrated, keep native publication activation
-pending. The no-registry pilot can also measure queue delay and poll counts.
+pending. The operational test can also measure queue delay and poll counts.
 
 For News Bulletin, reuse the exact-digest and independent evidence contract
 after checking the repository's plan and publication channels. For Shift
