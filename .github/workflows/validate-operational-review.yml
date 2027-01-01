@@ -1,0 +1,58 @@
+name: Validate operational CRITICAL review
+
+on:
+  workflow_dispatch:
+    inputs:
+      expected:
+        description: Native decision to verify, or read-only GHCR inventory
+        type: choice
+        required: true
+        default: inventory
+        options: [inventory, approved, rejected]
+
+permissions: {}
+
+jobs:
+  ghcr-read:
+    if: github.repository == 'eXPerience83/remote-dev-containers' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.actor_id == '16572400' && github.actor == github.triggering_actor && inputs.expected == 'inventory'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read and validate the same inventory as Beta
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd scripts
+          python3 -c 'from importlib import import_module; import_module("beta-publication-policy").published_versions(); print("Beta GHCR inventory verified")'
+
+  review:
+    if: github.repository == 'eXPerience83/remote-dev-containers' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.actor_id == '16572400' && github.actor == github.triggering_actor && (inputs.expected == 'approved' || inputs.expected == 'rejected')
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    permissions:
+      contents: read
+      deployments: read
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify the native operational decision on a synthetic request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_DECISION: ${{ inputs.expected }}
+        run: python3 scripts/validate-operational-review.py
+      - name: Upload the exact native decision evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: operational-probe
+          path: ${{ runner.temp }}/operational-probe/*.json
+          if-no-files-found: warn
+          retention-days: 7
