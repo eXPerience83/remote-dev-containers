@@ -29,6 +29,69 @@ def fixture():
     return plan, inventory, graph, root
 
 
+class RuntimeExecutorRehearsalTests(unittest.TestCase):
+    def setUp(self):
+        self.plan, self.inventory, self.graph, self.root = fixture()
+        del self.inventory["remote-dev-base"]
+        del self.plan["plan_sha256"]
+        self.plan.update(simulation_only=True, base_retirement_scope=[])
+        self.plan["summary"]["remote-dev"]["missing_pins"] = 0
+
+    def rehearse(self, **overrides):
+        arguments = {
+            "approved": None, "selection": [123], "package": "remote-dev",
+            "fresh": lambda: copy.deepcopy(self.inventory),
+            "check_quiet": lambda: None, "check_pins": lambda: None,
+            "check_referrers": lambda _: True, "request": None, "registry_absent": None,
+            "rehearsal": True,
+        }
+        return retirement.apply_lifecycle_batch(
+            self.plan, inventories=self.inventory, runtime_graph=self.graph,
+            **(arguments | overrides))
+
+    def test_virtual_order_does_not_change_runtime_inventory(self):
+        child = digest("child")
+        self.plan["candidates"].append({"package": "remote-dev", "version_id": 124, "digest": child,
+                                        "tags": [], "status": "CANDIDATE", "deletion_order": 2})
+        self.inventory["remote-dev"][child] = {"version_id": 124, "tags": ()}
+        self.graph["incoming_from"][child] = {self.root}
+        before = copy.deepcopy(self.inventory)
+        visited = []
+        result = self.rehearse(selection=[124, 123], report=lambda _, row: visited.append(row["version_id"]))
+        self.assertEqual(result, {"deleted": 0, "would_retire": 2, "skipped": 0})
+        self.assertEqual(visited, [123, 124])
+        self.assertEqual(self.inventory, before)
+
+    def test_missing_pin_and_write_transport_are_rejected(self):
+        with self.assertRaisesRegex(ValueError, "no write transport"):
+            self.rehearse(request=lambda *_: self.fail("unexpected write transport"))
+        with self.assertRaisesRegex(ValueError, "no write transport"):
+            self.rehearse(package="remote-dev-base")
+        self.inventory["remote-dev-base"] = {}
+        with self.assertRaisesRegex(ValueError, "Runtime-only"):
+            self.rehearse()
+        del self.inventory["remote-dev-base"]
+        self.plan["summary"]["remote-dev"]["missing_pins"] = 1
+        with self.assertRaisesRegex(ValueError, "references are missing"):
+            self.rehearse()
+
+    def test_changed_inventory_and_referrers_stop_the_rehearsal(self):
+        with self.assertRaisesRegex(ValueError, "inventory changed"):
+            self.rehearse(fresh=lambda: {"remote-dev": {}})
+        with self.assertRaisesRegex(ValueError, "referrer evidence changed"):
+            self.rehearse(check_referrers=lambda _: False)
+        with self.assertRaisesRegex(ValueError, "publisher is active"):
+            self.rehearse(check_quiet=lambda: retirement.require(False, "publisher is active"))
+
+    def test_a_rehearsal_plan_cannot_be_applied_with_a_self_calculated_hash(self):
+        payload = {key: value for key, value in self.plan.items() if key != "generated_at"}
+        approved = hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        self.plan["plan_sha256"] = approved
+        with self.assertRaisesRegex(ValueError, "invalid lifecycle plan hash"):
+            self.rehearse(approved=approved, rehearsal=False,
+                          request=lambda *_: self.fail("unexpected write"))
+
+
 class LifecycleApplyTests(unittest.TestCase):
     def test_quota_waits_for_reset_and_rechecks_before_continuing(self):
         states = iter([{"resources": {"core": {"remaining": 1, "limit": 5000, "reset": 110}}},

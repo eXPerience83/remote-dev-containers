@@ -403,12 +403,13 @@ def periodic_runtime_pins():
         pins = json.loads(Path(__file__).with_name("ghcr-runtime-pins.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         raise ValueError("periodic Runtime pin registry unavailable or invalid") from None
-    require(isinstance(pins, dict) and set(pins) == {"deployment", "rollback"},
+    require(isinstance(pins, dict)
+            and {"deployment", "rollback"} <= pins.keys() <= {"deployment", "rollback", "rollback_candidate"},
             "invalid periodic Runtime pin registry")
     for digests in pins.values():
         require(isinstance(digests, list) and bool(digests) and all(is_digest(value) for value in digests)
                 and len(digests) == len(set(digests)), "invalid periodic Runtime reference list")
-    return PRESERVED_RUNTIME_PINS.union(pins["deployment"], pins["rollback"])
+    return PRESERVED_RUNTIME_PINS.union(*pins.values())
 
 
 def current_pr_is_closed(row):
@@ -481,7 +482,8 @@ def confirmed_missing_subjects(package, records, docs, auth):
 
 
 def run_lifecycle_plan(pages_by_pkg, revision="", now=None, include_evidence=False,
-                       all_runtime_retained=False, simulation=False, *, channel_review=False):
+                       all_runtime_retained=False, simulation=False, *, channel_review=False,
+                       rehearse_executor=False):
     packages = (REMOTE_PROPOSAL.runtime,) if simulation else PACKAGES
     inventories = {}
     tags_by_pkg = {}
@@ -491,6 +493,7 @@ def run_lifecycle_plan(pages_by_pkg, revision="", now=None, include_evidence=Fal
         tags_by_pkg[package] = tags
 
     require(not (simulation and channel_review), "Choose only one review mode")
+    require(not rehearse_executor or simulation, "Executor rehearsal requires periodic Runtime simulation")
     additional_pins = extra_pins()
     if simulation:
         require(not additional_pins["remote-dev-base"], "Base is outside weekly retention")
@@ -555,23 +558,55 @@ def run_lifecycle_plan(pages_by_pkg, revision="", now=None, include_evidence=Fal
         partial_promotions=pending,
     )
     if simulation:
-        fresh_runs = {path: fetch_publisher_runs(path) for path in PERIODIC_WRITERS}
-        require(fresh_runs == publication_runs
-                and fetch_releases() == releases,
-                "Publication history changed during simulation")
-        require(weekly_edge_deliveries(fresh_runs["publish-edge-amd64.yml"], tags_by_pkg[runtime]) == deliveries,
-                "Edge receipt evidence changed during simulation")
-        require(candidate_pr_states(tags_by_pkg, include_closed=True) == prs,
-                "PR state changed during simulation")
-        require(latest_published_main(tags_by_pkg) == latest_main_sha,
-                "Published main changed during simulation")
+        def recheck_observations():
+            fresh_runs = {path: fetch_publisher_runs(path) for path in PERIODIC_WRITERS}
+            require(fresh_runs == publication_runs and fetch_releases() == releases,
+                    "Publication history changed during simulation")
+            require(weekly_edge_deliveries(fresh_runs["publish-edge-amd64.yml"], tags_by_pkg[runtime]) == deliveries,
+                    "Edge receipt evidence changed during simulation")
+            require(candidate_pr_states(tags_by_pkg, include_closed=True) == prs,
+                    "PR state changed during simulation")
+            require(latest_published_main(tags_by_pkg) == latest_main_sha,
+                    "Published main changed during simulation")
+
+        def recheck_pins():
+            require(periodic_runtime_pins() == runtime_pins and extra_pins() == additional_pins,
+                    "Runtime references changed during simulation")
+
+        recheck_observations()
         require(fetch_referrers_for_package(runtime, inventories[runtime].keys(),
                                             tags_by_pkg[runtime], auth) == referrers[runtime],
                 "Referrer evidence changed during simulation")
         require(confirmed_missing_subjects(runtime, inventories[runtime], manifests[runtime], auth)
                 == missing_subjects[runtime], "Subject evidence changed during simulation")
-        require(periodic_runtime_pins() == runtime_pins and extra_pins() == additional_pins,
-                "Runtime references changed during simulation")
+        recheck_pins()
+        if rehearse_executor:
+            if plan["summary"][runtime]["missing_pins"]:
+                plan["executor_rehearsal"] = "blocked by missing Runtime references"
+            elif not plan["candidates"]:
+                plan["executor_rehearsal"] = "0 eligible hypothetical retirements"
+            else:
+                def check_protected():
+                    recheck_pins()
+                    verify_protected((row["digest"] for row in plan["protected"]),
+                                     lambda digest: graph.fetch_manifest(digest, auth))
+
+                def check_referrers(digest):
+                    subject = graph.manifest_details(manifests[runtime][digest])["subject"]
+                    if subject in missing_subjects[runtime]:
+                        if confirmed_missing_subjects(
+                                runtime, inventories[runtime], {digest: manifests[runtime][digest]}, auth) != {subject}:
+                            return False
+                    return graph.referrer_state(digest, tags_by_pkg[runtime], auth) == referrers[runtime][digest]
+
+                result = apply_lifecycle_batch(
+                    plan, None, [row["version_id"] for row in plan["candidates"]],
+                    inventories, _inspect_package_manifests(inventories[runtime], manifests[runtime]),
+                    fresh=lambda: {runtime: parse_inventory_details(inventory(runtime))[0]},
+                    check_quiet=recheck_observations, check_pins=check_protected,
+                    check_referrers=check_referrers, request=None, registry_absent=None,
+                    check_candidate=current_pr_is_closed, rehearsal=True)
+                plan["executor_rehearsal"] = f"{result['would_retire']} eligible hypothetical retirements"
     if include_evidence:
         return plan, inventories, manifests, referrers, tags_by_pkg
     return plan, inventories
@@ -596,10 +631,12 @@ def lifecycle_request(method, version_id, package="remote-dev"):
     return code
 
 
-def revalidated_diagnostic(pages_by_pkg, revision, *, simulation=False, channel_review=False):
+def revalidated_diagnostic(pages_by_pkg, revision, *, simulation=False, channel_review=False,
+                           rehearse_executor=False):
     """Return read-only evidence after revalidating the same package scope."""
     plan, inventories = run_lifecycle_plan(pages_by_pkg, revision=revision,
-                                           simulation=simulation, channel_review=channel_review)
+                                           simulation=simulation, channel_review=channel_review,
+                                           rehearse_executor=rehearse_executor)
     require(plan["simulation_only"] and "plan_sha256" not in plan
             and not plan["base_retirement_scope"], "unexpected retirement scope")
     for package, records in inventories.items():
@@ -616,12 +653,16 @@ def main():
     parser.add_argument("--evidence-revision", default="", help="revision for a matching local read-only plan")
     parser.add_argument("--output-dir", default="",
                         help="optional directory to write retirement-plan.json and CSV exports")
+    parser.add_argument("--rehearse-runtime-executor", action="store_true",
+                        help="exercise the existing Runtime executor without a write transport")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--weekly-simulation", action="store_true")
     mode.add_argument("--channel-review", action="store_true", help="One-off read-only channel selection")
     mode.add_argument("--retirement-preview", action="store_true")
     mode.add_argument("--retirement-apply", action="store_true")
     args = parser.parse_args()
+    if args.rehearse_runtime_executor and not args.weekly_simulation:
+        parser.error("executor rehearsal requires --weekly-simulation")
     retirement = args.retirement_preview or args.retirement_apply
     if (args.weekly_simulation or args.channel_review) and not (args.runtime_reference_review and args.evidence_revision):
         parser.error("read-only simulation requires a full review and an exact local revision")
@@ -745,12 +786,15 @@ def main():
                 return 0
             if args.weekly_simulation or args.channel_review:
                 plan = revalidated_diagnostic(pages_by_pkg, revision, simulation=args.weekly_simulation,
-                                              channel_review=args.channel_review)
+                                              channel_review=args.channel_review,
+                                              rehearse_executor=args.rehearse_runtime_executor)
                 runtime = plan["summary"]["remote-dev"]
                 if args.channel_review and args.output_dir:
                     write_plan_artifacts(plan, args.output_dir)
                 if args.weekly_simulation:
                     print(f"Required Runtime references missing: {runtime['missing_pins']}")
+                if args.rehearse_runtime_executor:
+                    print(f"Runtime executor rehearsal: {plan['executor_rehearsal']}")
                 print("Runtime", {k: runtime[k] for k in ("versions", "protected", "candidate", "hold")})
                 return 0
             plan, inventories = run_lifecycle_plan(pages_by_pkg, revision=revision)
