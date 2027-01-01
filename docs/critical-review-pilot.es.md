@@ -102,7 +102,8 @@ adicionales. Usa las ejecuciones de validación operativa para medir la cola y l
    y el bypass administrativo. En **Deployment branches and tags**, selecciona
    **Selected branches and tags** y añade exactamente una regla de tipo rama
    para `main`. Conserva solo la regla de revisor y esa política de rama. Deja
-   desactivados los temporizadores y las demás reglas de protección.
+   desactivados los temporizadores y las demás reglas de protección, y
+   mantén el Environment sin secretos.
 2. Lanza la publicación prevista desde `main` revisado. Un informe completo sin
    hallazgos CRITICAL continúa automáticamente. Si el original pide revisión,
    abre su auxiliar exacto y verifica canal, SHA, digest, hallazgos, alcance y
@@ -124,9 +125,14 @@ adicionales. Usa las ejecuciones de validación operativa para medir la cola y l
 
 El propietario inicia una ejecución nueva de **Validate operational CRITICAL
 review** desde `main` revisado para cada opción: inventario, aprobación y
-rechazo. Comprueba que el job de validación correspondiente se ejecutó y
-terminó correctamente. Las ejecuciones iniciadas por otra cuenta y los
-reintentos omiten la validación. Consulta [las ejecuciones verificadas en #535](https://github.com/eXPerience83/remote-dev-containers/issues/535).
+rechazo. Para un ensayo de aprobación o rechazo, abre la ejecución auxiliar
+exacta enlazada por el validador. En **Review deployments**, selecciona
+`critical-review-publication` y aprueba con el comentario vacío o elige
+**Reject**, según la opción del ensayo. Vuelve a la ejecución original y
+comprueba que su job de validación terminó correctamente. En el ensayo de
+inventario, comprueba que terminó correctamente el job de solo lectura.
+Las ejecuciones iniciadas por otra cuenta y los reintentos omiten la
+validación. Consulta [las ejecuciones verificadas en #535](https://github.com/eXPerience83/remote-dev-containers/issues/535).
 Las ejecuciones históricas del piloto sintético siguen disponibles en Actions.
 
 ## Validación antes de la adopción operativa

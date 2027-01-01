@@ -95,7 +95,8 @@ to 15 more runner minutes. Use the operational validation runs to measure queue 
    and disable self-review and administrator bypass. Under **Deployment
    branches and tags**, choose **Selected branches and tags** and add exactly
    one Branch rule for `main`. Keep only the required-reviewer rule and that
-   branch policy. Leave wait timers and other protection rules disabled.
+   branch policy. Leave wait timers and other protection rules disabled,
+   and keep the Environment free of secrets.
 2. Start the intended publication from reviewed `main`. A complete report
    without CRITICAL findings proceeds without human intervention. When the
    original requests a review, open the exact auxiliary run, confirm the
@@ -115,8 +116,13 @@ to 15 more runner minutes. Use the operational validation runs to measure queue 
 
 The repository owner starts a fresh **Validate operational CRITICAL review**
 run from reviewed `main` for each choice: inventory, approval and rejection.
-Check that the corresponding validation job ran and succeeded. Runs started
-by another account and reruns skip validation. See [the verified runs in #535](https://github.com/eXPerience83/remote-dev-containers/issues/535).
+For an approval or rejection test, open the exact auxiliary run linked by
+the validator. Under **Review deployments**, select
+`critical-review-publication` and approve with an empty comment or choose
+**Reject**, matching the test option. Return to the original run and verify
+that its validation job completed successfully. For the inventory test,
+verify that its read-only job completed successfully. Runs started by
+another account and reruns skip validation. See [the verified runs in #535](https://github.com/eXPerience83/remote-dev-containers/issues/535).
 Historical synthetic pilot runs remain available in Actions.
 
 ## Validation before any rollout
