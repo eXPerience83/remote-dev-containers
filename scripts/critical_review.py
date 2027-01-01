@@ -20,6 +20,7 @@ REVIEW = "critical-review-pilot-decision.yml"
 ENVIRONMENT = "critical-review-pilot"
 PUBLICATION_ENVIRONMENT = "critical-review-publication"
 WORKFLOW_NAME = "CRITICAL review decision"
+OPERATIONAL_PROBE = "validate-operational-review.yml"
 PUBLICATION_WORKFLOWS = {
     "edge": "publish-edge-amd64.yml",
     "beta": "publish-beta-amd64.yml",
@@ -141,6 +142,10 @@ def review_environment(scope):
     if scope["simulation"] is True:
         require(scope["workflow"] == ORIGIN and scope["channel"] == "edge", "Invalid synthetic review scope")
         return ENVIRONMENT
+    if scope["channel"] == "operational-probe":
+        require(scope["workflow"] == OPERATIONAL_PROBE and scope["simulation"] is False
+                and scope["digest"] == DIGEST, "Invalid operational probe scope")
+        return PUBLICATION_ENVIRONMENT
     require(scope["simulation"] is False and scope["channel"] in PUBLICATION_WORKFLOWS
             and PUBLICATION_WORKFLOWS[scope["channel"]] == scope["workflow"],
             "Invalid publication review scope")

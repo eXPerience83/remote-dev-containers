@@ -520,6 +520,26 @@ class PublicationReviewTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "candidate or its evidence changed"):
                 publication.recheck(self.directory, self.evidence, self.identity, "26.04", sessions[0])
 
+    def test_operational_probe_cannot_authorize_image_publication(self):
+        self.reports("critical")
+        scope = dict(self.identity, channel="operational-probe", workflow=pilot.OPERATIONAL_PROBE,
+                     digest=pilot.DIGEST)
+        self.assertEqual(pilot.review_environment(scope), pilot.PUBLICATION_ENVIRONMENT)
+        self.assertNotIn(scope["channel"], pilot.PUBLICATION_WORKFLOWS)
+        self.evidence.mkdir()
+        request = {"scope": scope, "requested_at": START, "decision_deadline": START + pilot.DECISION_SECONDS}
+        pilot.write_json(self.evidence / "request.json", request)
+        api = FakeAPI(request)
+
+        for channel, workflow in pilot.PUBLICATION_WORKFLOWS.items():
+            with self.subTest(channel=channel):
+                identity = dict(self.identity, channel=channel, workflow=workflow, digest=pilot.DIGEST)
+                with self.assertRaisesRegex(ValueError, "candidate or its evidence changed"):
+                    publication.recheck(self.directory, self.evidence, identity, "26.04", api)
+                with self.assertRaisesRegex(ValueError, "Invalid operational probe scope"):
+                    pilot.review_environment(dict(scope, workflow=workflow))
+        self.assertEqual(api.calls, [])
+
     def test_clean_skips_review_and_source_errors_block(self):
         self.reports("clean")
         publication.gate(self.directory, self.evidence, self.identity, "26.04", io.StringIO(),
