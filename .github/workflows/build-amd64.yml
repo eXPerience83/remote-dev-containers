@@ -105,6 +105,8 @@ jobs:
             /review/.github/workflows/publish-beta-amd64.yml \
             /review/.github/workflows/recover-edge-sources.yml \
             /review/.github/workflows/release-stable-amd64.yml \
+            /review/.github/workflows/ghcr-simulation.yml \
+            /review/.github/workflows/ghcr-cleanup.yml \
             /review/.github/workflows/validate-operational-review.yml \
             /review/.github/workflows/critical-review-pilot-decision.yml
 

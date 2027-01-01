@@ -32,7 +32,8 @@ on:
 permissions: {}
 
 concurrency:
-  group: ghcr-cleanup
+  # Leave read-only previews independent. A legacy manual writer shares the publisher lock.
+  group: ${{ github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && github.run_attempt == 1 && inputs.retirement_mode == 'apply' && inputs.external_refs_reviewed && inputs.runtime_reference_review && 'publish-edge-amd64' || 'ghcr-cleanup' }}
   cancel-in-progress: false
 
 jobs:

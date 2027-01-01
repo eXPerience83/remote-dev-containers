@@ -264,8 +264,8 @@ class GhcrLifecycleTests(unittest.TestCase):
             changed = [[dict(pages[runtime][0][0], id=9), *pages[runtime][0][1:]]]
             with mock.patch.object(planner, "inventory", side_effect=[pages[runtime], changed]):
                 self.assertEqual(planner.main(), 1)
-            paths = ("publish-edge-amd64.yml", "publish-beta-amd64.yml", "release-stable-amd64.yml")
-            initial = {paths[0]: runs, paths[1]: [], paths[2]: []}
+            paths = planner.PERIODIC_WRITERS
+            initial = {path: runs if path == "publish-edge-amd64.yml" else [] for path in paths}
             for changed_path in paths:
                 calls = {path: 0 for path in paths}
                 def changed_history(path):
@@ -277,6 +277,13 @@ class GhcrLifecycleTests(unittest.TestCase):
                         planner, "fetch_publisher_runs", side_effect=changed_history):
                     self.assertEqual(planner.main(), 1)
                     self.assertEqual(calls, dict.fromkeys(paths, 2))
+            for name, first, second in (
+                    ("periodic_runtime_pins", {pin}, {pin, digest("new pin")}),
+                    ("confirmed_missing_subjects", set(), {digest("missing subject")}),
+                    ("weekly_edge_deliveries", [(runs[1]["head_sha"], digest("3")),
+                                                (runs[0]["head_sha"], digest("2"))], [])):
+                with mock.patch.object(planner, name, side_effect=[first, second]):
+                    self.assertEqual(planner.main(), 1)
             with mock.patch.object(planner, "extra_pins", return_value={
                     "remote-dev": set(), "remote-dev-base": {digest("base")}}):
                 self.assertEqual(planner.main(), 1)
@@ -285,6 +292,65 @@ class GhcrLifecycleTests(unittest.TestCase):
                     planner.main()
             export.assert_not_called()
             write.assert_not_called()
+
+    def test_weekly_missing_pin_blocks_even_attributed_candidates(self):
+        runtime = "remote-dev"
+        previous, current, old, unknown, child, deployment, rollback, stable = (
+            digest(key) for key in ("previous", "current", "old", "unknown", "child",
+                                    "deployment", "rollback", "stable"))
+        records = {d: make_rec(i, d, tags, "2026-10-01T00:00:00Z")
+                   for i, (d, tags) in enumerate((
+                       (previous, ["sha-" + "a" * 40]), (current, ["edge", "sha-" + "b" * 40]),
+                       (old, ["sha-" + "c" * 40]), (unknown, []), (child, []), (deployment, []),
+                       (stable, ["v1.0.0"])), 1)}
+        docs = {d: img_manifest([]) for d in records}
+        docs[unknown] = idx_manifest([child])
+        options = dict(
+            referrers={runtime: dict.fromkeys(records, "api-empty")}, now=NOW,
+            policy=lc.REMOTE_PROPOSAL,
+            edge_deliveries=[("b" * 40, current), ("a" * 40, previous), ("c" * 40, old)],
+        )
+        observed = lc.classify_lifecycle({runtime: records}, {runtime: docs}, pins={deployment}, **options)
+        rows = by_digest(observed, runtime)
+        self.assertEqual(rows[deployment]["reason"], "deployment-pin")
+        self.assertEqual(rows[old]["status"], lc.CANDIDATE)
+        self.assertEqual(rows[unknown]["reason"], "unattributed-runtime-root")
+        self.assertEqual(rows[child]["reason"], "retained-parent-reference")
+
+        blocked = lc.classify_lifecycle({runtime: records}, {runtime: docs}, pins={deployment, rollback}, **options)
+        self.assertEqual(blocked["summary"][runtime]["missing_pins"], 1)
+        self.assertEqual(blocked["candidates"], [])
+        self.assertEqual(by_digest(blocked, runtime)[old]["reason"], "required-runtime-reference-missing")
+
+    def test_periodic_pin_registry_requires_both_roles(self):
+        deployment, rollback = digest("deployment"), digest("rollback")
+        valid = {"deployment": [deployment], "rollback": [rollback]}
+        with mock.patch.object(Path, "read_text", return_value=json.dumps(valid)):
+            self.assertEqual(planner.periodic_runtime_pins(),
+                             planner.PRESERVED_RUNTIME_PINS | {deployment, rollback})
+        for invalid in ({"deployment": [deployment]}, dict(valid, rollback=[]),
+                        dict(valid, deployment=[deployment, deployment]),
+                        dict(valid, **{"remote-dev-base": [deployment]})):
+            with mock.patch.object(Path, "read_text", return_value=json.dumps(invalid)):
+                with self.assertRaisesRegex(ValueError, "invalid periodic Runtime"):
+                    planner.periodic_runtime_pins()
+
+    def test_periodic_executor_check_is_read_only_and_uses_the_publication_lock(self):
+        workflow = SCRIPTS.parent / ".github" / "workflows"
+        simulation, edge, beta, stable, manual = (
+            (workflow / filename).read_text(encoding="utf-8")
+            for filename in ("ghcr-simulation.yml", "publish-edge-amd64.yml", "publish-beta-amd64.yml",
+                             "release-stable-amd64.yml", "ghcr-cleanup.yml"))
+        self.assertIn("inputs.execution_check && 'publish-edge-amd64'", simulation)
+        self.assertIn("group: publish-edge-amd64\n      cancel-in-progress: false", edge)
+        self.assertIn("uses: ./.github/workflows/publish-edge-amd64.yml", beta)
+        self.assertIn("&& 'publish-edge-amd64' || format('rejected-stable-", stable)
+        self.assertIn("inputs.retirement_mode == 'apply'", manual.split("jobs:", 1)[0])
+        self.assertIn("&& 'publish-edge-amd64' || 'ghcr-cleanup'", manual)
+        self.assertIn("packages: read", simulation)
+        self.assertNotIn(": write", simulation)
+        self.assertIn("--weekly-simulation", simulation)
+        self.assertNotIn("--retirement-apply", simulation)
 
     def test_simulation_cannot_authorize_current_policy(self):
         packages = {key: {} for key in lc.PACKAGES}

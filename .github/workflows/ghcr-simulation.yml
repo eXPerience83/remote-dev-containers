@@ -3,16 +3,35 @@ name: GHCR weekly simulation
 on:
   schedule:
     - cron: "17 4 * * 3"
+  workflow_dispatch:
+    inputs:
+      execution_check:
+        description: "Exercise the publisher exclusion and revalidation under the shared lock (read-only)"
+        type: boolean
+        default: false
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/ghcr-simulation.yml"
+      - "scripts/ghcr-cleanup-plan.py"
+      - "scripts/ghcr_lifecycle.py"
+      - "scripts/ghcr-runtime-pins.json"
 
 permissions: {}
 
 concurrency:
-  group: ghcr-weekly-simulation
+  group: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor_id == '16572400' && github.actor == github.triggering_actor && github.run_attempt == 1 && inputs.execution_check && 'publish-edge-amd64' || format('ghcr-weekly-simulation-{0}', github.ref) }}
   cancel-in-progress: false
 
 jobs:
   diagnostic:
-    if: github.repository == 'eXPerience83/remote-dev-containers' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+    if: >-
+      github.repository == 'eXPerience83/remote-dev-containers' && github.run_attempt == 1 &&
+      ((github.ref == 'refs/heads/main' && github.event_name == 'schedule') ||
+      (github.actor_id == '16572400' && github.actor == github.triggering_actor &&
+      ((github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch') ||
+      (github.event_name == 'pull_request' && github.event.pull_request.user.id == 16572400 &&
+      github.event.pull_request.head.repo.full_name == github.repository))))
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
@@ -22,18 +41,22 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - name: Review Runtime retention without package writes
         env:
           GH_TOKEN: ${{ github.token }}
+          EVIDENCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         shell: bash
         run: |
           set -euo pipefail
           umask 077
           log="$(mktemp "$RUNNER_TEMP/ghcr.XXXXXXXX")"
           if ! python3 scripts/ghcr-cleanup-plan.py --runtime-reference-review \
-            --evidence-revision "$GITHUB_SHA" --weekly-simulation >"$log" 2>&1; then
+            --evidence-revision "$EVIDENCE_SHA" --weekly-simulation >"$log" 2>&1; then
+            grep -E '^(Lifecycle review stopped: |remote-dev: inventory GET failed;)' "$log" || true
             echo 'Read-only inventory failed. Investigate privately.'
             exit 1
           fi
+          grep -Ex "Required Runtime references missing: [0-9]+" "$log"
           grep -Ex "Runtime [{]'versions': [0-9]+, 'protected': [0-9]+, 'candidate': [0-9]+, 'hold': [0-9]+[}]" "$log"
