@@ -48,6 +48,18 @@ def owner_context(env, apply=False):
     return sha
 
 
+def periodic_context(env, revision):
+    require(env.get("GHCR_RUNTIME_PERIODIC_ENABLED") == "true"
+            and env.get("GITHUB_REPOSITORY") == REPOSITORY
+            and env.get("GITHUB_EVENT_NAME") == "schedule"
+            and env.get("GITHUB_REF") == "refs/heads/main"
+            and env.get("GITHUB_RUN_ATTEMPT") == "1"
+            and env.get("GITHUB_WORKFLOW_REF") == f"{REPOSITORY}/.github/workflows/ghcr-simulation.yml@refs/heads/main"
+            and re.fullmatch(r"[a-f0-9]{40}", revision)
+            and env.get("GITHUB_SHA") == revision,
+            "Periodic Runtime apply requires activation and an exact first scheduled run on main")
+
+
 def normalize(snapshots):
     return {package: {digest: (version_id, tuple(sorted(tags)))
                       for digest, (version_id, tags) in records.items()}
@@ -284,7 +296,7 @@ def retire(snapshots, summary, identities, pins, read_json, fresh, apply=False):
                lambda digest: graph.get(f"{graph.PREFIX}/manifests/{digest}", auth, graph.ACCEPT)[0] == 404)
 
 
-def wait_for_request_budget(read_json, inventories, *, now=time.time, sleep=time.sleep):
+def wait_for_request_budget(read_json, inventories, *, now=time.time, sleep=time.sleep, wait=True):
     """Reserve a complete deletion and readback, including inventory pagination.
 
     Recheck the live budget after a reset: other jobs can share this quota.
@@ -301,6 +313,7 @@ def wait_for_request_budget(read_json, inventories, *, now=time.time, sleep=time
                 and 0 <= remaining <= limit and limit >= required, "invalid or insufficient API quota")
         if remaining >= required:
             return waited
+        require(wait, "insufficient API quota; stop before the next retirement")
         delay = max(1, reset - int(now()) + 2)
         require(delay <= 3700, "invalid API quota reset")
         print(f"API quota low; waiting {delay}s for reset before next batch", flush=True)
@@ -312,7 +325,7 @@ def apply_lifecycle_batch(plan, approved, selection, inventories, runtime_graph,
                           fresh, check_quiet, check_pins, check_referrers,
                           request, registry_absent, package=PACKAGE,
                           check_candidate=lambda row: True, wait_budget=lambda inventories: None,
-                          report=lambda phase, row: None, *, rehearsal=False):
+                          report=lambda phase, row: None, *, rehearsal=False, periodic=False):
     """Apply one package's ordered candidates against a freshly checked snapshot.
 
     The caller must enforce a maintenance window, verify external references and
@@ -323,15 +336,19 @@ def apply_lifecycle_batch(plan, approved, selection, inventories, runtime_graph,
 
     require(package in {"remote-dev", "remote-dev-base"}, "invalid package")
     require(isinstance(plan, dict), "invalid lifecycle plan")
-    if rehearsal:
+    if rehearsal or periodic:
         require(package == PACKAGE and set(inventories) == {PACKAGE}
                 and set(plan.get("summary", {})) == {PACKAGE}
                 and plan.get("simulation_only") is True
                 and plan.get("base_retirement_scope") == [] and "plan_sha256" not in plan
-                and approved is None and request is None and registry_absent is None,
-                "rehearsal requires a non-applicable Runtime-only plan and no write transport")
-        require(plan["summary"][PACKAGE].get("missing_pins") == 0,
-                "required Runtime references are missing")
+                and approved is None,
+                "Periodic execution requires a Runtime-only policy plan")
+        if periodic:
+            periodic_context(os.environ, plan.get("revision", ""))
+            require(not rehearsal and callable(request) and callable(registry_absent),
+                    "Periodic apply requires live transport and cannot be a rehearsal")
+        else:
+            require(request is None and registry_absent is None, "Rehearsal requires no write transport")
     else:
         require(not plan.get("simulation_only") and isinstance(approved, str) and HEX.fullmatch(approved),
                 "invalid lifecycle plan hash")
@@ -403,6 +420,10 @@ def apply_lifecycle_batch(plan, approved, selection, inventories, runtime_graph,
             removed.add(digest)
             report("verified hypothetical retirement", row)
             continue
+        if periodic:
+            # Evidence refresh can consume quota. Reserve readback capacity
+            # after it completes and before the next mutation.
+            wait_budget(expected)
         require(request("DELETE", row["version_id"]) == 204, "retirement not confirmed; stop")
         report("DELETE HTTP 204", row)
         del expected[package][digest]

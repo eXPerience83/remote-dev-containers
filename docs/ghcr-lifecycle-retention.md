@@ -1,80 +1,68 @@
 # GHCR lifecycle review
 
-The weekly diagnostic uses read-only permissions and retains versions for 30
-days inclusive. Stable, Beta, latest and the two most recent distinct successful
-Edge deliveries remain protected beyond the cutoff, with their OCI dependencies.
-It reads only `remote-dev` and reports Runtime totals. It stops if an Edge, Beta,
-Stable or manual cleanup run is active, or if the inventory, publisher history,
-Edge receipts, releases, relevant PRs, published main, referrers or subject
-evidence changes during review. A failed Edge promotion holds its source target
-until a later successful promotion of the same source. The historical Base
-package is outside the weekly job. Missing subjects need a direct manifest 404.
+The weekly workflow covers the single Runtime package `remote-dev`.
+Every version is retained through 30 days from UTC creation, inclusive.
+Published Beta and Stable versions, active publication aliases, and the two
+most recent distinct verified Edge deliveries stay protected beyond that
+window with their OCI dependencies and attestations. `latest` belongs to
+Stable. A target that cannot be reconciled with a versioned Stable root stays
+on hold. The historical package `remote-dev-base` is outside periodic scope.
 
-The weekly review verifies the promotion receipts for the latest two distinct
-Edge deliveries, including rebuilds of the same commit. A missing receipt
-or absent required digest stops the review. An older `index-sha256-<hex>` alias follows its
-Edge digest only if a receipt binds that exact digest to the `sha-<commit>`
-tag. An isolated or mismatched alias stays on hold, including a Beta or Stable
-promotion interrupted before its version tag. A published Beta or Stable
-version is protected even when alias movement is incomplete. An old untagged
-root without an attributable delivery or observed OCI parent or subject stays
-on hold.
+Edge is experimental. Ordinary retention applies regardless of any particular
+installation. The missing December Edge is closed as a historical incident
+([#269](https://github.com/eXPerience83/remote-dev-containers/issues/269#issuecomment-8217027997)).
+The former deployed Edge and candidate `517cec` have no special pin. Release
+and incident records remain available. Functional update and rollback testing
+continues separately under the v0.5.0 roadmap.
 
-The tracked [Runtime pin registry](../scripts/ghcr-runtime-pins.json) contains
-the public deployment and rollback digests available to Actions. Its deployment
-is the index verified across the three services in [#468](https://github.com/eXPerience83/remote-dev-containers/issues/468#issuecomment-8217645178).
-The prior rollback remains listed as a required reference. [#269](https://github.com/eXPerience83/remote-dev-containers/issues/269#issuecomment-8217027997)
-records its absence from GHCR. A missing required pin leaves all otherwise
-eligible versions on hold and is counted separately in the read-only run.
-Present pins and their OCI closure stay protected. Change this registry only
-with reviewed operator evidence and explicit owner authorization to release a
-required reference. Keep private Base or infrastructure metadata out of it.
+The classifier verifies receipt digests for the latest two distinct successful
+Edge deliveries, including rebuilds of the same commit. A missing required
+delivery prevents processing because the channel roots cannot be reconciled.
+An older `index-sha256-<hex>` tag follows its Edge digest only if a receipt
+binds it to the exact `sha-<commit>` tag. Isolated or mismatched tags stay on
+hold, including stages of an interrupted Beta or Stable promotion. A failed
+Edge promotion holds its source target until reconciled by a later success.
+Published version tags remain protected when an alias move is incomplete.
+Unknown objects and their OCI closure stay on hold. Independent eligible
+objects can proceed when the complete inventory and graph establish that
+they do not affect retained objects. Missing subjects require a direct
+manifest 404. Inventory drift, ambiguous channel roots or an incomplete OCI
+graph stops the job.
 
-The previous Edge at `sha256:517cec64418ee2a7350d43479ccedbdb664d20cfdd095f6e5274742203c73b32`
-is protected as a rollback candidate. Its [publication](https://github.com/eXPerience83/remote-dev-containers/actions/runs/52072872370)
-binds it to `feab7cbb4acdceda7ce0973454fbec85b4d441d0`. Public reads verified
-the exact index, AMD64 manifest and config, and attestation digest. The
-TrueNAS Compose file is identical to that of the deployed `7f04c29` Edge.
-Role entrypoints and mount/ACL setup files are unchanged. The intervening
-revisions changed runtime management and the tool and project menus. Check
-the persistent runtime, role authentication and session recovery in an
-authorized isolated rollback test before accepting the candidate. Keep the
-deployed digest as the baseline for a future change. Replacing the obsolete
-reference in the `rollback` list requires an explicit owner decision after
-that acceptance. Until then, protect the candidate and keep the absence
-blocker. No restoration of the obsolete digest is required.
+The [weekly workflow](../.github/workflows/ghcr-simulation.yml) runs a diagnostic
+with read-only permissions by default. Manual previews and same-repository
+owner PRs are always read-only. The owner's manual `execution_check` and the
+PR path rehearse the existing batch executor with no request transport and
+record hypothetical removals in memory. The manual check shares the writer
+lock with Edge, reusable Beta, Stable and the legacy manual apply.
 
-The [weekly workflow](../.github/workflows/ghcr-simulation.yml) has only read
-permissions. It supports a full manual preview on main and a read-only
-simulation on owner-authored same-repository PRs that change the planner.
-The owner's manual `execution_check` uses the same classifier and revalidates
-the same inventory under the GitHub Actions concurrency group used by Edge,
-reusable Beta, Stable and the legacy manual apply. Standard Actions concurrency
-allows one running and one pending member. A later arrival can replace the
-pending run, while a running publication is never canceled by this group.
-The ordinary weekly and PR simulations use a separate group to avoid that
-effect on publishers. The manual check remains read-only even under the
-shared lock and emits no deletion approval. The manual lock check and PR
-simulation rehearse the existing batch executor with no request transport.
-They use the real Runtime inventory and evidence to validate the eligible set
-and dependency ordering, recording hypothetical removals only in memory.
-A missing required reference stops the rehearsal before the batch.
+After exact-head review and read-only validation, the owner can authorize
+unattended retirement with the repository Actions variable
+`GHCR_RUNTIME_PERIODIC_ENABLED=true`. Leave it unset until that decision.
+Only a first-attempt scheduled run on the reviewed main workflow can use the
+write job and its existing repository token. Ordinary previews use their
+own group. Enabled scheduled runs share the publisher group with
+`cancel-in-progress: false`. Actions allows one running and one pending member
+and can replace the pending run. The group serializes participating workflows.
+Keep other package writers out of the maintenance window.
 
-A future periodic writer must acquire the shared group and use this same
-Runtime review before mutation. Reuse the existing dependency ordering and
-per-operation checks in `ghcr_retirement.apply_lifecycle_batch`: refresh the
-inventory and active writers, confirm retained and rollback manifests and
-referrers, verify candidate identity and PR state, and stop on changed or
-unknown evidence. Revalidate under the lock immediately before each
-authorized removal. The lock covers these Actions workflows. It cannot
-exclude external writers, which require separate confirmation. The manual
-two-package procedure remains separate from periodic retention.
+Each scheduled write run builds a fresh plan with the same Runtime classifier
+and passes its eligible identities to the existing batch executor. It checks
+the current main revision, publisher history, receipts, releases, relevant PRs,
+complete paginated inventory and retained manifests. Before mutation the
+executor revalidates the candidate and referrer evidence. It removes one
+version at a time in dependency order, confirms HTTP 204, verifies both
+version and digest absence and checks the surviving inventory and protected
+manifests. Insufficient API quota stops the next retirement before its DELETE.
+An uncertain API result stops the run without retrying its DELETE. An interruption
+can leave an untagged object whose origin can no longer be proved. The next fresh
+plan holds that object and can still process independent candidates.
+The separate two-package extraordinary workflow keeps its existing approvals.
 
-News #791/#793 provide the pattern of a single-package preview with read-only
-permissions and a separate on-demand check. News Bulletin and Shift Manager
-can reuse the classify, revalidate and report pattern and the shared Actions
-lock with their own package, writer and reference registries. Channel rules,
-permissions and rollout evidence remain repository-specific.
+News #791/#793 provide the pattern of a single-package preview. News Bulletin
+and Shift Manager can reuse the classifier, executor checks and Actions lock
+with their own package identity, publisher evidence and permissions when
+their respective roadmaps authorize adoption.
 
 The [one-off operation](https://github.com/eXPerience83/remote-dev-containers/actions/runs/52362407178)
 retired 161 versions from each package. The surviving inventory includes three
@@ -84,9 +72,10 @@ package, with their platform manifests and attestations. In Runtime the
 The one-off selection retired the untagged 26 December index (1848054738).
 The owner closed the incident without restoration after verifying that no
 surviving root depends on the retired index. The weekly review stops while this
-is a required delivery. Five historical pins were retired. The
-remaining recorded pin is still protected. Use the ordinary 30-day policy for
-future work. The one-off diagnostic is read-only and cannot authorize a new batch.
+is a required delivery. Five historical pins were retired. The remaining
+extraordinary pin identifies published Stable `v0.4.3`, which ordinary
+retention protects through its version tag even after the Stable aliases move.
+The one-off diagnostic is read-only and cannot authorize a new batch.
 
 The one-off review in #269 used `--channel-review` with the exact local revision.
 It keeps those channels and their closure without an age threshold. The two
